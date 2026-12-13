@@ -81,3 +81,21 @@ test("an EPERM from a group that vanished before the read is gone, with no signa
   expect(port.groupAlive(groupChild(4246))).toBe(false);
   expect(calls).toEqual([-4246]);
 });
+
+test("a group table that throws is a typed failure, never gone", () => {
+  // The real `ps` read throws when it cannot list the group; the port must not read that as an empty group (#25).
+  const calls: number[] = [];
+  const port = new RealProcessPort({
+    probe: () => ({ kind: "identity", identity: "Sun Dec 13 18:00:00 2026" }),
+    groupStats: () => {
+      throw new Error("ps could not list the members of process group 4247");
+    },
+    kill: (pid) => {
+      calls.push(pid);
+      throw Object.assign(new Error("kill() failed: EPERM"), { code: "EPERM" });
+    },
+  });
+  const child = groupChild(4247);
+  expect(() => port.groupAlive(child)).toThrow(/could not list the members/);
+  expect(calls).toEqual([-4247]);
+});
