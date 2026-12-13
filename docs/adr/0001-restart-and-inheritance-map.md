@@ -166,8 +166,8 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/config/src/config-path.ts:1-33` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
 | `packages/config/src/configure.ts:1-248` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
 | `packages/config/src/contexts.test.ts:1-48` | rewrite | platform | F7 | context types per candidate and reviewer |
-| `packages/config/src/database.test.ts:1-35` | do not bring | - | - | PostgreSQL URL validation; the core store is SQLite |
-| `packages/config/src/database.ts:1-28` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
+| `packages/config/src/database.test.ts:1-35` | do not bring | - | - | PostgreSQL URL configuration; the core store is SQLite |
+| `packages/config/src/database.ts:1-28` | do not bring | - | - | PostgreSQL URL configuration; the core store is SQLite |
 | `packages/config/src/index.ts:1-31` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
 | `packages/config/src/integrations.test.ts:1-93` | rewrite | platform | F1, F7 | subset at F1: unknown integration keys refused and a configuration with none; the trace and context sections at F7 |
 | `packages/config/src/integrations.ts:1-39` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
@@ -181,7 +181,7 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/host/src/cli-board.ts:1-102` | rewrite | apps/patrol | F1 | the CLI over the API |
 | `packages/host/src/cli-doctor.ts:1-224` | rewrite | apps/patrol | F1 | the CLI over the API |
 | `packages/host/src/cli-show.ts:1-86` | rewrite | apps/patrol | F1 | the CLI over the API |
-| `packages/host/src/cli-stats.ts:1-158` | rewrite | apps/patrol | F1 | the CLI over the API |
+| `packages/host/src/cli-stats.ts:1-158` | rewrite | apps/patrol | F5, F7 | subset at F5: the stats reports beside the UI metrics; the memory and skills reports at F7 |
 | `packages/host/src/cli.ts:1-524` | rewrite | apps/patrol | F1 | the CLI over the API |
 | `packages/host/src/contextpatrol/client.ts:1-158` | do not bring | contextpatrol | F7 | becomes the context kind adapter in the extension's repository |
 | `packages/host/src/contextpatrol/contract/protocol.test.ts:1-33` | do not bring | contextpatrol | F7 | becomes the context kind adapter in the extension's repository |
@@ -197,7 +197,7 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/host/src/forge/github/http.ts:1-134` | port | orchestrator | F4 | the real forge |
 | `packages/host/src/forge/github/project.ts:1-196` | do not bring | - | - | the GitHub Project mirror; reconsidered after F5 |
 | `packages/host/src/forge/local/code.ts:1-211` | port | orchestrator | F1 | the local Git forge of the vertical slice |
-| `packages/host/src/forge/open.ts:1-213` | port | orchestrator | F1 | the forge ports |
+| `packages/host/src/forge/open.ts:1-213` | rewrite | orchestrator | F1, F4 | subset at F1: opening the local forge; GitHub repositories and their secrets at F4; Forgejo not brought (no consumer) |
 | `packages/host/src/forge/ports.ts:1-135` | port | orchestrator | F1 | the forge ports |
 | `packages/host/src/git/fetch-commits.test.ts:1-54` | port | orchestrator | F1, F4 | publisher: candidate branches and the single PR |
 | `packages/host/src/git/fetch-commits.ts:1-104` | port | orchestrator | F1, F4 | publisher: candidate branches and the single PR |
@@ -238,7 +238,7 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/host/src/log.test.ts:1-142` | do not bring | - | - | replaced by the v0 redacting logger |
 | `packages/host/src/log.ts:1-124` | do not bring | - | - | replaced by the v0 redacting logger |
 | `packages/host/src/maintenance.ts:1-35` | rewrite | platform | F8 | operation |
-| `packages/host/src/observe.ts:1-79` | rewrite | orchestrator | F1 | durable operational events and the telemetry envelope |
+| `packages/host/src/observe.ts:1-79` | rewrite | orchestrator | F1, F7 | subset at F1: the logger wiring and durable operational events; the telemetry exporter and the memory client at F7 |
 | `packages/host/src/openshell/follow.test.ts:1-19` | do not bring | omni | F6 | the OpenShell runtime moves to omni behind `runtime/v1` |
 | `packages/host/src/openshell/follow.ts:1-52` | do not bring | omni | F6 | the OpenShell runtime moves to omni behind `runtime/v1` |
 | `packages/host/src/openshell/open.ts:1-15` | do not bring | omni | F6 | the OpenShell runtime moves to omni behind `runtime/v1` |
@@ -259,7 +259,7 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/host/src/reconcile/context.test.ts:1-35` | port | orchestrator | F1 | the reconcile loop's shared context: the bridge type, size limits, work and the execution log (not the context kind) |
 | `packages/host/src/reconcile/context.ts:1-330` | port | orchestrator | F1 | the reconcile loop's shared context: the bridge type, size limits, work and the execution log (not the context kind) |
 | `packages/host/src/reconcile/deploy.ts:1-151` | port | orchestrator | F4 | authorized deploy |
-| `packages/host/src/reconcile/discover.ts:1-134` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/discover.ts:1-134` | port | orchestrator | F4 | commands discovered in GitHub comments |
 | `packages/host/src/reconcile/events.ts:1-157` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
 | `packages/host/src/reconcile/handoff.ts:1-84` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
 | `packages/host/src/reconcile/loop.ts:1-215` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
@@ -294,31 +294,31 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/host/src/stats-skills.ts:1-68` | port | orchestrator | F5 | metrics for the UI |
 | `packages/host/src/stats.ts:1-255` | port | orchestrator | F5 | metrics for the UI |
 | `packages/host/src/store/board.ts:1-326` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
-| `packages/host/src/store/build-quota.ts:1-104` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/build-quota.ts:1-104` | rewrite | orchestrator | F3 | quota rows, on SQLite |
 | `packages/host/src/store/columns.ts:1-42` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
 | `packages/host/src/store/context.ts:1-17` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
 | `packages/host/src/store/db.ts:1-86` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
-| `packages/host/src/store/deploys.ts:1-96` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/deploys.ts:1-96` | rewrite | orchestrator | F4 | deploy requests, on SQLite |
 | `packages/host/src/store/fields.ts:1-31` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
-| `packages/host/src/store/flow.ts:1-430` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
-| `packages/host/src/store/improve.ts:1-146` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/flow.ts:1-430` | rewrite | orchestrator | F1, F7 | subset at F1: reservations, transitions and receipts, one transaction each, on SQLite; the telemetry export marks at F7 |
+| `packages/host/src/store/improve.ts:1-146` | rewrite | orchestrator | F2, F3 | improvement proposals, on SQLite: the stub at F2, the full loop at F3 |
 | `packages/host/src/store/lock.ts:1-25` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
 | `packages/host/src/store/mappers.ts:1-30` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
 | `packages/host/src/store/meta.ts:1-29` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
 | `packages/host/src/store/migrate-cli.ts:1-21` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
 | `packages/host/src/store/migrate.ts:1-19` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
 | `packages/host/src/store/native-issues.ts:1-136` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
-| `packages/host/src/store/plan-context.ts:1-69` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
-| `packages/host/src/store/pull-reviews.ts:1-115` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
-| `packages/host/src/store/readonly.test.ts:1-124` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
-| `packages/host/src/store/readonly.ts:1-42` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/plan-context.ts:1-69` | rewrite | orchestrator | F7 | pinned plan context, on SQLite |
+| `packages/host/src/store/pull-reviews.ts:1-115` | rewrite | orchestrator | F4 | pull request review rows, on SQLite |
+| `packages/host/src/store/readonly.test.ts:1-124` | rewrite | orchestrator | F1 | a read-only connection: Postgres refused writes by role; on SQLite a read-only handle, with the same refusal proven |
+| `packages/host/src/store/readonly.ts:1-42` | rewrite | orchestrator | F1 | a read-only connection: Postgres refused writes by role; on SQLite a read-only handle, with the same refusal proven |
 | `packages/host/src/store/request-writer.ts:1-44` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
 | `packages/host/src/store/requests.ts:1-26` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
 | `packages/host/src/store/rows.ts:1-435` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
 | `packages/host/src/store/sql.ts:1-17` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
-| `packages/host/src/store/store.test.ts:1-515` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/store.test.ts:1-515` | rewrite | orchestrator | F1, F3, F7 | subset at F1: reservations, accept, transitions, outbox, lock, read-only, migrations and instance identity, on SQLite; the quota case at F3; the metrics export mark at F7 |
 | `packages/host/src/store/store.ts:1-600` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
-| `packages/host/src/store/view-queries.ts:1-160` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/view-queries.ts:1-160` | rewrite | orchestrator | F5 | read-only queries behind the console card view |
 | `packages/host/src/tracepatrol/destinations.test.ts:1-162` | do not bring | tracepatrol | F7 | becomes the trace kind adapter in the extension's repository |
 | `packages/host/src/tracepatrol/destinations.ts:1-83` | do not bring | tracepatrol | F7 | becomes the trace kind adapter in the extension's repository |
 | `packages/host/src/tracepatrol/evaluations.ts:1-70` | do not bring | tracepatrol | F7 | becomes the trace kind adapter in the extension's repository |
@@ -392,7 +392,7 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/testing/src/contract.test.ts:1-30` | port | testing | F7 | the telemetry signal contract |
 | `packages/testing/src/contract.ts:1-72` | port | testing | F7 | the telemetry signal contract |
 | `packages/testing/src/crash.test.ts:1-141` | rewrite | testing | F1, F3 | subset at F1: an ambiguous create adopted and the outbox retried in order after a crash; the saved quota closure case at F3 |
-| `packages/testing/src/db.ts:1-66` | port | testing | F1 | the test database helper |
+| `packages/testing/src/db.ts:1-66` | rewrite | testing | F1 | rewritten for SQLite: one disposable, migrated database file per test; the disposable PostgreSQL helper is not brought |
 | `packages/testing/src/deploy.test.ts:1-287` | port | testing | F4 | the authorized deploy command |
 | `packages/testing/src/deployment.test.ts:1-417` | do not bring | omni | - | the sandbox image pins belong to the runtime extension |
 | `packages/testing/src/deploys-store.test.ts:1-79` | port | testing | F4 | the deploy request store |
@@ -405,7 +405,7 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/testing/src/fitness.test.ts:1-89` | port | testing | F1 | architecture fitness: the file line limit |
 | `packages/testing/src/fix.test.ts:1-263` | port | testing | F4 | the fix command fed by pull request review comments |
 | `packages/testing/src/flow.test.ts:1-623` | rewrite | testing | F1, F4 | subset at F1: the local flow to a branch, transitions logged, sandboxes removed; the ready pull request at F4 |
-| `packages/testing/src/forge-contract.test.ts:1-262` | port | testing | F1 | the local Git forge contract |
+| `packages/testing/src/forge-contract.test.ts:1-262` | rewrite | testing | F1, F4 | subset at F1: the forge contract on the local backend and the fake forge, fetchCommits on the local backend and the refusal of a partial commit id; the GitHub fetchCommits case at F4; the Forgejo case not brought (no consumer) |
 | `packages/testing/src/handoff.test.ts:1-140` | rewrite | testing | F1, F3 | subset at F1: the stage handoff with one candidate; every slot sharing one handoff at F3 |
 | `packages/testing/src/impact.test.ts:1-231` | port | testing | F7 | codebase impact context for reviewers |
 | `packages/testing/src/improve-discard.test.ts:1-192` | port | testing | F4 | discarding a proposal closes its remote issue |

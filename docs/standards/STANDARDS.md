@@ -285,6 +285,11 @@ lessons are added below them.
   reviewer samples rows against the pinned source. The gate checks the form; only reading checks the behaviour.
 - **Seen again (failure class 17):** v0 PR #4 (fixes claimed with no test in the diff). Here the claim was a map row
   whose phase the file does not support.
+- **Seen again (PR #1, the next round):** rows still kept as a whole `port` held a backend or an engine of another
+  phase: the forge contract suite ran the local, GitHub and Forgejo backends, and the test store helper created a
+  disposable PostgreSQL. An audit of every F1 row for later-phase markers then moved the store's quota, deploy,
+  review, context and console-view files to their phases. Check each backend inside a suite and the real engine of
+  each helper, not only the file's purpose.
 
 ## Reviewer checklist
 
