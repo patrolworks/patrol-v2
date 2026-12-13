@@ -149,7 +149,7 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          bun_version=$(bun --version >/dev/null 2>&1 || printf 'unavailable')
+          bun_version=$(bun -v 2>/dev/null || printf 'unavailable')
           {
             echo "### Patrol check"
             echo ""

@@ -229,6 +229,8 @@ lessons are added below them.
 - **Rule.** A20: every source brought over has an inheritance map row. A replacement closes every threat the original
   closed, or says which it leaves open.
 - **Check.** The inheritance-map gate in CI, and checklist item 14.
+- **Seen again (F0b, PR #9):** the family redaction policy replaced v0's generic BEGIN/END block with labels ending
+  in PRIVATE KEY or CERTIFICATE; a PGP private key block went through unmasked. The generic block is back, with a test.
 
 ### 2026-12-13: a login throttle that concurrent requests bypass (v0 PR #24)
 
