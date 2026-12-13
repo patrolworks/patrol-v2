@@ -16,9 +16,9 @@ One repository holds four packages and one app. `packages/kernel` is the pure fl
 and the schemas — and imports nothing. `packages/orchestrator` runs the reconcile loop, the scheduler, the runtime
 port, the harness adapters, the store and the publisher. `packages/platform` holds what talks to the machine:
 configuration, the redacting logger, secrets, the doctor and the evidence. `packages/testing` holds the guard suites
-today and the fake world from F1. `apps/patrol` is the composition root: the CLI and the daemon. Imports run `kernel ← orchestrator ←
-apps` and `platform ← orchestrator`, and a CI check fails any import outside that direction. The shell (F5) will talk
-only to the API.
+today and the fake world from F1. `apps/patrol` is the composition root: the CLI and the daemon. Imports run
+`kernel ← orchestrator ← apps` and `platform ← orchestrator`, and a CI check fails any import outside that
+direction. The shell (F5) will talk only to the API.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — the layers, the flow, the runtimes, the store and the non-functional rules.
 - [PHASES.md](PHASES.md) — the eight phases, each with its demonstrable acceptance.
