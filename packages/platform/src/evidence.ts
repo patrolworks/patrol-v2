@@ -52,7 +52,7 @@ const SHA = /^[0-9a-f]{40}$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 
-const JOB_KEYS = [
+export const JOB_KEYS = [
   "name",
   "os",
   "arch",
@@ -61,7 +61,7 @@ const JOB_KEYS = [
   "finished_at",
   "duration_ms",
 ] as const;
-const CI_KEYS = [
+export const CI_KEYS = [
   "schema",
   "kind",
   "mode",
@@ -72,7 +72,7 @@ const CI_KEYS = [
   "jobs",
   "tests",
 ] as const;
-const RUN_KEYS = [
+export const RUN_KEYS = [
   "schema",
   "kind",
   "mode",
@@ -87,10 +87,10 @@ const RUN_KEYS = [
   "finished_at",
   "duration_ms",
 ] as const;
-const GATE_KEYS = ["name", "verdict"] as const;
-const HARNESS_KEYS = ["name", "version"] as const;
-const PERSONA_KEYS = ["name", "digest"] as const;
-const TEST_KEYS = ["pass", "fail"] as const;
+export const GATE_KEYS = ["name", "verdict"] as const;
+export const HARNESS_KEYS = ["name", "version"] as const;
+export const PERSONA_KEYS = ["name", "digest"] as const;
+export const TEST_KEYS = ["pass", "fail"] as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -185,6 +185,13 @@ function ciErrors(value: Record<string, unknown>): string[] {
   } else {
     if (!integer(value.tests.pass)) errors.push("tests.pass must be a non-negative integer");
     if (!integer(value.tests.fail)) errors.push("tests.fail must be a non-negative integer");
+    const successes =
+      Array.isArray(value.jobs) &&
+      value.jobs.some((job) => isRecord(job) && job.conclusion === "success");
+    if (successes && integer(value.tests.pass) && integer(value.tests.fail)) {
+      if (value.tests.pass === 0) errors.push("a successful job needs pass above 0");
+      if (value.tests.fail > 0) errors.push("a successful job needs fail at 0");
+    }
   }
   return errors;
 }
@@ -231,7 +238,7 @@ export function evidenceFromEnv(env: Record<string, string | undefined>): CiEvid
     kind: "ci",
     mode: "ci",
     commit: env.EVIDENCE_COMMIT ?? required(env, "GITHUB_SHA"),
-    bun: required(env, "EVIDENCE_BUN"),
+    bun: Bun.version,
     run_id: required(env, "GITHUB_RUN_ID"),
     attempt: Number(required(env, "GITHUB_RUN_ATTEMPT")),
     jobs: [

@@ -1,16 +1,15 @@
-import { readFile } from "node:fs/promises";
+import { lstat, readFile, stat } from "node:fs/promises";
 import { isMap, isSeq, type Node, type Pair, parseAllDocuments } from "yaml";
+import { absentAfterAncestors } from "./secrets.ts";
 
 export type Policy = {
   operators: string[];
-  required_checks: string[];
 };
 
 export type Config = {
   version: 1;
   instance: string;
   owner: string;
-  deploy: Policy;
   repositories: Record<string, Policy>;
 };
 
@@ -35,8 +34,8 @@ export function instanceProblem(value: string): string | null {
   return null;
 }
 
-const ROOT_KEYS = ["version", "instance", "owner", "deploy", "repositories"] as const;
-const POLICY_KEYS = ["operators", "required_checks"] as const;
+const ROOT_KEYS = ["version", "instance", "owner", "repositories"] as const;
+const POLICY_KEYS = ["operators"] as const;
 const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/;
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
@@ -102,11 +101,7 @@ function policy(value: unknown, path: string, errors: ConfigError[]): Policy | n
   }
   const operators =
     "operators" in value ? stringArray(value.operators, `${path}.operators`, errors) : null;
-  const required =
-    "required_checks" in value
-      ? stringArray(value.required_checks, `${path}.required_checks`, errors)
-      : null;
-  return operators === null || required === null ? null : { operators, required_checks: required };
+  return operators === null ? null : { operators };
 }
 
 /**
@@ -136,9 +131,6 @@ export function validateConfig(raw: unknown): ConfigError[] {
   else if (typeof raw.owner !== "string" || !OWNER.test(raw.owner)) {
     fail(errors, "owner", "must be a GitHub owner");
   }
-
-  if (!("deploy" in raw)) fail(errors, "deploy", "is required");
-  else policy(raw.deploy, "deploy", errors);
 
   let repositories: Record<string, Policy> | null = null;
   if (!("repositories" in raw)) fail(errors, "repositories", "is required");
@@ -196,12 +188,23 @@ export function parseConfig(text: string): ParseResult {
   return { ok: true, config: raw as Config };
 }
 
+/**
+ * A missing file is confirmed only through the ancestor proof (A6): a dangling link or a parent that is not a
+ * directory is `unreadable`, never `missing`.
+ */
 export async function readConfig(path: string): Promise<ReadResult> {
   try {
-    return { kind: "ok", text: await readFile(path, "utf8") };
+    await lstat(path);
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT"
-      ? { kind: "missing" }
-      : { kind: "unreadable" };
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return { kind: "unreadable" };
+    const state = await absentAfterAncestors(path);
+    return state.kind === "absent" ? { kind: "missing" } : { kind: "unreadable" };
+  }
+  try {
+    const info = await stat(path);
+    if (!info.isFile()) return { kind: "unreadable" };
+    return { kind: "ok", text: await readFile(path, "utf8") };
+  } catch {
+    return { kind: "unreadable" };
   }
 }

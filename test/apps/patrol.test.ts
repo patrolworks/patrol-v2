@@ -8,9 +8,6 @@ import { INVALID_ARGUMENTS, USAGE, WITHHELD } from "@patrolworks/platform";
 const VALID = `version: 1
 instance: example-host
 owner: patrolworks
-deploy:
-  operators: []
-  required_checks: []
 repositories: {}
 `;
 

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseConfig, readConfig } from "@patrolworks/platform";
@@ -7,13 +7,9 @@ import { parseConfig, readConfig } from "@patrolworks/platform";
 const VALID = `version: 1
 instance: example-host
 owner: patrolworks
-deploy:
-  operators: [alice]
-  required_checks: []
 repositories:
   patrolworks/patrol:
     operators: [alice]
-    required_checks: []
 `;
 
 const errorsOf = (text: string) => {
@@ -39,13 +35,13 @@ test("missing, wrong type and unknown keys name the full path", () => {
   const cases: { text: string; path: string }[] = [
     { text: VALID.replace("owner: patrolworks\n", ""), path: "owner" },
     { text: VALID.replace("version: 1", 'version: "1"'), path: "version" },
+    { text: `${VALID}deploy:\n  operators: [alice]\n`, path: "deploy" },
     {
-      text: VALID.replace("  operators: [alice]\n", "  operators: [alice]\n  extra: true\n"),
-      path: "deploy.extra",
-    },
-    {
-      text: VALID.replace("    required_checks: []\n", "    required_checks: [ok, 3]\n"),
-      path: "repositories.patrolworks/patrol.required_checks[1]",
+      text: VALID.replace(
+        "    operators: [alice]\n",
+        "    operators: [alice]\n    required_checks: []\n",
+      ),
+      path: "repositories.patrolworks/patrol.required_checks",
     },
     {
       text: VALID.replace("    operators: [alice]\n", "    operators: [alice]\n    unknown: x\n"),
@@ -59,15 +55,6 @@ test("missing, wrong type and unknown keys name the full path", () => {
 });
 
 test("duplicate keys are rejected at every level with the path", () => {
-  const duplicateDeploy = VALID.replace(
-    "  operators: [alice]\n",
-    "  operators: [alice]\n  operators: [bob]\n",
-  );
-  expect(errorsOf(duplicateDeploy)).toContainEqual({
-    path: "deploy.operators",
-    message: "duplicate key",
-  });
-
   const duplicateRepo = VALID.replace(
     "    operators: [alice]\n",
     "    operators: [alice]\n    operators: [bob]\n",
@@ -98,11 +85,16 @@ test("errors never include the submitted value and come in deterministic path or
   expect(JSON.stringify(errors)).not.toContain(secret);
 });
 
-test("readConfig distinguishes missing from unreadable", async () => {
+test("readConfig distinguishes a confirmed absence from a broken path (A6, C3)", async () => {
   const home = mkdtempSync(join(tmpdir(), "patrol-config-read-"));
   try {
     expect(await readConfig(join(home, "absent.yaml"))).toEqual({ kind: "missing" });
     expect(await readConfig(home)).toEqual({ kind: "unreadable" });
+    symlinkSync(join(home, "missing-target"), join(home, "dangling.yaml"));
+    expect(await readConfig(join(home, "dangling.yaml"))).toEqual({ kind: "unreadable" });
+    const file = join(home, "parent-file");
+    writeFileSync(file, "not a directory\n");
+    expect(await readConfig(join(file, "config.yaml"))).toEqual({ kind: "unreadable" });
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

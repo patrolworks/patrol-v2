@@ -106,6 +106,11 @@ export function assertPatternsAndForms(): void {
   expect(redact("-----BEGIN PRIVATE KEY-----\nsecret\n-----END PRIVATE KEY-----", [])).toBe(
     "[redacted]",
   );
+  // B1: v0 masked every BEGIN/END block; the PGP label is a credential too.
+  const dashes = "-".repeat(5);
+  const label = ["PGP", "PRIVATE", "KEY", "BLOCK"].join(" ");
+  const pgp = `${dashes}BEGIN ${label}${dashes}\nsecret\n${dashes}END ${label}${dashes}`;
+  expect(redact(pgp, [])).toBe("[redacted]");
   const url = encodeURIComponent(SECRET);
   const b64 = Buffer.from(SECRET).toString("base64");
   const text = `${SECRET} ${JSON.stringify(SECRET)} ${url} ${b64} ${b64.replace(/=+$/, "")}`;

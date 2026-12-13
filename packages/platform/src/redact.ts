@@ -23,9 +23,10 @@ export type SecretShape = { name: string; pattern: RegExp };
 const SHAPES: readonly SecretShape[] = [
   {
     name: "private key",
-    // Cut off before its end, it is masked to the end.
+    // Any BEGIN/END block (PEM, PGP, certificates): v0 masked every label, not only the private-key ones. A public
+    // key is not a secret, and a block cut off before its end is masked to the end.
     pattern:
-      /-----BEGIN [A-Z0-9 ]{0,40}(?:PRIVATE KEY|CERTIFICATE)-----[\s\S]*?(?:-----END [A-Z0-9 ]{0,40}(?:PRIVATE KEY|CERTIFICATE)-----|$)/g,
+      /-----BEGIN (?!PUBLIC KEY)[A-Z0-9 ]{0,40}-----[\s\S]*?(?:-----END [A-Z0-9 ]{0,40}-----|$)/g,
   },
   { name: "bearer", pattern: /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{8,}\b/gi },
   { name: "basic", pattern: /\b(Basic\s+)[A-Za-z0-9+/=]{8,}\b/gi },

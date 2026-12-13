@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { evidenceFromEnv, validateEvidence } from "@patrolworks/platform";
+import { CI_KEYS, evidenceFromEnv, RUN_KEYS, validateEvidence } from "@patrolworks/platform";
 
 const sha = (letter: string) => letter.repeat(40);
 const job = {
@@ -65,7 +65,6 @@ test("the environment builder produces the closed CI evidence", () => {
   const evidence = evidenceFromEnv({
     GITHUB_SHA: sha("b"),
     EVIDENCE_COMMIT: sha("c"),
-    EVIDENCE_BUN: "1.4.0",
     GITHUB_RUN_ID: "1",
     GITHUB_RUN_ATTEMPT: "2",
     EVIDENCE_NAME: "check",
@@ -82,8 +81,49 @@ test("the environment builder produces the closed CI evidence", () => {
   expect(evidence.kind).toBe("ci");
   expect(evidence.mode).toBe("ci");
   expect(evidence.commit).toBe(sha("c"));
-  expect(evidence.bun).toBe("1.4.0");
+  expect(evidence.bun).toBe(Bun.version);
   expect(evidence.jobs[0]?.arch).toBe("arm64");
+});
+
+test("a success with no passing test or with failures is refused (class 6)", () => {
+  expect(validateEvidence({ ...ci, tests: { pass: 0, fail: 0 } })).not.toEqual([]);
+  expect(validateEvidence({ ...ci, tests: { pass: 1, fail: 1 } })).not.toEqual([]);
+  expect(
+    validateEvidence({
+      ...ci,
+      jobs: [{ ...job, conclusion: "failure" }],
+      tests: { pass: 0, fail: 0 },
+    }),
+  ).toEqual([]);
+});
+
+test("the schema's key lists match the validator's (no drift)", () => {
+  const schema = JSON.parse(
+    readFileSync(
+      join(import.meta.dir, "..", "..", "packages/platform/schemas/evidence.schema.json"),
+      "utf8",
+    ),
+  ) as {
+    oneOf: {
+      required: string[];
+      properties: Record<string, unknown>;
+    }[];
+  };
+  const byKind = new Map(
+    schema.oneOf.map((variant) => [
+      (variant.properties.kind as { const: "ci" | "run" }).const,
+      variant,
+    ]),
+  );
+  for (const [kind, keys] of [
+    ["ci", CI_KEYS],
+    ["run", RUN_KEYS],
+  ] as const) {
+    const variant = byKind.get(kind);
+    if (variant === undefined) throw new Error(`the schema has no ${kind} variant`);
+    expect(variant.required).toEqual([...keys]);
+    expect(Object.keys(variant.properties)).toEqual([...keys]);
+  }
 });
 
 test("the schema file is closed at every level and has both kinds (O3)", () => {

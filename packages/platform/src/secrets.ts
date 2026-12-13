@@ -35,7 +35,7 @@ async function ancestor(path: string): Promise<Ancestor> {
  * An absent file is confirmed only by walking up to the first ancestor that exists: that ancestor has to be a real
  * resolving directory. A broken link, a non-directory or any other error closes the source.
  */
-async function absentAfterAncestors(file: string): Promise<SecretRead> {
+export async function absentAfterAncestors(file: string): Promise<SecretRead> {
   let current = dirname(file);
   for (;;) {
     const state = await ancestor(current);
