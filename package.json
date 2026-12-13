@@ -16,11 +16,12 @@
   "scripts": {
     "patrol": "bun apps/patrol/src/main.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "biome check packages apps test scripts package.json tsconfig.json biome.json",
-    "format": "biome check --write packages apps test scripts package.json tsconfig.json biome.json",
+    "lint": "biome check packages/*/src apps/*/src packages/*/package.json test scripts package.json tsconfig.json biome.json",
+    "format": "biome check --write packages/*/src apps/*/src packages/*/package.json test scripts package.json tsconfig.json biome.json",
     "test": "bun test",
     "check": "bun run typecheck && bun run lint && bun run test",
-    "evidence": "bun scripts/evidence.ts"
+    "evidence": "bun scripts/evidence.ts",
+    "schemas": "bun scripts/kernel-schemas.ts"
   },
   "dependencies": {
     "yaml": "2.9.1"
