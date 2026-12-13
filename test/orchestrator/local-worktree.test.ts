@@ -346,7 +346,7 @@ test("a stop fails within the budget when the leader exit never resolves (B2)", 
     rmSync(ctx.dir, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
   }
-}, 120_000);
+}, 10_000);
 
 test("an unprovable group is a typed refusal and is never signalled (B2/A11)", async () => {
   const ctx = repo();
