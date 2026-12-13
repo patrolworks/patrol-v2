@@ -358,6 +358,19 @@ lessons are added below them.
   signal; a fake-clock test with a late leader and a surviving child proves one SIGKILL at the absolute TERM
   deadline and a total inside one budget.
 
+### 2026-12-13: a gate name is a claim (PR #28)
+
+- **Context.** The F1d acceptance preparation named a stop-plus-fresh-run gate `kill-resume`; the evidence would
+  have recorded a pass for an acceptance line the run never reached (no kill, no dispatch-key resume), and its
+  "resume" published a second time for one dispatch.
+- **Rule.** A gate is named after what its leg proves. A name the leg has not earned — kill, resume — stays
+  reserved for the run that proves it; a harness that checks trust reads the record and never writes it; a
+  failed gate carries its reason, and no evidence is written with invented values.
+- **Check.** Review refuses a gate name the leg cannot produce; the preparation records `group-stop` until
+  F1b2b proves a real kill and a dispatch-key resume.
+- **Seen again (PR #28):** the same return also caught the harness granting its own trust opt-in, swallowed gate
+  reasons, and a zero persona digest reaching the evidence file.
+
 ## Reviewer checklist
 
 1. **Scope and layers.** Does the diff stay inside the phase's scope, follow the import direction, and keep
