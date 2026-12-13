@@ -1,7 +1,6 @@
 /** The F1 gates the bridge runs itself: the spec and plan gates with fixed limits (the rubric floors are F3). */
 
 export type GateId =
-  | "contract_valid"
   | "required_sections"
   | "requirement_ids"
   | "max_size"
@@ -52,23 +51,27 @@ function size(text: string, max: number): GateResult {
   return gate("max_size", ok, ok ? "" : `${bytes} bytes > ${max}`);
 }
 
-function taskSections(plan: string): string[] {
-  const tasks: string[] = [];
+function taskSections(plan: string): { title: string; body: string }[] {
+  const tasks: { title: string; body: string }[] = [];
   for (const match of plan.matchAll(TASK)) {
     const start = match.index ?? 0;
+    const lineEnd = plan.indexOf("\n", start);
+    const bodyStart = lineEnd === -1 ? plan.length : lineEnd + 1;
     const heading = new RegExp(HEADING_MARK.source, HEADING_MARK.flags);
-    heading.lastIndex = start + match[0].length;
+    heading.lastIndex = bodyStart;
     const following = heading.exec(plan);
-    tasks.push(plan.slice(start, following?.index ?? plan.length));
+    tasks.push({
+      title: match[0].replace(/^[# ]+/, ""),
+      body: plan.slice(bodyStart, following?.index ?? plan.length),
+    });
   }
   return tasks;
 }
 
-/** The spec gate: a contract, the required sections, at least one `R1:`, and the fixed size. */
+/** The spec gate: the required sections, at least one `R1:`, and the fixed size. */
 export function specGates(spec: string, policy: GatePolicy): GateResult[] {
   const ids = requirementIds(spec);
   return [
-    gate("contract_valid", true),
     sections(spec, policy.required_sections),
     gate(
       "requirement_ids",
@@ -85,8 +88,8 @@ export function planGates(plan: string, spec: string, policy: GatePolicy): GateR
   const missing = requirementIds(spec).filter((id) => !mentioned.has(id));
   const tasks = taskSections(plan);
   const untested = tasks
-    .filter((task) => !task.toLowerCase().includes("test"))
-    .map((task) => (task.split("\n")[0] ?? "").replace(/^[# ]+/, ""));
+    .filter(({ body }) => body.trim() === "" || !/\btest(s|ed)?\b/i.test(body))
+    .map(({ title }) => title);
   const taskDetail =
     tasks.length === 0
       ? "no `### Task` sections"
@@ -94,7 +97,6 @@ export function planGates(plan: string, spec: string, policy: GatePolicy): GateR
         ? `without a test: ${untested.slice(0, 5).join(", ")}`
         : "";
   return [
-    gate("contract_valid", true),
     gate(
       "requirements_covered",
       missing.length === 0,

@@ -41,4 +41,12 @@ test("each gate fails on its injected defect", () => {
     (gate) => gate.id === "tasks_have_tests",
   );
   expect(untested?.passed).toBe(false);
+
+  const headingOnly = planGates("# Plan\nR1 R2\n\n### Task: skip tests\n", SPEC, policy).find(
+    (gate) => gate.id === "tasks_have_tests",
+  );
+  expect(headingOnly?.passed).toBe(false);
+
+  expect(specGates("", policy).some((gate) => !gate.passed)).toBe(true);
+  expect(planGates("", "", policy).some((gate) => !gate.passed)).toBe(true);
 });
