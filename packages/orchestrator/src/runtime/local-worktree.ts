@@ -46,7 +46,8 @@ type Turn = {
   code: number | null;
   timedOut: boolean;
   timer: ReturnType<typeof setTimeout>;
-  stopped: boolean;
+  /** The one bounded teardown; every exit path awaits this same promise, in flight or settled (A12). */
+  teardown: Promise<boolean> | null;
 };
 
 type Sandbox = {
@@ -207,9 +208,10 @@ export class LocalWorktree implements TurnRuntime {
       timedOut: false,
       timer: setTimeout(() => {
         turn.timedOut = true;
-        void this.stopTurn(name, turnId);
+        // The timer only starts the one teardown; run's finally awaits it through destroy, even on rejection.
+        void this.stopTurn(name, turnId).catch(() => undefined);
       }, deadlineMs),
-      stopped: false,
+      teardown: null,
     };
     void child.exited.then((code) => {
       turn.code = code;
@@ -272,53 +274,98 @@ export class LocalWorktree implements TurnRuntime {
     }
   }
 
+  /** A probe/EPERM error is not "the group is gone": it is a typed failure, and the group is never signalled. */
   private groupAlive(turn: Turn): boolean {
     try {
       return this.options.process.groupAlive(turn.child);
     } catch (error) {
-      void error;
-      return false;
+      throw new RuntimeRefusal("the process group cannot be proven ours", "group", {
+        cause: error,
+      });
     }
   }
 
+  private groupRefusal(cause?: unknown): RuntimeRefusal {
+    return new RuntimeRefusal("the process group cannot be proven ours", "group", { cause });
+  }
+
+  /**
+   * The one stop. A concurrent timer, abort or destroy awaits the promise already stored on the turn instead of
+   * starting a second teardown (A12); the promise stays after it settles so a later destroy still sees its failure.
+   */
   async stopTurn(name: string, turnId: string): Promise<boolean> {
     const sandbox = this.sandbox(name);
     const turn = sandbox.turns.get(turnId);
-    if (turn === undefined || turn.stopped) return false;
-    turn.stopped = true;
+    if (turn === undefined) return false;
+    if (turn.teardown !== null) {
+      await turn.teardown;
+      return false;
+    }
+    const alive = this.groupAlive(turn);
+    if (turn.code !== null && !alive) return false;
+    const teardown = this.teardownTurn(name, turnId, turn);
+    turn.teardown = teardown;
+    return teardown;
+  }
+
+  private async teardownTurn(name: string, turnId: string, turn: Turn): Promise<boolean> {
     const failures: unknown[] = [];
-    if (turn.code === null && !this.groupAlive(turn)) return false;
-    try {
-      this.options.process.signalGroup(turn.child, "SIGTERM");
-    } catch (error) {
-      void error;
-    }
-    const until = this.options.clock.now() + turn.unit.stopBudgetMs;
-    while (this.options.clock.now() < until) {
-      if (!this.groupAlive(turn)) break;
-      await this.options.clock.sleep(10);
-    }
-    if (this.groupAlive(turn)) {
+    let unproven = false;
+    const refuse = (error?: unknown): void => {
+      failures.push(error instanceof RuntimeRefusal ? error : this.groupRefusal(error));
+      unproven = true;
+    };
+    /** The identity gate runs before any signal; a failure refuses and signals nothing. */
+    const signal = (value: "SIGTERM" | "SIGKILL"): boolean => {
       try {
-        this.options.process.signalGroup(turn.child, "SIGKILL");
+        this.options.process.signalGroup(turn.child, value);
+        return true;
       } catch (error) {
-        failures.push(error);
+        refuse(error);
+        return false;
       }
-    }
-    const hardUntil = this.options.clock.now() + turn.unit.stopBudgetMs;
-    while (this.options.clock.now() < hardUntil) {
-      if (!this.groupAlive(turn)) break;
-      await this.options.clock.sleep(10);
-    }
-    try {
-      await turn.child.exited;
-    } catch (error) {
-      failures.push(error);
+    };
+    const exitWithin = async (): Promise<boolean> =>
+      (await Promise.race([
+        turn.child.exited.then(() => "exited" as const),
+        this.options.clock.sleep(turn.unit.stopBudgetMs).then(() => "timeout" as const),
+      ])) === "exited";
+    /** The group is checked even after the leader exits; the wait is bounded on every path, and errors refuse. */
+    const groupGoneWithin = async (): Promise<boolean> => {
+      const until = this.options.clock.now() + turn.unit.stopBudgetMs;
+      for (;;) {
+        let alive: boolean;
+        try {
+          alive = this.groupAlive(turn);
+        } catch (error) {
+          refuse(error);
+          return false;
+        }
+        if (!alive) return true;
+        if (this.options.clock.now() >= until) return false;
+        await this.options.clock.sleep(10);
+      }
+    };
+
+    let killed = false;
+    if (signal("SIGTERM")) {
+      if (!(await exitWithin())) {
+        killed = true;
+        if (signal("SIGKILL") && !(await exitWithin()))
+          failures.push(new Error("the leader exit was not observed within the stop budget"));
+      }
+      if (!unproven) {
+        let gone = await groupGoneWithin();
+        if (!gone && !unproven && !killed) {
+          killed = true;
+          if (signal("SIGKILL")) gone = await groupGoneWithin();
+        }
+        if (!gone && !unproven)
+          failures.push(new Error(`the process group of ${name}:${turnId} survived the stop`));
+      }
     }
     turn.ended = this.options.clock.now();
     clearTimeout(turn.timer);
-    if (this.groupAlive(turn))
-      failures.push(new Error(`the process group of ${name}:${turnId} survived the stop`));
     if (failures.length === 1) throw failures[0];
     if (failures.length > 1) throw new AggregateError(failures, "the turn teardown failed");
     return true;
@@ -327,10 +374,8 @@ export class LocalWorktree implements TurnRuntime {
   async destroy(name: string): Promise<void> {
     const sandbox = this.sandbox(name);
     const failures: unknown[] = [];
-    const running = [...sandbox.turns.values()].filter(
-      (turn) => !turn.stopped && (turn.code === null || this.groupAlive(turn)),
-    );
-    for (const turn of running) {
+    // Every turn is awaited, including one whose teardown is in flight: the stored promise is the teardown.
+    for (const turn of sandbox.turns.values()) {
       try {
         await this.stopTurn(name, turn.id);
       } catch (error) {
@@ -360,7 +405,8 @@ export class LocalWorktree implements TurnRuntime {
     const name = `turn-${request.cardId}-${request.roundId}`;
     await this.create({ name, repo: this.options.repo, baseSha: this.options.baseSha });
     const abort = (): void => {
-      void this.stopTurn(name, name);
+      // The abort only starts the one teardown; destroy in the finally awaits it and surfaces any failure.
+      void this.stopTurn(name, name).catch(() => undefined);
     };
     signal.addEventListener("abort", abort, { once: true });
     try {

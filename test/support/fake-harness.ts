@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
 const mode = process.env.PATROL_FAKE_MODE ?? "happy";
+if (process.env.PATROL_PID_FILE) writeFileSync(process.env.PATROL_PID_FILE, String(process.pid));
 
 import { writeFileSync as write } from "node:fs";
 

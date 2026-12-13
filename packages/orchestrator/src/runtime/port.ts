@@ -44,15 +44,22 @@ export type TurnState = {
   group_alive: boolean;
 };
 
-export type RefusalCode = "no-opt-in" | "invalid-trust" | "third-party" | "marker" | "base";
+export type RefusalCode =
+  | "no-opt-in"
+  | "invalid-trust"
+  | "third-party"
+  | "marker"
+  | "base"
+  | "group";
 
-/** A typed refusal before any effect: trust, third-party, marker or a base that is not a commit. */
+/** A typed refusal before an effect: trust, third-party, marker, a base that is not a commit, or an unprovable group. */
 export class RuntimeRefusal extends Error {
   constructor(
     message: string,
     readonly code: RefusalCode,
+    options?: { cause?: unknown },
   ) {
-    super(message);
+    super(message, options);
     this.name = "RuntimeRefusal";
   }
 }

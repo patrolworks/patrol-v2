@@ -1,9 +1,22 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LocalWorktree, type SandboxSpec, type TurnRequest } from "@patrolworks/orchestrator";
-import { RealProcessPort, recordOptIn, systemClock } from "@patrolworks/platform";
+import {
+  LocalWorktree,
+  RuntimeRefusal,
+  type SandboxSpec,
+  type TurnRequest,
+} from "@patrolworks/orchestrator";
+import {
+  type Child,
+  type ProcessPort,
+  RealProcessPort,
+  recordOptIn,
+  systemClock,
+  type TerminationSignal,
+  type Unit,
+} from "@patrolworks/platform";
 import { assertRuntimeContract } from "@patrolworks/testing";
 
 const harness = join(import.meta.dir, "..", "support", "fake-harness.ts");
@@ -215,7 +228,13 @@ test("a leader that exits with a surviving child is torn down and the group is p
     recordOptIn(home, ctx.repo, ctx.root);
     const real = runtime(ctx, home);
     await real.create(spec(ctx));
-    await real.startTurn("s1", "t1", ["sh", "-c", "sleep 60 & exit 0"], 5_000);
+    // The child ignores SIGTERM: only the check of the owned group after the leader exits can find it.
+    await real.startTurn(
+      "s1",
+      "t1",
+      ["sh", "-c", `sh -c 'trap "" TERM; sleep 60' & exit 0`],
+      5_000,
+    );
     const deadline = performance.now() + 10_000;
     for (;;) {
       const state = await real.turnState("s1", "t1");
@@ -256,6 +275,155 @@ test("a harness HOME cannot override the scratch HOME (A4/A21)", async () => {
     const payload = result.result as { home: string };
     expect(payload.home).not.toBe("/operator-home");
     expect(payload.home).toContain("worktrees");
+  } finally {
+    rmSync(ctx.dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 120_000);
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+class PendingExitPort implements ProcessPort {
+  signals: TerminationSignal[] = [];
+  group = true;
+  spawn(_unit: Unit, _env: Readonly<Record<string, string>>): Child {
+    return { pid: 4242, identity: null, exited: new Promise<number>(() => {}) };
+  }
+  signalGroup(_child: Child, signal: TerminationSignal): void {
+    this.signals.push(signal);
+    this.group = false;
+  }
+  groupAlive(): boolean {
+    return this.group;
+  }
+}
+
+class UnprovablePort implements ProcessPort {
+  signals: TerminationSignal[] = [];
+  attempts = 0;
+  spawn(_unit: Unit, _env: Readonly<Record<string, string>>): Child {
+    return { pid: 4343, identity: null, exited: new Promise<number>(() => {}) };
+  }
+  signalGroup(_child: Child, signal: TerminationSignal): void {
+    // The probe runs before the signal in the real port; this double refuses the same way.
+    this.attempts += 1;
+    this.signals.push(signal);
+    throw new Error("ps could not prove the group");
+  }
+  groupAlive(): boolean {
+    throw new Error("ps could not prove the group");
+  }
+}
+
+test("a stop fails within the budget when the leader exit never resolves (B2)", async () => {
+  const ctx = repo();
+  const home = mkdtempSync(join(tmpdir(), "patrol-lw-pending-"));
+  try {
+    recordOptIn(home, ctx.repo, ctx.root);
+    const real = new LocalWorktree({
+      home,
+      repo: ctx.repo,
+      baseSha: ctx.base,
+      harness: { argv: ["sh", "-c", "true"] },
+      clock: systemClock,
+      process: new PendingExitPort(),
+      rootDir: join(ctx.dir, "worktrees"),
+      stopBudgetMs: 100,
+    });
+    await real.create(spec(ctx));
+    await real.startTurn("s1", "t1", ["sh", "-c", "true"], 5_000);
+    await expect(real.stopTurn("s1", "t1")).rejects.toThrow("leader exit was not observed");
+    // Destroy surfaces the same failed teardown after it has removed the worktree and the home.
+    await expect(real.destroy("s1")).rejects.toThrow("leader exit was not observed");
+  } finally {
+    rmSync(ctx.dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 120_000);
+
+test("an unprovable group is a typed refusal and is never signalled (B2/A11)", async () => {
+  const ctx = repo();
+  const home = mkdtempSync(join(tmpdir(), "patrol-lw-unproven-"));
+  try {
+    recordOptIn(home, ctx.repo, ctx.root);
+    const port = new UnprovablePort();
+    const real = new LocalWorktree({
+      home,
+      repo: ctx.repo,
+      baseSha: ctx.base,
+      harness: { argv: ["sh", "-c", "true"] },
+      clock: systemClock,
+      process: port,
+      rootDir: join(ctx.dir, "worktrees"),
+      stopBudgetMs: 100,
+    });
+    await real.create(spec(ctx));
+    await real.startTurn("s1", "t1", ["sh", "-c", "true"], 5_000);
+    const failure = await real.stopTurn("s1", "t1").catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(RuntimeRefusal);
+    expect((failure as RuntimeRefusal).code).toBe("group");
+    expect((failure as RuntimeRefusal).cause).toBeInstanceOf(Error);
+    expect(port.attempts).toBe(0);
+    expect(port.signals).toHaveLength(0);
+  } finally {
+    rmSync(ctx.dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 120_000);
+
+test("a run that times out or aborts shares the teardown promise and returns with the group dead (B2)", async () => {
+  const ctx = repo();
+  const home = mkdtempSync(join(tmpdir(), "patrol-lw-race-"));
+  try {
+    recordOptIn(home, ctx.repo, ctx.root);
+    for (const mode of ["timeout", "abort"] as const) {
+      const pidFile = join(ctx.dir, `pid-${mode}`);
+      const real = new LocalWorktree({
+        home,
+        repo: ctx.repo,
+        baseSha: ctx.base,
+        harness: {
+          argv: [process.execPath, harness],
+          env: { PATROL_FAKE_MODE: "ignore-term", PATROL_PID_FILE: pidFile },
+        },
+        clock: systemClock,
+        process: new RealProcessPort(),
+        rootDir: join(ctx.dir, "worktrees"),
+        stopBudgetMs: 500,
+      });
+      const controller = new AbortController();
+      const running = real.run(
+        {
+          cardId: "c1",
+          roundId: "r1",
+          stage: "build",
+          workspace: ctx.dir,
+          task: { cardId: "c1" } as never,
+          env: {},
+          deadlineMs: mode === "timeout" ? 200 : 5_000,
+        },
+        controller.signal,
+      );
+      if (mode === "abort") {
+        const until = performance.now() + 10_000;
+        while (!existsSync(pidFile)) {
+          if (performance.now() > until) throw new Error("the harness did not start");
+          await Bun.sleep(10);
+        }
+        controller.abort();
+      }
+      const result = await running;
+      expect(result.status).toBe("cancelled");
+      const pid = Number(readFileSync(pidFile, "utf8"));
+      expect(alive(pid)).toBe(false);
+    }
   } finally {
     rmSync(ctx.dir, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
