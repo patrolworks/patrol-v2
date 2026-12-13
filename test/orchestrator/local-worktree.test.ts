@@ -339,7 +339,22 @@ test("a stop fails within the budget when the leader exit never resolves (B2)", 
     });
     await real.create(spec(ctx));
     await real.startTurn("s1", "t1", ["sh", "-c", "true"], 5_000);
-    await expect(real.stopTurn("s1", "t1")).rejects.toThrow("leader exit was not observed");
+    // The test bounds the stop itself: an unbounded wait would hang here, not fail at the harness's timeout.
+    const stop = real.stopTurn("s1", "t1");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const hung = new Promise<"hung">((resolve) => {
+      timer = setTimeout(() => resolve("hung"), 2_000);
+    });
+    const settled = await Promise.race([
+      stop.then(
+        () => "settled" as const,
+        () => "settled" as const,
+      ),
+      hung,
+    ]);
+    clearTimeout(timer);
+    expect(settled).toBe("settled");
+    await expect(stop).rejects.toThrow("leader exit was not observed");
     // Destroy surfaces the same failed teardown after it has removed the worktree and the home.
     await expect(real.destroy("s1")).rejects.toThrow("leader exit was not observed");
   } finally {
