@@ -17,7 +17,7 @@ import {
   type TerminationSignal,
   type Unit,
 } from "@patrolworks/platform";
-import { assertRuntimeContract } from "@patrolworks/testing";
+import { assertRuntimeContract, FakeClock, FakeProcessPort } from "@patrolworks/testing";
 
 const harness = join(import.meta.dir, "..", "support", "fake-harness.ts");
 
@@ -439,6 +439,63 @@ test("a run that times out or aborts shares the teardown promise and returns wit
       const pid = Number(readFileSync(pidFile, "utf8"));
       expect(alive(pid)).toBe(false);
     }
+  } finally {
+    rmSync(ctx.dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 120_000);
+
+test("a late leader and a surviving child stop at absolute deadlines inside one budget (A12)", async () => {
+  const ctx = repo();
+  const home = mkdtempSync(join(tmpdir(), "patrol-lw-clock-"));
+  try {
+    recordOptIn(home, ctx.repo, ctx.root);
+    const clock = new FakeClock();
+    const port = new FakeProcessPort();
+    const real = new LocalWorktree({
+      home,
+      repo: ctx.repo,
+      baseSha: ctx.base,
+      harness: { argv: ["sh", "-c", "true"] },
+      clock,
+      process: port,
+      rootDir: join(ctx.dir, "worktrees"),
+      stopBudgetMs: 100,
+    });
+    await real.create(spec(ctx));
+    await real.startTurn("s1", "t1", ["sh", "-c", "true"], 5_000);
+    const pid = 1000;
+    port.ignoreTerm(pid);
+    const start = clock.now();
+    const stop = real.stopTurn("s1", "t1");
+    let killedAt: number | null = null;
+    for (let tick = 0; tick < 20 && killedAt === null; tick++) {
+      clock.advance(10);
+      if (clock.now() === 30) port.leaderExited(pid, 0);
+      await Bun.sleep(1);
+      if (port.groups.get(pid)?.signals.includes("SIGKILL")) killedAt = clock.now();
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const hung = new Promise<"hung">((resolve) => {
+      timer = setTimeout(() => resolve("hung"), 2_000);
+    });
+    const settled = await Promise.race([
+      stop.then(
+        () => "settled" as const,
+        () => "settled" as const,
+      ),
+      hung,
+    ]);
+    clearTimeout(timer);
+    expect(settled).toBe("settled");
+    expect(await stop).toBe(true);
+    expect(port.groups.get(pid)?.signals).toEqual(["SIGTERM", "SIGKILL"]);
+    expect(killedAt).not.toBeNull();
+    // The SIGKILL is at the absolute TERM deadline, not after a fresh budget following the late leader.
+    expect((killedAt as number) - start).toBeLessThanOrEqual(60);
+    expect(clock.now() - start).toBeLessThanOrEqual(100);
+    expect(port.groups.get(pid)?.alive).toBe(false);
+    await real.destroy("s1");
   } finally {
     rmSync(ctx.dir, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });

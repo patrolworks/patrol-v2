@@ -325,45 +325,55 @@ export class LocalWorktree implements TurnRuntime {
         return false;
       }
     };
-    const exitWithin = async (): Promise<boolean> =>
-      (await Promise.race([
-        turn.child.exited.then(() => "exited" as const),
-        this.options.clock.sleep(turn.unit.stopBudgetMs).then(() => "timeout" as const),
-      ])) === "exited";
-    /** The group is checked even after the leader exits; the wait is bounded on every path, and errors refuse. */
-    const groupGoneWithin = async (): Promise<boolean> => {
-      const until = this.options.clock.now() + turn.unit.stopBudgetMs;
+    // One stop starts one clock: the TERM grace and the hard limit are absolute, so no wait restarts a budget.
+    const start = this.options.clock.now();
+    const termUntil = start + Math.floor(turn.unit.stopBudgetMs / 2);
+    const hardUntil = start + turn.unit.stopBudgetMs;
+    /** The leader must be reaped before the group is probed: a zombie leader refuses `kill(-pgid, 0)` with EPERM. */
+    const leaderExitedWithin = async (deadline: number): Promise<boolean> => {
+      if (turn.code !== null) return true;
+      const left = Math.max(0, deadline - this.options.clock.now());
+      return Promise.race([
+        turn.child.exited.then(() => true),
+        this.options.clock.sleep(left).then(() => false),
+      ]);
+    };
+    const groupGoneWithin = async (deadline: number): Promise<boolean> => {
       for (;;) {
-        let alive: boolean;
+        let gone: boolean;
         try {
-          alive = this.groupAlive(turn);
+          gone = !this.groupAlive(turn);
         } catch (error) {
           refuse(error);
           return false;
         }
-        if (!alive) return true;
-        if (this.options.clock.now() >= until) return false;
+        if (gone) return true;
+        if (this.options.clock.now() >= deadline) return false;
         await this.options.clock.sleep(10);
       }
     };
 
     let killed = false;
+    let exited = false;
+    let gone = false;
     if (signal("SIGTERM")) {
-      if (!(await exitWithin())) {
+      exited = await leaderExitedWithin(termUntil);
+      if (!exited) {
         killed = true;
-        if (signal("SIGKILL") && !(await exitWithin()))
-          failures.push(new Error("the leader exit was not observed within the stop budget"));
+        if (signal("SIGKILL")) exited = await leaderExitedWithin(hardUntil);
       }
-      if (!unproven) {
-        let gone = await groupGoneWithin();
+      if (!unproven && exited) {
+        gone = await groupGoneWithin(killed ? hardUntil : termUntil);
         if (!gone && !unproven && !killed) {
           killed = true;
-          if (signal("SIGKILL")) gone = await groupGoneWithin();
+          if (signal("SIGKILL")) gone = await groupGoneWithin(hardUntil);
         }
-        if (!gone && !unproven)
-          failures.push(new Error(`the process group of ${name}:${turnId} survived the stop`));
       }
     }
+    if (!unproven && !exited)
+      failures.push(new Error("the leader exit was not observed within the stop budget"));
+    if (!unproven && exited && !gone)
+      failures.push(new Error(`the process group of ${name}:${turnId} survived the stop`));
     turn.ended = this.options.clock.now();
     clearTimeout(turn.timer);
     if (failures.length === 1) throw failures[0];
