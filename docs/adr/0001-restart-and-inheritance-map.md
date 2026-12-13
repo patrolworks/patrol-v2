@@ -73,7 +73,8 @@ file by file.
 | package | phase | note |
 | --- | --- | --- |
 | contract | F2 | the external extension interface; the v0 0.0.5 contract criteria are its starting brief |
-| content/personas | F2 | the v0 reviewer persona and the omni plugin `plugins/patrol-workflow`, as content with its own version |
+| content/personas | F1, F2 | the developer persona lands at F1 as new content (canonical digest below); the v0 reviewer persona and the omni plugin `plugins/patrol-workflow` land at F2, as content with its own version |
+| orchestrator | F1, F2 | new at F1: the local Git forge helper (bare-repo publish under one conditional lease) and the persona bundle digest; the store, board port and reconcile land F1a/F1b onward |
 
 ## The map
 
