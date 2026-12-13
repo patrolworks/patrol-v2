@@ -2,9 +2,12 @@ import { type AgentRuntime, RuntimeRefusal, type SandboxSpec, type TurnState } f
 
 const MESSAGE = "the runtime is disabled";
 
-/** Explicit off switch: every operation is a typed refusal, never a silent no-op. */
+/**
+ * Explicit off switch: every operation is a typed refusal, never a silent no-op, and the mode says so — a runtime that
+ * refuses everything must not declare the trusted mode it never provides (PHASES, F1; issue #32).
+ */
 export class DisabledRuntime implements AgentRuntime {
-  readonly mode = "local-trusted";
+  readonly mode = "disabled";
 
   private refuse(): never {
     throw new RuntimeRefusal(MESSAGE, "no-opt-in");
