@@ -150,10 +150,8 @@ lessons are added below them.
   left every test green. A condition added in answer to any review is a fix and gets its own proof row.
 - **Seen again (v0 PR #24):** two hardening changes (a session touch moved after the CSRF check, and the post-logout
   validity proof) stayed green with their lines reverted.
-- **Seen again (PR #1):** each CI check had one red example and passed inputs it should refuse: a map row without
-  backticks was skipped, a C-quoted UTF-8 file name was never read, and a wrong full Head passed with the right
-  short prefix elsewhere. The step proving the map gate accepted any non-zero exit. A red result counts only with
-  the expected diagnostic, and a check is proven against the inputs that slip past it, not one example.
+- **Seen again (PR #1):** CI checks with one red example each; see "a negative gate that passed what it should
+  refuse" below.
 
 ### 2026-12-12: a broken ancestor read as "absent" (v0 PR #1)
 
@@ -240,6 +238,22 @@ lessons are added below them.
 - **Rule.** A5: every absence or revocation probe is tri-state (`yes | no | unknown`), and `unknown` never reads as
   the wanted answer.
 - **Check.** A test where the probe throws ends in a named failure or the fallback action, never in success.
+
+### 2026-12-13: a negative gate that passed what it should refuse (PR #1)
+
+- **Context.** Each CI check of F0 was written with one red example. Review found the inputs that slipped past: the
+  inheritance-map gate skipped a row without backticks (197 rows, 0 errors, exit 0); the machine-path scan skipped a
+  tracked UTF-8 file name that `git ls-files` C-quoted, read one safe file and exited 0; the pull request check
+  passed a wrong full Head because the right short prefix appeared elsewhere in the body. The step that proved the
+  map gate goes red accepted any non-zero exit.
+- **Rule.** T1: a negative gate proves the condition and the expected diagnostic. A non-zero exit is not enough, and
+  one red example is not enough: the proof covers the inputs that slip past the check (a malformed row, an
+  unreadable or oddly named file, a near-match). A row, file or field the check cannot read is a failure, never a
+  skip (failure class 13).
+- **Check.** `scripts/ci/test_checks.py` asserts the exit code and the diagnostic of every case. The pull request
+  runs the suite against the code before the fix and shows it red (at 77ca671, 10 of 18 cases fail).
+- **Seen again (failure class 13):** v0 PR #4 (a negative login probe counted any error as a rejection) and v0 PR #8
+  (a tree-only secret scan passed a leak still in the range). This is the same class in the v2 CI itself.
 
 ### 2026-12-13: a voted criterion placed in a phase that cannot run it (PR #1)
 
