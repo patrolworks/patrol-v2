@@ -100,16 +100,16 @@ file by file.
 | `docs/standards/testing-ci-release.md:1-163` | rewrite | docs | F0 | adapted into docs/standards |
 | `examples/patrol.yaml:1-18` | rewrite | platform | F0 | the example configuration of the strict loader |
 | `package.json:1-30` | rewrite | root | F0 | tooling, written with the first code |
-| `schemas/evidence.schema.json:1-49` | port | platform | F0 | the evidence schema |
+| `schemas/evidence.schema.json:1-49` | rewrite | platform | F0 | the evidence schema v1: a closed `oneOf` on `kind` (`ci` with `mode: ci`; `run` with `mode: local-trusted`), mode required (O3) |
 | `scripts/evidence.ts:1-4` | rewrite | platform | F0 | the `evidence.json` writer, with the runtime mode |
 | `scripts/generate-apple-fixtures.ts:1-230` | port | testing | F2 | fixtures by allowlist from synthetic resources (A10) |
 | `src/cli.ts:1-317` | rewrite | apps/patrol | F0 | the CLI composition root |
-| `src/config.ts:1-254` | port | platform | F0 | strict configuration: duplicate and unknown keys refused |
+| `src/config.ts:1-254` | rewrite | platform | F0 | the strict loader whole; only the keys of features present; `engine` joins at F2; no PostgreSQL key (O1) |
 | `src/doctor.ts:1-20` | port | platform | F0 | typed health and exit codes from states (A5) |
 | `src/engine/apple.ts:1-237` | port | platform | F2 | the apple adapter; the parser fails closed on unknown shapes |
 | `src/engine/factory.ts:1-8` | port | platform | F2 | engine selection in the composition root (class 19) |
 | `src/engine/runtime.ts:1-321` | port | platform | F2 | the engine port and the docker adapter; abortable spawn with a declared environment |
-| `src/evidence.ts:1-129` | port | platform | F0 | evidence schema |
+| `src/evidence.ts:1-129` | rewrite | platform | F0 | the evidence union and its closed validator; the v0 CI fields plus `mode` and `bun` (O3) |
 | `src/install/install.ts:1-193` | rewrite | platform | F8 | install of the daemon, with the A13 lessons |
 | `src/install/supervisor-process.ts:1-209` | port | platform | F8 | persisted supervisor identity (A11) |
 | `src/log.ts:1-78` | port | platform | F0 | the redacting logger, fail-closed (A7, A9) |
@@ -127,8 +127,8 @@ file by file.
 | `src/supervisor/unit.ts:1-27` | port | platform | F1 | the declared PATH and environment of a child, used by local-worktree at F1 and the supervisor at F8 |
 | `src/supervisor/writers.ts:1-54` | port | platform | F8 | the supervisor: one teardown, stop budget (A12) |
 | `test/cli.test.ts:1-64` | rewrite | apps/patrol | F0 | tests of the CLI composition root |
-| `test/config-cli.test.ts:1-271` | port | platform | F0 | tests of the strict configuration |
-| `test/config.test.ts:1-156` | port | platform | F0 | tests of the strict configuration |
+| `test/config-cli.test.ts:1-271` | rewrite | platform | F0 | tests of the strict configuration; the CLI subset that does not need a store or a shell |
+| `test/config.test.ts:1-156` | rewrite | platform | F0 | tests of the strict configuration; `engine` and `ports` are refused (O1) |
 | `test/doctor.test.ts:1-24` | port | platform | F0 | tests of the typed doctor |
 | `test/engine/apple.test.ts:1-76` | port | testing | F2 | the engine contract suite against fake and real (T3) |
 | `test/engine/contract.ts:1-172` | port | testing | F2 | the engine contract suite against fake and real (T3) |
@@ -138,8 +138,8 @@ file by file.
 | `test/engine/fixtures/apple-volume-list.json:1-11` | port | testing | F2 | allowlisted fixtures from synthetic resources (class 20) |
 | `test/engine/real.test.ts:1-25` | port | testing | F2 | the engine contract suite against fake and real (T3) |
 | `test/engine/spawn.test.ts:1-17` | port | testing | F2 | the engine contract suite against fake and real (T3) |
-| `test/evidence.test.ts:1-57` | port | platform | F0 | tests of the evidence schema |
-| `test/guards.test.ts:1-145` | port | testing | F1 | the code guards: environment, spread, stdio, history words |
+| `test/evidence.test.ts:1-57` | rewrite | platform | F0 | tests of both evidence kinds and the mode/field negatives (O3) |
+| `test/guards.test.ts:1-145` | port | testing | F0 | the code guards: environment, spread, stdio, history words (moved to F0 with the first code) |
 | `test/install/install.test.ts:1-214` | port | platform | F8 | install tests across process boundaries (T3, T4) |
 | `test/install/real.test.ts:1-269` | port | platform | F8 | install tests across process boundaries (T3, T4) |
 | `test/log-contract.ts:1-110` | port | testing | F0 | the logger contract suite |
@@ -340,7 +340,7 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/host/src/contextpatrol/contract/read-api.md:1-20` | do not bring | contextpatrol | F7 | the context read API contract, in the extension's repository |
 | `packages/host/src/contextpatrol/contract/read-api.test.ts:1-14` | do not bring | contextpatrol | F7 | the context read API contract, in the extension's repository |
 | `packages/host/src/contextpatrol/contract/version:1-1` | do not bring | contextpatrol | F7 | the context read API contract, in the extension's repository |
-| `packages/host/src/fitness.test.ts:1-23` | port | testing | F1 | architecture fitness: the import direction guard |
+| `packages/host/src/fitness.test.ts:1-23` | port | testing | F0 | the file line limit; the import-direction guard is new code at F0 (O5, O5b) |
 | `packages/host/src/forge/forgejo/client.test.ts:1-95` | do not bring | - | - | no consumer; reconsidered with a brief |
 | `packages/host/src/forge/forgejo/client.ts:1-367` | do not bring | - | - | no consumer; reconsidered with a brief |
 | `packages/host/src/forge/github/client.test.ts:1-251` | rewrite | orchestrator | F4 | the GitHub client tests, without the Project mirror cases |
