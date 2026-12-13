@@ -5,6 +5,6 @@ pull request after the fix merges ([STANDARDS, Delivery retrospective](../standa
 
 | finding | class | repeat | cause | process action and where it lands |
 | --- | --- | --- | --- | --- |
-| B1 |  | yes (where) / no | absent / weak / not delivered / violated |  |
+| B1 | (class) | yes (where) / no | absent / weak / not delivered / violated | (action, where) |
 
 **Metric:** <returns> returns, <blocking> blocking findings, classes <list>, repeats <repeats>/<blocking>.

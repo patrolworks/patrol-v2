@@ -85,8 +85,8 @@ await run(argv, { home, cwd: process.cwd(), clock: systemClock, sink: new Consol
 
 **Check.**
 
-- A guard test fails if `process.env`, `os.homedir`, `Date.now` or `process.cwd` appears in `packages/` or `apps/` outside the files
-  it lists as composition roots and real adapters. Adding a file to that list is a reviewed change.
+- A guard test fails if `process.env`, `os.homedir`, `Date.now` or `process.cwd` appears in `packages/` or `apps/`
+  outside the files it lists as composition roots and real adapters. Adding a file to that list is a reviewed change.
 - The machine-path scan in CI finds no user home path in the repository.
 
 ### A4. A child process gets an explicit environment
