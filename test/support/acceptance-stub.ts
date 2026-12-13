@@ -4,7 +4,9 @@ import { writeFileSync } from "node:fs";
 /**
  * The deterministic stub turn for acceptance preparation (test/support, like fake-harness.ts): mode `commit`
  * (default) writes a file, commits it in the worktree and reports the new head in `.patrol/result.json`;
- * mode `long` spawns a grandchild, records both pids in `.patrol/pids.json`, then runs until killed.
+ * mode `long` spawns a grandchild, records both pids in `.patrol/pids.json`, then runs until killed;
+ * mode `long-bad` announces a malformed pids.json shape (the harness must refuse it, and the sandbox
+ * teardown must not leak the process).
  */
 const mode = process.env.PATROL_ACCEPTANCE_MODE ?? "commit";
 
@@ -17,6 +19,11 @@ function git(args: string[]): string {
   });
   if (done.exitCode !== 0) throw new Error("stub git failed");
   return done.stdout.toString().trim();
+}
+
+if (mode === "long-bad") {
+  writeFileSync(".patrol/pids.json", JSON.stringify({ pid: "x", child: -1 }));
+  for (;;) await Bun.sleep(1000);
 }
 
 if (mode === "long") {

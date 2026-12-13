@@ -4,23 +4,29 @@ import { type TaskEnvelope, taskEnvelopeSchema } from "@patrolworks/kernel";
 import {
   type Clock,
   type EvidenceGate,
+  optInFor,
   type ProcessPort,
   type RunEvidence,
-  recordOptIn,
+  readTrust,
   UNIT_PATH,
   validateEvidence,
 } from "@patrolworks/platform";
-import { initLocalForge, publishToLocalForge, readLocalForgeRef } from "./forge.ts";
-import { verifyPersonaBundle } from "./persona.ts";
-import { LocalWorktree } from "./runtime/local-worktree.ts";
-import type { TurnRequest } from "./runtime/port.ts";
+import {
+  initLocalForge,
+  publishToLocalForge,
+  readLocalForgeRef,
+} from "../../packages/orchestrator/src/forge.ts";
+import { verifyPersonaBundle } from "../../packages/orchestrator/src/persona.ts";
+import { LocalWorktree } from "../../packages/orchestrator/src/runtime/local-worktree.ts";
+import type { TurnRequest } from "../../packages/orchestrator/src/runtime/port.ts";
 
 /**
- * The F1d final-acceptance preparation: the harness that the real acceptance run executes after F1b2 lands
- * the real BoardReader and the Claude adapter. It proves the mechanics now — persona digest, trust/opt-in,
- * one completed turn, one forge publish, kill/resume with no orphaned process, and a schema-valid
- * `evidence.json` — against a deterministic stub turn spawned through the real `local-worktree` runtime.
- * The real run swaps only the harness argv (name/version recorded in evidence); every gate here stays.
+ * The F1d final-acceptance preparation harness (scripts, not product API): it proves the mechanics the real
+ * acceptance needs — persona digest, an existing trust record read read-only, one completed turn, one forge
+ * publish, a group stop with no orphaned process, and a schema-valid `evidence.json` — against a
+ * deterministic stub turn spawned through the real `local-worktree` runtime. The real run (after F1b2 and
+ * the Claude adapter) swaps only the harness argv; every gate here stays. The gate named `kill-resume` is
+ * reserved for that run: this preparation stops a turn orderly and never reattaches by dispatch key.
  */
 
 export type RunEvidenceInput = {
@@ -66,7 +72,7 @@ export function buildRunEvidence(input: RunEvidenceInput): BuildRunEvidence {
 export type WriteRunEvidence =
   | { kind: "ok" }
   | { kind: "invalid"; errors: string[] }
-  | { kind: "failure" };
+  | { kind: "failure"; reason: string };
 
 /** Writes the evidence as curated JSON (0600): validated first, so an invalid object never reaches disk. */
 export async function writeRunEvidence(
@@ -79,13 +85,14 @@ export async function writeRunEvidence(
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     writeFileSync(path, `${JSON.stringify(evidence, null, 2)}\n`, { mode: 0o600 });
     return { kind: "ok" };
-  } catch {
-    return { kind: "failure" };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { kind: "failure", reason: message.slice(0, 300) };
   }
 }
 
 export interface AcceptanceDeps {
-  /** Harness-owned operator home (temp in preparation): holds the trust record the harness writes. */
+  /** Operator home holding the opt-in record. The harness only reads it; it never writes the record. */
   operatorHome: string;
   targetRepo: string;
   personaDir: string;
@@ -102,13 +109,15 @@ export interface AcceptanceDeps {
   workRootDir: string;
   /** The stub turn script the preparation runs as its harness (test/support/acceptance-stub.ts). */
   stubPath: string;
-  /** Record the opt-in before the trust gate (the preparation always records into its temp home). */
-  recordTrust?: boolean;
+  /** Stub mode for the group-stop leg (`long` normally; tests inject a malformed-pids mode). */
+  longMode?: string;
   deadlineMs?: number;
 }
 
+export type AcceptanceGateReport = EvidenceGate & { reason?: string };
+
 export type AcceptanceReport = {
-  gates: EvidenceGate[];
+  gates: AcceptanceGateReport[];
   evidence: RunEvidence | null;
   headSha: string | null;
   ok: boolean;
@@ -136,6 +145,18 @@ function pidAlive(pid: number): boolean {
   }
 }
 
+/** Validates the stub's pids.json shape: two positive integers and a grandchild pid or null, distinct. */
+function validatePids(raw: unknown): { pid: number; child: number | null } | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const record = raw as { pid?: unknown; child?: unknown };
+  const valid = (value: unknown): value is number =>
+    typeof value === "number" && Number.isInteger(value) && value > 0 && value < 2 ** 31;
+  if (!valid(record.pid)) return null;
+  if (record.child !== null && !valid(record.child)) return null;
+  if (record.child === record.pid) return null;
+  return { pid: record.pid, child: record.child };
+}
+
 function acceptanceTask(
   cardId: string,
   baseSha: string,
@@ -143,6 +164,7 @@ function acceptanceTask(
   personaDigest: string,
 ): TaskEnvelope {
   // Kernel sha256 fields carry bare hex; the `sha256:` prefix belongs to evidence/persona digests only.
+  // The zeros snapshot digest is a preparation stub; the real run binds the issue snapshot (runbook).
   const bareHex = (digest: string): string =>
     digest.startsWith("sha256:") ? digest.slice(7) : digest;
   return taskEnvelopeSchema.parse({
@@ -165,17 +187,38 @@ function acceptanceTask(
 const sanitizeName = (value: string): string => value.replace(/[^a-zA-Z0-9_-]/g, "-") || "card";
 
 /**
- * Runs the prepared acceptance sequence and records one gate per leg. Every leg is isolated in try/catch so a
- * failure is a recorded `fail` verdict, never an exception escaping the harness or a half-written evidence.
- * The report's `ok` is true only when every gate passed and the evidence file was written and valid.
+ * Runs the prepared acceptance sequence and records one gate per leg. Every leg is isolated so a failure is a
+ * recorded `fail` verdict carrying a redacted reason, never an exception escaping the harness. Evidence is
+ * written only when the persona, the base and the head are all proven; otherwise the report says so and no
+ * file is written. The report's `ok` is true only when every gate passed and the evidence file was written.
  */
 export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceReport> {
   const startedAtMs = Math.round(deps.wallNow());
-  const gates: EvidenceGate[] = [];
-  const gate = (name: string, ok: boolean): boolean => {
-    gates.push({ name, verdict: ok ? "pass" : "fail" });
+  const gates: AcceptanceGateReport[] = [];
+  const gate = (name: string, ok: boolean, reason?: string): boolean => {
+    gates.push({
+      name,
+      verdict: ok ? "pass" : "fail",
+      ...(ok || reason === undefined ? {} : { reason }),
+    });
     return ok;
   };
+  const redact = (text: string): string => {
+    let out = text;
+    const paths = [
+      deps.operatorHome,
+      deps.targetRepo,
+      deps.personaDir,
+      deps.forgeDir,
+      deps.workRootDir,
+      deps.evidencePath,
+      dirname(deps.evidencePath),
+    ].sort((a, b) => b.length - a.length);
+    for (const path of paths) out = out.split(path).join("<path>");
+    return out.slice(0, 300);
+  };
+  const errorReason = (error: unknown): string =>
+    redact(error instanceof Error ? error.message : String(error)) || "unknown error";
   const deadlineMs = deps.deadlineMs ?? 120_000;
   const cardId = deps.cardId;
   const safeCard = sanitizeName(cardId);
@@ -183,6 +226,7 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
 
   let personaName = "unknown";
   let personaDigest = ZERO_DIGEST;
+  let personaOk = false;
   let baseSha = "";
   let headSha: string | null = null;
   const killedPids: number[] = [];
@@ -193,12 +237,18 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     if (verified.kind === "ok") {
       personaName = verified.name;
       personaDigest = verified.digest;
+      personaOk = true;
       gate("persona-digest", true);
     } else {
-      gate("persona-digest", false);
+      const code = (verified as { code?: unknown }).code;
+      gate(
+        "persona-digest",
+        false,
+        `verification ${verified.kind}${typeof code === "string" ? ` (${code})` : ""}`,
+      );
     }
-  } catch {
-    gate("persona-digest", false);
+  } catch (error) {
+    gate("persona-digest", false, errorReason(error));
   }
 
   // Resolve the target facts the runtime and evidence need.
@@ -238,15 +288,26 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     deadlineMs,
   });
 
-  // Gate 2: trust — the opt-in record lets the runtime create a sandbox, which is then destroyed.
+  // Gate 2: trust-record — an operator opt-in record already exists (read-only; the harness never writes it),
+  // and the runtime can create and destroy a probe sandbox against it.
   try {
-    if (deps.recordTrust !== false) recordOptIn(deps.operatorHome, deps.targetRepo, rootCommit);
-    const probe = `probe-${safeCard}`;
-    await runtime.create({ name: probe, repo: deps.targetRepo, baseSha });
-    await runtime.destroy(probe);
-    gate("trust-opt-in", true);
-  } catch {
-    gate("trust-opt-in", false);
+    const trust = await readTrust(deps.operatorHome);
+    const record =
+      trust.kind === "ok"
+        ? optInFor(trust.records, deps.targetRepo, rootCommit === "" ? undefined : rootCommit)
+        : null;
+    if (trust.kind === "invalid") {
+      gate("trust-record", false, `trust record invalid: ${trust.reason}`);
+    } else if (record === null) {
+      gate("trust-record", false, "no opt-in record for this repository under the operator home");
+    } else {
+      const probe = `probe-${safeCard}`;
+      await runtime.create({ name: probe, repo: deps.targetRepo, baseSha });
+      await runtime.destroy(probe);
+      gate("trust-record", true);
+    }
+  } catch (error) {
+    gate("trust-record", false, errorReason(error));
   }
 
   // Gate 3: one completed stub turn on the real runtime.
@@ -256,11 +317,13 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     if (result.status === "completed" && typeof head === "string" && SHA40.test(head)) {
       headSha = head;
       gate("turn-complete", true);
+    } else if (result.status === "completed") {
+      gate("turn-complete", false, "completed without a 40-hex head in the turn result file");
     } else {
-      gate("turn-complete", false);
+      gate("turn-complete", false, `not completed (${result.status}): ${redact(result.reason)}`);
     }
-  } catch {
-    gate("turn-complete", false);
+  } catch (error) {
+    gate("turn-complete", false, errorReason(error));
   }
 
   // Gate 4: the completed head publishes to the local forge exactly once (create, then idempotent).
@@ -282,94 +345,87 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
       expectedSha: headSha,
     });
     const ref = await readLocalForgeRef(deps.forgeDir, branch);
+    const okPublish =
+      initialized.kind === "ok" &&
+      first.kind === "published" &&
+      again.kind === "published" &&
+      ref.kind === "present" &&
+      ref.sha === headSha;
     gate(
       "forge-publish",
-      initialized.kind === "ok" &&
-        first.kind === "published" &&
-        again.kind === "published" &&
-        ref.kind === "present" &&
-        ref.sha === headSha,
+      okPublish,
+      okPublish
+        ? undefined
+        : `init=${initialized.kind} first=${first.kind} again=${again.kind} ref=${ref.kind}`,
     );
-  } catch {
-    gate("forge-publish", false);
+  } catch (error) {
+    gate("forge-publish", false, errorReason(error));
   }
 
-  // Gate 5: kill/resume — a long turn (with a grandchild) is stopped as one group, its sandbox destroyed,
-  // and a fresh run under the same dispatch identity completes and advances the forge ref exactly once.
+  // Gate 5: group-stop — a long turn (leader plus grandchild) is stopped as one group and its sandbox
+  // destroyed; both pids are proven dead. This proves neither a kill nor a dispatch-key resume: those names
+  // stay reserved for the real F1b2/F1d leg. The sandbox is destroyed in `finally` on every path.
+  const stopName = `group-stop-${safeCard}`;
   try {
-    const killName = `kill-${safeCard}`;
     await runtime.create({
-      name: killName,
+      name: stopName,
       repo: deps.targetRepo,
       baseSha,
-      env: { PATROL_ACCEPTANCE_MODE: "long" },
+      env: { PATROL_ACCEPTANCE_MODE: deps.longMode ?? "long" },
     });
-    await runtime.startTurn(killName, killName, [process.execPath, stubPath], deadlineMs);
-    const pidsPath = join(deps.workRootDir, killName, ".patrol/pids.json");
+    await runtime.startTurn(stopName, stopName, [process.execPath, stubPath], deadlineMs);
+    const pidsPath = join(deps.workRootDir, stopName, ".patrol/pids.json");
     const waitUntil = deps.clock.now() + 15_000;
     let pids: { pid: number; child: number | null } | null = null;
+    let announced = false;
     while (deps.clock.now() < waitUntil) {
       if (existsSync(pidsPath)) {
-        pids = JSON.parse(readFileSync(pidsPath, "utf8")) as { pid: number; child: number | null };
+        announced = true;
+        pids = validatePids(JSON.parse(readFileSync(pidsPath, "utf8")));
         break;
       }
       await deps.clock.sleep(10);
     }
-    if (pids === null) throw new Error("the long turn never announced its pids");
+    if (!announced) throw new Error("the long turn never announced its pids");
+    if (pids === null) throw new Error("pids.json shape invalid");
     killedPids.push(pids.pid);
     if (pids.child !== null) killedPids.push(pids.child);
-    const stopped = await runtime.stopTurn(killName, killName);
-    const state = await runtime.turnState(killName, killName);
+    const stopped = await runtime.stopTurn(stopName, stopName);
+    const state = await runtime.turnState(stopName, stopName);
     const groupGone = state.group_alive === false && killedPids.every((pid) => !pidAlive(pid));
-    await runtime.destroy(killName);
+    await runtime.destroy(stopName);
     const sandboxGone =
-      !existsSync(join(deps.workRootDir, killName)) &&
-      !existsSync(join(deps.workRootDir, `${killName}.home`));
-    const refBeforeResume = await readLocalForgeRef(deps.forgeDir, branch);
-    const resumed = await runtime.run(request("acceptance-1"), new AbortController().signal);
-    const resumedHead = (resumed.result as { head?: unknown } | undefined)?.head;
-    let resumedOk = false;
-    if (
-      resumed.status === "completed" &&
-      typeof resumedHead === "string" &&
-      SHA40.test(resumedHead) &&
-      headSha !== null
-    ) {
-      const advanced = await publishToLocalForge({
-        forgeDir: deps.forgeDir,
-        workDir: deps.targetRepo,
-        sha: resumedHead,
-        branch,
-        expectedSha: headSha,
-      });
-      const refAfter = await readLocalForgeRef(deps.forgeDir, branch);
-      resumedOk =
-        advanced.kind === "published" &&
-        refAfter.kind === "present" &&
-        refAfter.sha === resumedHead;
-      if (resumedOk) headSha = resumedHead;
-    }
+      !existsSync(join(deps.workRootDir, stopName)) &&
+      !existsSync(join(deps.workRootDir, `${stopName}.home`));
+    const okStop = stopped === true && groupGone && sandboxGone;
     gate(
-      "kill-resume",
-      stopped === true &&
-        groupGone &&
-        sandboxGone &&
-        refBeforeResume.kind === "present" &&
-        resumedOk,
+      "group-stop",
+      okStop,
+      okStop
+        ? undefined
+        : `stopped=${stopped} groupAlive=${state.group_alive} sandboxGone=${sandboxGone}`,
     );
-  } catch {
-    gate("kill-resume", false);
+  } catch (error) {
+    gate("group-stop", false, errorReason(error));
+  } finally {
+    await runtime.destroy(stopName).catch(() => undefined);
   }
 
-  // Gate 6: no orphans — killed pids stay dead and no sandbox directory survives under the work root.
+  // Gate 6: no orphans — stopped pids stay dead and no sandbox directory survives under the work root.
   try {
     const leftovers = readdirSync(deps.workRootDir);
-    gate("no-orphans", killedPids.every((pid) => !pidAlive(pid)) && leftovers.length === 0);
-  } catch {
-    gate("no-orphans", false);
+    const okOrphans = killedPids.every((pid) => !pidAlive(pid)) && leftovers.length === 0;
+    gate(
+      "no-orphans",
+      okOrphans,
+      okOrphans ? undefined : `leftovers under work root: ${leftovers.join(", ")}`,
+    );
+  } catch (error) {
+    gate("no-orphans", false, errorReason(error));
   }
 
-  // Gate 7: the run evidence builds, validates closed, and is written curated (0600).
+  // Gate 7: the run evidence builds, validates closed, and is written curated (0600). Without a proven
+  // persona, base and head no evidence is written at all: the schema has no "absent" for those fields.
   let evidence: RunEvidence | null = null;
   const buildWith = (verdict: "pass" | "fail"): ReturnType<typeof buildRunEvidence> =>
     buildRunEvidence({
@@ -384,20 +440,37 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
       startedAtMs,
       finishedAtMs: Math.round(deps.wallNow()),
     });
-  try {
-    if (headSha === null || !SHA40.test(baseSha))
-      throw new Error("no valid base/head pair for evidence");
-    const tentative = buildWith("pass");
-    if (tentative.kind !== "ok") throw new Error("evidence does not validate");
-    const written = await writeRunEvidence(deps.evidencePath, tentative.evidence);
-    if (written.kind !== "ok") throw new Error("evidence was not written");
-    evidence = tentative.evidence;
-    gate("evidence-valid", true);
-  } catch {
-    const failed = buildWith("fail");
-    evidence = failed.kind === "ok" ? failed.evidence : null;
-    if (evidence !== null) await writeRunEvidence(deps.evidencePath, evidence);
-    gate("evidence-valid", false);
+  const proven =
+    personaOk &&
+    rootCommit !== "" &&
+    SHA40.test(baseSha) &&
+    headSha !== null &&
+    SHA40.test(headSha);
+  if (!proven) {
+    gate(
+      "evidence-valid",
+      false,
+      `no evidence written: persona=${personaOk} base=${SHA40.test(baseSha) && rootCommit !== ""} head=${headSha !== null}`,
+    );
+  } else {
+    try {
+      const tentative = buildWith("pass");
+      if (tentative.kind !== "ok")
+        throw new Error(`evidence does not validate: ${tentative.errors.join("; ")}`);
+      const written = await writeRunEvidence(deps.evidencePath, tentative.evidence);
+      if (written.kind === "invalid")
+        throw new Error(`evidence refused: ${written.errors.join("; ")}`);
+      if (written.kind === "failure") throw new Error(`evidence write failed: ${written.reason}`);
+      evidence = tentative.evidence;
+      gate("evidence-valid", true);
+    } catch (error) {
+      const failed = buildWith("fail");
+      if (failed.kind === "ok") {
+        evidence = failed.evidence;
+        await writeRunEvidence(deps.evidencePath, evidence);
+      }
+      gate("evidence-valid", false, errorReason(error));
+    }
   }
 
   return { gates, evidence, headSha, ok: gates.every((entry) => entry.verdict === "pass") };

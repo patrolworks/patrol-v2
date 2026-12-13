@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,18 +13,18 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { readLocalForgeRef } from "@patrolworks/orchestrator";
+import { RealProcessPort, recordOptIn, systemClock, validateEvidence } from "@patrolworks/platform";
 import {
   buildRunEvidence,
-  readLocalForgeRef,
   runAcceptance,
   writeRunEvidence,
-} from "@patrolworks/orchestrator";
-import { RealProcessPort, systemClock, validateEvidence } from "@patrolworks/platform";
+} from "../../scripts/acceptance/harness.ts";
 
 const PERSONA = resolve(import.meta.dir, "../../content/personas/developer");
 const SHA = /^[0-9a-f]{40}$/;
 
-function rig() {
+function rig(options?: { trust?: boolean; personaDir?: string; longMode?: string }) {
   const root = mkdtempSync(join(tmpdir(), "patrol-acceptance-"));
   const repo = join(root, "repo");
   mkdirSync(repo, { recursive: true });
@@ -36,10 +37,14 @@ function rig() {
   git(["add", "base.txt"]);
   git(["commit", "-q", "-m", "base"]);
   const base = git(["rev-parse", "HEAD"]);
+  const rootCommit = git(["rev-list", "--max-parents=0", "HEAD"]);
+  const operatorHome = join(root, "operator-home");
+  // The test is the operator for its temp home: it records the opt-in outside the harness, which only reads.
+  if (options?.trust !== false) recordOptIn(operatorHome, repo, rootCommit);
   const deps = {
-    operatorHome: join(root, "operator-home"),
+    operatorHome,
     targetRepo: repo,
-    personaDir: PERSONA,
+    personaDir: options?.personaDir ?? PERSONA,
     forgeDir: join(root, "forge.git"),
     evidencePath: join(root, "out/evidence.json"),
     cardId: "f1d-acceptance",
@@ -50,24 +55,26 @@ function rig() {
     process: new RealProcessPort(),
     workRootDir: join(root, "worktrees"),
     stubPath: resolve(import.meta.dir, "../support/acceptance-stub.ts"),
+    ...(options?.longMode === undefined ? {} : { longMode: options.longMode }),
   };
   return { root, repo, base, deps, cleanup: () => rmSync(root, { recursive: true, force: true }) };
 }
 
-test("the prepared acceptance runs end to end: persona, trust, turn, forge, kill/resume, evidence", async () => {
+test("the prepared acceptance runs end to end: persona, trust record, turn, forge, group stop, evidence", async () => {
   const r = rig();
   try {
     const report = await runAcceptance(r.deps);
     expect(report.ok).toBe(true);
     expect(report.gates.map((gate) => `${gate.name}:${gate.verdict}`)).toEqual([
       "persona-digest:pass",
-      "trust-opt-in:pass",
+      "trust-record:pass",
       "turn-complete:pass",
       "forge-publish:pass",
-      "kill-resume:pass",
+      "group-stop:pass",
       "no-orphans:pass",
       "evidence-valid:pass",
     ]);
+    for (const gate of report.gates) expect(gate.reason).toBeUndefined();
     const head = report.headSha;
     expect(head).not.toBeNull();
     if (head === null) return;
@@ -84,6 +91,7 @@ test("the prepared acceptance runs end to end: persona, trust, turn, forge, kill
     expect(evidence.head_sha).toBe(head);
     expect(evidence.persona.name).toBe("developer");
     expect(evidence.duration_ms).toBeGreaterThanOrEqual(0);
+    expect(evidence.gates.map((gate) => gate.name)).not.toContain("kill-resume");
 
     const text = readFileSync(r.deps.evidencePath, "utf8");
     expect(text).not.toContain(r.root);
@@ -98,20 +106,67 @@ test("the prepared acceptance runs end to end: persona, trust, turn, forge, kill
   }
 }, 180_000);
 
-test("without the trust record the gates fail typed and no evidence is fabricated", async () => {
-  const r = rig();
+test("without the trust record the gates fail typed with reasons and no evidence is written", async () => {
+  const r = rig({ trust: false });
   try {
-    const report = await runAcceptance({ ...r.deps, recordTrust: false });
+    const report = await runAcceptance(r.deps);
     expect(report.ok).toBe(false);
-    const byName = new Map(report.gates.map((gate) => [gate.name, gate.verdict]));
-    expect(byName.get("persona-digest")).toBe("pass");
-    expect(byName.get("trust-opt-in")).toBe("fail");
-    expect(byName.get("turn-complete")).toBe("fail");
-    expect(byName.get("evidence-valid")).toBe("fail");
+    const byName = new Map(report.gates.map((gate) => [gate.name, gate]));
+    expect(byName.get("persona-digest")?.verdict).toBe("pass");
+    expect(byName.get("trust-record")?.verdict).toBe("fail");
+    expect(byName.get("trust-record")?.reason).toContain("no opt-in record");
+    expect(byName.get("turn-complete")?.verdict).toBe("fail");
+    expect(byName.get("turn-complete")?.reason).toBeTruthy();
+    expect(byName.get("evidence-valid")?.verdict).toBe("fail");
+    expect(byName.get("evidence-valid")?.reason).toContain("no evidence written");
     expect(report.evidence).toBeNull();
     expect(report.headSha).toBeNull();
     expect(existsSync(r.deps.evidencePath)).toBe(false);
     expect(readdirSync(r.deps.workRootDir)).toEqual([]);
+  } finally {
+    r.cleanup();
+  }
+}, 180_000);
+
+test("a persona that does not verify writes no evidence (no invented digest on disk)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "patrol-acceptance-persona-"));
+  const badPersona = join(root, "persona-bad");
+  cpSync(PERSONA, badPersona, { recursive: true });
+  const r = rig({ personaDir: badPersona });
+  try {
+    // Tamper after the rig copy so the recorded bundle no longer matches its digest.
+    const agents = join(badPersona, "agents/developer.md");
+    writeFileSync(agents, `${readFileSync(agents, "utf8")}tampered\n`);
+    const report = await runAcceptance(r.deps);
+    expect(report.ok).toBe(false);
+    const byName = new Map(report.gates.map((gate) => [gate.name, gate]));
+    expect(byName.get("persona-digest")?.verdict).toBe("fail");
+    expect(byName.get("persona-digest")?.reason).toBeTruthy();
+    expect(byName.get("evidence-valid")?.reason).toContain("no evidence written");
+    expect(report.evidence).toBeNull();
+    expect(existsSync(r.deps.evidencePath)).toBe(false);
+    expect(readdirSync(r.deps.workRootDir)).toEqual([]);
+  } finally {
+    r.cleanup();
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 180_000);
+
+test("a malformed pids.json fails group-stop with a reason and leaks no process or worktree", async () => {
+  const r = rig({ longMode: "long-bad" });
+  try {
+    const report = await runAcceptance(r.deps);
+    expect(report.ok).toBe(false);
+    const byName = new Map(report.gates.map((gate) => [gate.name, gate]));
+    expect(byName.get("group-stop")?.verdict).toBe("fail");
+    expect(byName.get("group-stop")?.reason).toContain("pids.json shape invalid");
+    expect(byName.get("no-orphans")?.verdict).toBe("pass");
+    expect(readdirSync(r.deps.workRootDir)).toEqual([]);
+    // The proven persona/base/head still let the (failed) run record its evidence.
+    expect(report.evidence).not.toBeNull();
+    expect(
+      report.evidence?.gates.some((gate) => gate.name === "group-stop" && gate.verdict === "fail"),
+    ).toBe(true);
   } finally {
     r.cleanup();
   }
