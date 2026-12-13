@@ -37,6 +37,15 @@ function red(guard: (at: string) => string[], text: string, diagnostic: string):
   }
 }
 
+function green(guard: (at: string) => string[], text: string): void {
+  const dir = tree(text);
+  try {
+    expect(guard(dir)).toEqual([]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 test("the live tree passes every code guard", () => {
   expect(assertProcessReads(root)).toEqual([]);
   expect(assertNoSpread(root)).toEqual([]);
@@ -56,6 +65,25 @@ test("a process read and a machine path in product code fail the guard", () => {
 
 test("an inherited environment fails the guard", () => {
   red(assertNoSpread, "export const env = { ...process.env };\n", "...process.env");
+  // Beyond the literal (audit #49): spacing variants, whole assignment, and Object.assign all inherit.
+  red(assertNoSpread, "export const env = { ... process.env };\n", "...process.env");
+  red(assertNoSpread, "export const opts = { env: process.env };\n", "...process.env");
+  red(assertNoSpread, "export const env = Object.assign({}, process.env);\n", "...process.env");
+  // The omission: a spawn whose options carry no env inherits by default (the forge bug shape).
+  red(
+    assertNoSpread,
+    'import { execFile } from "node:child_process";\nexport const run = () => execFile("git", ["status"], { encoding: "utf8" }, () => undefined);\n',
+    "spawn without env",
+  );
+  // Explicit env in the call, or options built as a variable in the same file, stay green.
+  green(
+    assertNoSpread,
+    'import { execFile } from "node:child_process";\nexport const run = () => execFile("git", ["status"], { encoding: "utf8", env: { PATH: "/bin" } }, () => undefined);\n',
+  );
+  green(
+    assertNoSpread,
+    "export const run = (cmd: string[], options: object) => Bun.spawn(cmd, options);\n",
+  );
 });
 
 test("a direct stdout write outside the boundary fails the guard", () => {
