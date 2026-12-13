@@ -1,3 +1,5 @@
+import type { BoardReader } from "@patrolworks/orchestrator";
+import type { Check } from "@patrolworks/platform";
 import { loadApiToken, tokenMatches } from "./api-token.ts";
 
 /**
@@ -42,10 +44,15 @@ export function apiOrigin(listenPort: number): string {
   return `http://127.0.0.1:${listenPort}`;
 }
 
+export type ApiDoctorProvider = () => Promise<readonly Check[]>;
+
 export interface ApiServerOptions {
   token: string;
   hostname?: string;
   port?: number;
+  /** The board read port; until the real reader lands (F1b) the daemon leaves this unwired and the board routes answer 503 explicitly. */
+  board?: BoardReader | undefined;
+  doctor?: ApiDoctorProvider | undefined;
 }
 
 export interface ApiServerHandle {
@@ -59,11 +66,98 @@ function presentedBearer(authorization: string | null): string | null {
   return match?.[1] ?? null;
 }
 
-function jsonResponse(status: number, body: Readonly<Record<string, string>>): Response {
+function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { "content-type": "application/json" },
   });
+}
+
+function eventStream(board: BoardReader, cursorText: string): Response {
+  let last = Number(cursorText);
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let closed = false;
+  let inFlight = false;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const encoder = new TextEncoder();
+      const pump = async (): Promise<void> => {
+        if (inFlight || closed) return;
+        inFlight = true;
+        try {
+          const events = await board.eventsSince(last);
+          for (const event of events) {
+            last = event.cursor;
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+          }
+        } catch {
+          closed = true;
+          if (timer !== undefined) clearInterval(timer);
+          try {
+            controller.close();
+          } catch {
+            // The peer already closed the stream; `closed` above already records the teardown state.
+            closed = true;
+          }
+        } finally {
+          inFlight = false;
+        }
+      };
+      void pump();
+      // The port is pull-only in F1, so the live tail polls it; disconnect (cancel) clears the timer.
+      timer = setInterval(() => {
+        void pump();
+      }, 250);
+    },
+    cancel() {
+      closed = true;
+      if (timer !== undefined) clearInterval(timer);
+    },
+  });
+  return new Response(stream, {
+    headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+  });
+}
+
+async function routeRequest(
+  req: Request,
+  url: URL,
+  board: BoardReader | undefined,
+  doctor: ApiDoctorProvider | undefined,
+): Promise<Response> {
+  const pathname = url.pathname;
+  const cardMatch = /^\/cards\/([^/]+)$/.exec(pathname);
+  const known =
+    pathname === "/board" || pathname === "/doctor" || pathname === "/events" || cardMatch !== null;
+  if (!known) return jsonResponse(404, { error: "not found" });
+  if (req.method !== "GET") return jsonResponse(405, { error: "method not allowed" });
+  try {
+    if (pathname === "/board") {
+      if (board === undefined) return jsonResponse(503, { error: "board unavailable" });
+      return jsonResponse(200, { cards: await board.board() });
+    }
+    if (cardMatch !== null) {
+      if (board === undefined) return jsonResponse(503, { error: "board unavailable" });
+      let id: string;
+      try {
+        id = decodeURIComponent(cardMatch[1] ?? "");
+      } catch {
+        return jsonResponse(404, { error: "not found" });
+      }
+      const card = await board.show(id);
+      return card === null ? jsonResponse(404, { error: "not found" }) : jsonResponse(200, card);
+    }
+    if (pathname === "/doctor") {
+      if (doctor === undefined) return jsonResponse(503, { error: "doctor unavailable" });
+      return jsonResponse(200, { checks: await doctor() });
+    }
+    if (board === undefined) return jsonResponse(503, { error: "board unavailable" });
+    const cursorText = url.searchParams.get("cursor") ?? "0";
+    if (!/^\d+$/.test(cursorText)) return jsonResponse(400, { error: "bad request" });
+    return eventStream(board, cursorText);
+  } catch {
+    return jsonResponse(500, { error: "internal error" });
+  }
 }
 
 export async function createApiServer(options: ApiServerOptions): Promise<ApiServerHandle> {
@@ -107,7 +201,7 @@ export async function createApiServer(options: ApiServerOptions): Promise<ApiSer
       if (presented === null || !tokenMatches(presented, options.token)) {
         return jsonResponse(401, { error: "unauthorized" });
       }
-      return jsonResponse(404, { error: "not found" });
+      return routeRequest(req, url, options.board, options.doctor);
     },
   });
   if (server.port === undefined) throw new ApiServerRefused("bind-refused");
@@ -133,6 +227,7 @@ export type ApiStart =
 export async function startApiServer(
   tokenFile: string | undefined,
   portText: string | undefined,
+  deps?: { doctor?: ApiDoctorProvider | undefined },
 ): Promise<ApiStart> {
   const portValue = portText ?? "0";
   if (
@@ -145,6 +240,10 @@ export async function startApiServer(
   }
   const loaded = await loadApiToken(tokenFile);
   if (loaded.kind !== "ok") return { kind: "refused-token", tokenKind: loaded.kind };
-  const handle = await createApiServer({ token: loaded.token, port: Number(portValue) });
+  const handle = await createApiServer({
+    token: loaded.token,
+    port: Number(portValue),
+    doctor: deps?.doctor,
+  });
   return { kind: "listening", handle };
 }
