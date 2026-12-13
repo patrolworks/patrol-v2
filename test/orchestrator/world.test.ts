@@ -7,7 +7,7 @@ const request = {
   cardId: "c1",
   roundId: "r1",
   stage: "build" as const,
-  workspace: "/tmp/workspace",
+  workspace: "worktree",
   task: {} as never,
   env: {},
   deadlineMs: 1000,

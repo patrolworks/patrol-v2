@@ -225,14 +225,17 @@ Head lines are each refused with its diagnostic.
 **Rule.** gitleaks scans the working tree and the commit range of every push and pull request, with a pinned
 version verified by checksum; it runs in parallel with the other jobs (T9) and gates the merge as a required check.
 A machine-path scan reads every tracked file (`git ls-files -z`), fails on user home paths and temporary machine
-directories, fails on a tracked file it cannot read, and reports how many files it read.
+directories — the shared `/tmp` included, which belongs to the machine and to whichever process owns the name — fails
+on a tracked file it cannot read, and reports how many files it read. A fixture that needs a path of its own makes one
+with `mkdtemp`, and a value that must not exist is not a machine path (issue #34).
 
 **Why.** In v0 a scan of the tree only passed a leak removed in the next commit, which the merge still carried into
 history.
 
 **Check.** The scan jobs run on every pull request; a deliberately leaked synthetic secret in a scratch branch turns
-them red. `test/ci/checks.test.ts` proves the machine-path scan catches a marker in a UTF-8 file name, an
-unreadable tracked file and a scan that read nothing, each with its diagnostic.
+them red. `test/ci/checks.test.ts` proves the machine-path scan catches a marker in a UTF-8 file name, a shared
+`/tmp` path (while a repository path under `tmp/` still passes), an unreadable tracked file and a scan that read
+nothing, each with its diagnostic.
 
 The Markdown linter follows the same rule as gitleaks: an exact dev dependency whose integrity `bun.lock` records, run
 from the frozen install, never fetched through `npx` (A15). Its ignore set covers a `node_modules` at any depth, so a

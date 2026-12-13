@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { absentAfterAncestors, patrolConfigDir } from "./secrets.ts";
+import { UNIT_PATH } from "./unit.ts";
 
 /** What the operator opted into: one canonical repository path and its root commit (M7). */
 export type OptInRecord = { path: string; root: string };
@@ -140,4 +141,44 @@ export function optInFor(
       (record) => record.path === canonical && (root === undefined || record.root === root),
     ) ?? null
   );
+}
+
+/** The checkout that holds a directory: its top level and its root commit. */
+export type Checkout = { topLevel: string; root: string };
+
+/**
+ * The environment every checkout lookup runs under: the operator's `HOME` (never the inspected path, whose committed
+ * `.gitconfig` would otherwise be read as the global one), no global config at all, and no system config. A
+ * repository being inspected cannot steer the command that inspects it (A7, T14).
+ */
+export function checkoutGitEnv(home: string): Record<string, string> {
+  return {
+    PATH: UNIT_PATH,
+    HOME: home,
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
+}
+
+/**
+ * The checkout containing `path` — its top level, so a subdirectory is the same checkout — and its root commit, or
+ * null when `path` is not inside a git repository or the root is ambiguous (a multi-root history). The failure
+ * carries no path, so a diagnostic never prints one.
+ */
+export function checkoutOf(path: string, home: string): Checkout | null {
+  const git = (at: string, args: readonly string[]) =>
+    Bun.spawnSync(["git", "-C", at, ...args], {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: checkoutGitEnv(home),
+    });
+  const top = git(path, ["rev-parse", "--show-toplevel"]);
+  if (top.exitCode !== 0) return null;
+  const topLevel = top.stdout.toString().trim();
+  if (topLevel === "") return null;
+  const found = git(topLevel, ["rev-list", "--max-parents=0", "HEAD"]);
+  if (found.exitCode !== 0) return null;
+  const root = found.stdout.toString().trim();
+  return ROOT.test(root) ? { topLevel, root } : null;
 }

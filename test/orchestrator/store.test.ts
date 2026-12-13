@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openStore, StoreRefusal } from "@patrolworks/orchestrator";
+import { openTestStore } from "@patrolworks/testing";
 
 const temp = () => mkdtempSync(join(tmpdir(), "patrol-store-"));
 
@@ -32,9 +33,9 @@ test("open secures the paths, migrates once and sets the declared pragmas", () =
 });
 
 test("a transaction rolls back on failure and a retry succeeds", () => {
-  const dir = temp();
+  // One disposable, migrated database per test (ADR 0001, the testing row): `openTestStore` owns the directory.
+  const { store, dir, close } = openTestStore();
   try {
-    const store = openStore(join(dir, "p.db"));
     expect(() =>
       store.tx(() => {
         store.q.run(
@@ -52,9 +53,9 @@ test("a transaction rolls back on failure and a retry succeeds", () => {
       ),
     );
     expect(store.q.get("select id from cards where id = 'c1'")).not.toBeNull();
-    store.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    close();
+    expect(existsSync(dir)).toBe(false);
   }
 });
 
