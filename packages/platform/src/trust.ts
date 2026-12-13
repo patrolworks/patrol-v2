@@ -1,0 +1,143 @@
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { absentAfterAncestors, patrolConfigDir } from "./secrets.ts";
+
+/** What the operator opted into: one canonical repository path and its root commit (M7). */
+export type OptInRecord = { path: string; root: string };
+
+export type TrustRead =
+  | { kind: "ok"; records: readonly OptInRecord[] }
+  | { kind: "absent" }
+  | { kind: "invalid"; reason: string };
+
+const VERSION = 1;
+const ROOT = /^[0-9a-f]{40}$/;
+const RECORD_KEYS = new Set(["path", "root"]);
+
+export function trustPath(home: string): string {
+  return join(patrolConfigDir(home), "trust.json");
+}
+
+/** The canonical repository path used in the record; a repository moved to the same path is a different one. */
+export function canonicalRepo(path: string): string {
+  return realpathSync(resolve(path));
+}
+
+const closed = (value: Record<string, unknown>, keys: readonly string[]): boolean =>
+  Object.keys(value).every((key) => keys.includes(key)) && keys.every((key) => key in value);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function parse(text: string): TrustRead {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return { kind: "invalid", reason: "trust.json is not JSON" };
+  }
+  if (!isRecord(raw) || !closed(raw, ["version", "records"]))
+    return { kind: "invalid", reason: "trust.json must contain exactly version and records" };
+  if (raw.version !== VERSION)
+    return { kind: "invalid", reason: `trust.json version must be ${VERSION}` };
+  if (!Array.isArray(raw.records)) return { kind: "invalid", reason: "records must be an array" };
+  const records: OptInRecord[] = [];
+  for (const item of raw.records) {
+    if (!isRecord(item) || !closed(item, [...RECORD_KEYS]))
+      return { kind: "invalid", reason: "a record must contain exactly path and root" };
+    if (typeof item.path !== "string" || !item.path.startsWith("/"))
+      return { kind: "invalid", reason: "a record path must be absolute" };
+    if (typeof item.root !== "string" || !ROOT.test(item.root))
+      return { kind: "invalid", reason: "a record root must be a 40-hex commit" };
+    records.push({ path: item.path, root: item.root });
+  }
+  return { kind: "ok", records };
+}
+
+/**
+ * Reads the operator's trust file with the ancestor proof (A6): a missing file under a real directory is `absent`;
+ * a dangling link, a wrong mode or a malformed shape is `invalid`, never an empty trust list.
+ */
+export async function readTrust(home: string): Promise<TrustRead> {
+  if (home.trim() === "") return { kind: "invalid", reason: "HOME is not set" };
+  const path = trustPath(home);
+  try {
+    lstatSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+      return { kind: "invalid", reason: "trust.json cannot be read" };
+    const state = await absentAfterAncestors(path);
+    return state.kind === "absent"
+      ? { kind: "absent" }
+      : { kind: "invalid", reason: "trust.json has a broken ancestor" };
+  }
+  try {
+    const info = statSync(path);
+    if (!info.isFile()) return { kind: "invalid", reason: "trust.json is not a file" };
+    if ((info.mode & 0o777) !== 0o600)
+      return { kind: "invalid", reason: "trust.json must be 0600" };
+    return parse(readFileSync(path, "utf8"));
+  } catch {
+    return { kind: "invalid", reason: "trust.json cannot be read" };
+  }
+}
+
+/** Records one opt-in with a canonical path and its root commit; the whole file is replaced atomically. */
+export function recordOptIn(home: string, repoPath: string, root: string): void {
+  if (!ROOT.test(root)) throw new Error("the root commit must be a 40-hex commit");
+  const canonical = canonicalRepo(repoPath);
+  const current = existsSync(trustPath(home)) ? readTrustSync(home) : [];
+  const records = current.filter((record) => record.path !== canonical);
+  records.push({ path: canonical, root });
+  writeTrust(home, records);
+}
+
+function readTrustSync(home: string): OptInRecord[] {
+  const path = trustPath(home);
+  const info = statSync(path);
+  if ((info.mode & 0o777) !== 0o600) throw new Error("trust.json must be 0600");
+  const parsed = parse(readFileSync(path, "utf8"));
+  if (parsed.kind !== "ok") throw new Error(parsed.kind === "invalid" ? parsed.reason : "no trust");
+  return [...parsed.records];
+}
+
+/** Writes the closed trust file: a 0700 parent, a 0600 file from creation, and an atomic rename. */
+export function writeTrust(home: string, records: readonly OptInRecord[]): void {
+  const path = trustPath(home);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  chmodSync(dirname(path), 0o700);
+  const body = `${JSON.stringify({ version: VERSION, records }, null, 2)}\n`;
+  const temporary = `${path}.${crypto.randomUUID()}.tmp`;
+  const previous = process.umask(0o077);
+  try {
+    writeFileSync(temporary, body, { mode: 0o600, flag: "wx" });
+    renameSync(temporary, path);
+  } finally {
+    process.umask(previous);
+  }
+  chmodSync(path, 0o600);
+}
+
+/** The matching opt-in for a repository, by canonical path and, when given, root commit. */
+export function optInFor(
+  records: readonly OptInRecord[],
+  repoPath: string,
+  root?: string,
+): OptInRecord | null {
+  const canonical = canonicalRepo(repoPath);
+  return (
+    records.find(
+      (record) => record.path === canonical && (root === undefined || record.root === root),
+    ) ?? null
+  );
+}
