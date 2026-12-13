@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 import {
   assertImportDirection,
+  assertKernelEntropy,
   assertNoHistoryWords,
   assertNoLocale,
   assertNoSpread,
@@ -20,4 +21,5 @@ test("the live tree passes every code guard", () => {
   expect(assertSecretBoundary(root)).toEqual([]);
   expect(assertImportDirection(root)).toEqual([]);
   expect(assertNoSwallowedCatch(root)).toEqual([]);
+  expect(assertKernelEntropy(root)).toEqual([]);
 });

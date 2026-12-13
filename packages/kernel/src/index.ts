@@ -1,2 +1,75 @@
-/** The pure flow lands in F1a; the package exists so the layers and their guards are real from F0. */
-export const KERNEL_LAYER = "kernel" as const;
+export {
+  authorize,
+  type Command,
+  type CommandKind,
+  type Comment,
+  hasWritePermission,
+  parse as parseCommand,
+  validate as validateCommand,
+} from "./commands.ts";
+export {
+  type CategoryScore,
+  ContractError,
+  canonicalJson,
+  EXPECTED_OUTPUTS,
+  type InputRef,
+  isReview,
+  issueSnapshotHash,
+  loadScoreReceipt,
+  MAX_RESULT_BYTES,
+  type OutputRef,
+  PHASES,
+  type Phase,
+  type ProducerResult,
+  parseResult,
+  phaseOf,
+  producerOf,
+  type ReviewRules,
+  reviewerOf,
+  type ScoreFinding,
+  type ScoreResult,
+  SLOTS,
+  type Slot,
+  STAGES,
+  type Stage,
+  type StageResult,
+  scoreResultSchema,
+  sha256Hex,
+  type TaskEnvelope,
+  taskEnvelopeSchema,
+} from "./contracts.ts";
+export {
+  type GateId,
+  type GatePolicy,
+  type GateResult,
+  planGates,
+  requirementIds,
+  specGates,
+} from "./gates.ts";
+export {
+  type BuildExecution,
+  type BuildQuotaHold,
+  buildQuotaView,
+  type ExecState,
+  isBuildDelivery,
+  isQuota,
+  MAX_QUOTA_FAILURES,
+  producerOutcome,
+  QUOTA_PREFIX,
+  type RoundExecution,
+  type RoundView,
+  reviewSlots,
+  type SlotResult,
+  TERMINAL,
+  view,
+  type Want,
+} from "./rounds.ts";
+export { type Pending, planDispatch } from "./scheduler.ts";
+export { SCHEMA_FILES, schemaText } from "./schemas.ts";
+export {
+  type Decision,
+  decide,
+  nextPhase,
+  type Outcome,
+  type Rules,
+} from "./workflow.ts";
