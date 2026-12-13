@@ -117,7 +117,8 @@ stdout, stderr, environment dumps and secrets. Record manual acceptance separate
 and outcome. Real installation claims require the documented installation, doctor and login where the phase calls
 for them. The summary itself is smoke-checked: `scripts/ci/summary.ts` renders it and fails the job when the Bun
 version is empty, so a capture that discards the command's stdout (`bun --version >/dev/null`) can no longer print
-an empty Bun field; `test/ci/checks.test.ts` proves that red and the green of a captured stdout.
+an empty Bun field. A diagnostic goes to stderr, so the summary stays the summary: `test/ci/checks.test.ts` proves
+that red, the green of a captured stdout, and that a failed summary writes nothing to stdout.
 
 ### T8. Review and promote the exact candidate
 

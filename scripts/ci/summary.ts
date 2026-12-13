@@ -59,8 +59,9 @@ function main(): number {
     pass: env.PASS ?? "0",
     fail: env.FAIL ?? "0",
   });
-  if (error !== null) console.log(`summary: ${error}`);
-  for (const problem of rendered.errors) console.log(problem);
+  // The summary is the step summary (stdout); a diagnostic belongs in the job log (stderr), never in the summary.
+  if (error !== null) console.error(`summary: ${error}`);
+  for (const problem of rendered.errors) console.error(problem);
   if (error !== null || rendered.errors.length > 0) return 1;
   process.stdout.write(rendered.text);
   return 0;

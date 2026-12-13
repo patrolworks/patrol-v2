@@ -42,6 +42,22 @@ function run(
   return { code: result.status ?? -1, output: `${result.stdout}${result.stderr}` };
 }
 
+function streams(
+  script: string,
+  args: string[],
+  env: Record<string, string> = {},
+): { code: number; stdout: string; stderr: string } {
+  const result = spawnSync(execPath, [join(CHECKS, script), ...args], {
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+  });
+  return {
+    code: result.status ?? -1,
+    stdout: result.stdout ?? "",
+    stderr: result.stderr ?? "",
+  };
+}
+
 function expectCheck(
   result: { code: number; output: string },
   code: number,
@@ -417,6 +433,14 @@ describe("summary smoke", () => {
     });
     expect(result.code).toBe(0);
     expect(result.output).toContain("- Bun: `1.4.0`");
+  });
+  test("a failed summary keeps its diagnostic out of the summary", () => {
+    const result = streams(s, [], {
+      COMMIT: HEAD,
+      PATH: `${stub("echo 1.4.0 >&2")}:${process.env.PATH ?? ""}`,
+    });
+    expect({ code: result.code, stdout: result.stdout }).toEqual({ code: 1, stdout: "" });
+    expect(result.stderr).toContain("bun -v printed nothing on stdout");
   });
 });
 
