@@ -47,9 +47,11 @@ bun run patrol config check --file patrol.yaml   # validate a configuration
 bun run patrol doctor                  # the typed status of this installation: yes, no or unknown
 ```
 
-`bun run patrol serve` starts the API daemon on loopback. It reads two environment variables and refuses, rather than
-guessing, when either is absent or invalid. The token file holds exactly one 64-hexadecimal token, created once with
-mode `0600`:
+`bun run patrol serve` starts the API daemon on loopback. One variable is required and one is optional, and it
+refuses, rather than guessing, when either is invalid:
+
+- `PATROL_API_TOKEN_FILE` — required. The file holds exactly one 64-hexadecimal token, created once with mode `0600`.
+- `PATROL_API_PORT` — optional, `0` by default, which binds a free port. The port in use is printed on start.
 
 ```sh
 mkdir -p "$HOME/.config/patrol"
@@ -57,13 +59,12 @@ head -c 32 /dev/urandom | od -An -v -tx1 | tr -d ' \n' > "$HOME/.config/patrol/a
 chmod 600 "$HOME/.config/patrol/api.token"
 
 export PATROL_API_TOKEN_FILE="$HOME/.config/patrol/api.token"
-export PATROL_API_PORT=7717        # 0 picks a free port
-bun run patrol serve
+bun run patrol serve                          # prints the loopback port it bound
 curl -s http://127.0.0.1:7717/health          # 200, no token needed
 ```
 
 `/health` is the only route that answers without the token; any other path answers `401` without it and `404` with
-it until the board lands in F1. Each refusal is a typed status, not a silent fallback.
+it until the board route lands. Each refusal is a typed status, not a silent fallback.
 
 The daemon binds `127.0.0.1` only, refuses a request whose `Host` is not the exact loopback authority, refuses a
 non-GET without a matching `Origin`, and compares the bearer token in constant time. It stops on `SIGTERM` or
@@ -90,7 +91,7 @@ middle of a round resumes by its `dispatch_key`, and every RETURN becomes a less
 | phase | state |
 | --- | --- |
 | F0 — docs and guardrails | done: the standards, the ADRs, the templates, the docs CI, the toolchain, the CLI skeleton, the configuration, the redacting logger, the doctor and `evidence.json` |
-| F1 — vertical slice | in progress: the kernel (states, rounds, gates, schemas) and the API on loopback with its token and Host gate are in `main`; the orchestrator, the runtime, the store, the harness adapter and the end-to-end card are next |
+| F1 — vertical slice | in progress: in `main` are the kernel (states, rounds, gates, schemas), the API on loopback with its token and Host gate, the SQLite store and the board read port, and the fake world; the reconcile loop, the runtime, the harness adapter and the end-to-end card are next |
 | F2 — personas and the contract | not started |
 | F3 — parallel candidates and selection | not started |
 | F4 — the real forge | not started |
