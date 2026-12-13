@@ -1,6 +1,6 @@
 import type { BoardReader } from "@patrolworks/orchestrator";
 import type { Check } from "@patrolworks/platform";
-import { loadApiToken, tokenMatches } from "./api-token.ts";
+import { ensureApiToken, tokenMatches } from "./api-token.ts";
 
 /**
  * The loopback HTTP/JSON API gate chain (gate M2–M5, M3b, M4b, M5b), in order, before any handler runs:
@@ -216,13 +216,15 @@ export async function createApiServer(options: ApiServerOptions): Promise<ApiSer
 
 export type ApiStart =
   | { kind: "listening"; handle: ApiServerHandle }
-  | { kind: "refused-token"; tokenKind: "missing" | "malformed" | "failure" }
+  | { kind: "refused-token"; tokenKind: "malformed" | "failure" }
   | { kind: "refused-environment" };
 
 /**
- * The daemon start path behind the composition root: validates the supplied environment values, loads the
- * token (a typed refusal, never a socket, when it is missing or malformed), and starts the loopback server.
- * Process reads, output and signals stay in `main.ts` (A3, A9); this function decides and returns.
+ * The daemon start path behind the composition root: validates the supplied environment values first (no
+ * token is created for a refused environment), then ensures the token — created once with O_EXCL 0600 on
+ * first start, reused after; a malformed or unreadable file is a typed refusal and is never overwritten —
+ * and starts the loopback server. Process reads, output and signals stay in `main.ts` (A3, A9); this
+ * function decides and returns.
  */
 export async function startApiServer(
   tokenFile: string | undefined,
@@ -238,10 +240,10 @@ export async function startApiServer(
   ) {
     return { kind: "refused-environment" };
   }
-  const loaded = await loadApiToken(tokenFile);
-  if (loaded.kind !== "ok") return { kind: "refused-token", tokenKind: loaded.kind };
+  const ensured = await ensureApiToken(tokenFile);
+  if (ensured.kind !== "ok") return { kind: "refused-token", tokenKind: ensured.kind };
   const handle = await createApiServer({
-    token: loaded.token,
+    token: ensured.token,
     port: Number(portValue),
     doctor: deps?.doctor,
     board: deps?.board,
