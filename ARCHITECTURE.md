@@ -134,7 +134,10 @@ detached exec, live read, cancel and destroy. The rules are in
   `Origin` is refused on every method; a missing one is accepted only on `GET`) → 403; a `?token=` query string is
   never accepted → 401; bearer token from a `0600` file created once with `O_EXCL` under a proven parent, compared
   in constant time over SHA-256 digests → 401. `/health` passes the `Host` and `Origin` gates and waives only the
-  token. The full browser authentication arrives with the UI (F5).
+  token. The board read routes (`GET /board`, `GET /cards/:id`, SSE `GET /events` with cursor replay and a polling
+  live tail) consume the `BoardReader` port; until its real implementation lands (F1b) the daemon leaves it unwired
+  and answers those routes 503 explicitly. `GET /doctor` returns the typed checks in-process. The full browser
+  authentication arrives with the UI (F5).
 - **The browser never talks to an extension.** The UI calls Patrol, and Patrol calls the extension's native API and
   returns the typed envelope (BFF). No extension credential reaches the browser.
 - **Patrol-to-extension control, live streaming and the BFF projection use typed HTTP/JSON with SSE.**
