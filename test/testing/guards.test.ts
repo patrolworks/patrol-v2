@@ -64,17 +64,44 @@ test("a process read and a machine path in product code fail the guard", () => {
 });
 
 test("an inherited environment fails the guard", () => {
-  red(assertNoSpread, "export const env = { ...process.env };\n", "...process.env");
+  red(assertNoSpread, "export const env = { ...process.env };\n", "inherited environment");
   // Beyond the literal (audit #49): spacing variants, whole assignment, and Object.assign all inherit.
-  red(assertNoSpread, "export const env = { ... process.env };\n", "...process.env");
-  red(assertNoSpread, "export const opts = { env: process.env };\n", "...process.env");
-  red(assertNoSpread, "export const env = Object.assign({}, process.env);\n", "...process.env");
+  red(assertNoSpread, "export const env = { ... process.env };\n", "inherited environment");
+  red(assertNoSpread, "export const opts = { env: process.env };\n", "inherited environment");
+  red(
+    assertNoSpread,
+    "export const env = Object.assign({}, process.env);\n",
+    "inherited environment",
+  );
   // The omission: a spawn whose options carry no env inherits by default (the forge bug shape).
   red(
     assertNoSpread,
     'import { execFile } from "node:child_process";\nexport const run = () => execFile("git", ["status"], { encoding: "utf8" }, () => undefined);\n',
     "spawn without env",
   );
+  // Every child_process entry point and every env source (audit #49 delta, claude R1): one red per shape.
+  red(
+    assertNoSpread,
+    'import { execFileSync } from "node:child_process";\nexport const run = () => execFileSync("git", ["status"]);\n',
+    "spawn without env",
+  );
+  red(
+    assertNoSpread,
+    'import { execSync } from "node:child_process";\nexport const run = () => execSync("git status");\n',
+    "spawn without env",
+  );
+  red(
+    assertNoSpread,
+    'import { fork } from "node:child_process";\nexport const run = () => fork("./worker.mjs");\n',
+    "spawn without env",
+  );
+  red(assertNoSpread, "export const run = () => Bun.$`git status`;\n", "spawn without env");
+  red(
+    assertNoSpread,
+    'export const run = () => Bun.spawnSync(["git", "status"], { env: { ...Bun.env } });\n',
+    "inherited environment",
+  );
+  red(assertNoSpread, "export const env = { ...import.meta.env };\n", "inherited environment");
   // Explicit env in the call, or options built as a variable in the same file, stay green.
   green(
     assertNoSpread,
@@ -83,6 +110,10 @@ test("an inherited environment fails the guard", () => {
   green(
     assertNoSpread,
     "export const run = (cmd: string[], options: object) => Bun.spawn(cmd, options);\n",
+  );
+  green(
+    assertNoSpread,
+    'import { execFileSync, fork } from "node:child_process";\nexport const run = () => { execFileSync("git", ["status"], { env: { PATH: "/bin" } }); return fork("./worker.mjs", [], { env: { PATH: "/bin" } }); };\n',
   );
 });
 

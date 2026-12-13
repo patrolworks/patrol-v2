@@ -122,9 +122,13 @@ export function assertProcessReads(root: string): string[] {
  * explicit `env:` at all, which inherits by default. A spawn whose options are a bare variable passes:
  * its construction site is held to the same literal rules (and to the process-read guard) in that file.
  */
-const INHERITED_ENV =
-  /\.\.\.\s*process\s*\.\s*env(?![\w.])|[:=]\s*process\s*\.\s*env(?![\w.])|Object\.assign\s*\([^)]*process\s*\.\s*env(?![\w.])/;
-const SPAWN_CALL = /\b(?:execFile|spawn|spawnSync)\s*\(|Bun\.(?:spawn|spawnSync)\s*\(/g;
+const ENV_SOURCE =
+  "(?:process\\s*\\.\\s*env|Bun\\s*\\.\\s*env|import\\s*\\.\\s*meta\\s*\\.\\s*env)(?![\\w.])";
+const INHERITED_ENV = new RegExp(
+  `\\.\\.\\.\\s*${ENV_SOURCE}|[:=]\\s*${ENV_SOURCE}|Object\\.assign\\s*\\([^)]*${ENV_SOURCE}`,
+);
+const SPAWN_CALL =
+  /(?<![\w.])(?:execFile|execFileSync|exec|execSync|spawn|spawnSync|fork)\s*\(|Bun\.(?:spawn|spawnSync)\s*\(|Bun\.\$\s*`/g;
 
 /** The text of one call, from its opening paren to the matching close, strings and comments skipped. */
 function callRegion(text: string, openAt: number): string {
@@ -174,9 +178,11 @@ function callRegion(text: string, openAt: number): string {
 
 function spawnWithoutEnv(text: string): boolean {
   for (const match of text.matchAll(SPAWN_CALL)) {
+    // `Bun.$` inherits by construction and has no options slot to declare an env in: always a violation.
+    if (match[0].includes("Bun.$")) return true;
     const openAt = (match.index ?? 0) + match[0].length - 1;
     const region = callRegion(text, openAt);
-    if (/\benv\s*[:,}]/.test(region)) continue;
+    if (/[{,]\s*env\s*[:,}]/.test(region)) continue;
     const inner = region.endsWith(")") ? region.slice(0, -1).trimEnd() : region;
     if (/,\s*[A-Za-z_$][\w$]*$/.test(inner)) continue;
     if (/,\s*[A-Za-z_$][\w$.]*\([^)]*\)$/.test(inner)) continue;
@@ -190,7 +196,7 @@ export function assertNoSpread(root: string): string[] {
   const { files, errors } = productFiles(root);
   const out = [...errors];
   for (const { path, text } of files) {
-    if (INHERITED_ENV.test(text)) out.push(`${path}: ...process.env`);
+    if (INHERITED_ENV.test(text)) out.push(`${path}: inherited environment`);
     else if (spawnWithoutEnv(text)) out.push(`${path}: spawn without env`);
   }
   return out;
