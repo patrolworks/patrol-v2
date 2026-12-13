@@ -104,22 +104,22 @@ file by file.
 | `scripts/evidence.ts:1-4` | rewrite | platform | F0 | the `evidence.json` writer, with the runtime mode |
 | `scripts/generate-apple-fixtures.ts:1-230` | port | testing | F2 | fixtures by allowlist from synthetic resources (A10) |
 | `src/cli.ts:1-317` | rewrite | apps/patrol | F0 | the CLI composition root |
-| `src/config.ts:1-254` | rewrite | platform | F0 | the strict loader whole; only the keys of features present; `engine` joins at F2; no PostgreSQL key (O1) |
+| `src/config.ts:1-254` | rewrite | platform | F0 | the strict loader; only the keys of F1 features; `engine` joins at F2, `deploy`/`required_checks` at F4; no PostgreSQL key (O1, C4) |
 | `src/doctor.ts:1-20` | port | platform | F0 | typed health and exit codes from states (A5) |
 | `src/engine/apple.ts:1-237` | port | platform | F2 | the apple adapter; the parser fails closed on unknown shapes |
 | `src/engine/factory.ts:1-8` | port | platform | F2 | engine selection in the composition root (class 19) |
 | `src/engine/runtime.ts:1-321` | port | platform | F2 | the engine port and the docker adapter; abortable spawn with a declared environment |
-| `src/evidence.ts:1-129` | rewrite | platform | F0 | the evidence union and its closed validator; the v0 CI fields plus `mode` and `bun` (O3) |
+| `src/evidence.ts:1-129` | rewrite | platform | F0 | the evidence union and its closed validator; `bun` is `Bun.version`; a success needs pass above 0 and fail at 0 (O3, C2) |
 | `src/install/install.ts:1-193` | rewrite | platform | F8 | install of the daemon, with the A13 lessons |
 | `src/install/supervisor-process.ts:1-209` | port | platform | F8 | persisted supervisor identity (A11) |
-| `src/log.ts:1-78` | port | platform | F0 | the redacting logger, fail-closed (A7, A9) |
+| `src/log.ts:1-78` | rewrite | platform | F0 | the fail-closed logger behind the family redaction policy; the marker is the family `[redacted]` (B1) |
 | `src/port.ts:1-27` | port | platform | F1 | the free-port check by a real bind on 127.0.0.1 |
 | `src/postgres/image-index.ts:1-76` | port | platform | F2 | the amd64 and arm64 image index check, for any image |
 | `src/postgres/postgres.ts:1-529` | do not bring | - | - | the core store is SQLite; the lessons stay as classes 15 and 22 |
-| `src/secrets.ts:1-162` | port | platform | F0 | secret files with proven ancestors (A6) |
+| `src/secrets.ts:1-162` | rewrite | platform | F0 | the ancestor proof and keyed reads; the PostgreSQL and shell kinds are not brought (A6) |
 | `src/shell/manager.ts:1-104` | do not bring | - | - | process management belongs to the supervisor (F8) |
 | `src/shell/nav.ts:1-31` | do not bring | - | - | the UI starts from the flow console, not the v0 pages |
-| `src/stdio.ts:1-46` | port | platform | F0 | the one output boundary (A9) |
+| `src/stdio.ts:1-46` | rewrite | platform | F0 | the one output boundary, now taking the sink and the F0 usage text |
 | `src/supervisor/clock.ts:1-24` | port | platform | F1 | the injected clock |
 | `src/supervisor/entry.ts:1-38` | port | platform | F8 | the supervisor: one teardown, stop budget (A12) |
 | `src/supervisor/process.ts:1-102` | port | platform | F1 | the process-group port and its probe, used by local-worktree at F1 and the supervisor at F8 |
@@ -139,12 +139,12 @@ file by file.
 | `test/engine/real.test.ts:1-25` | port | testing | F2 | the engine contract suite against fake and real (T3) |
 | `test/engine/spawn.test.ts:1-17` | port | testing | F2 | the engine contract suite against fake and real (T3) |
 | `test/evidence.test.ts:1-57` | rewrite | platform | F0 | tests of both evidence kinds and the mode/field negatives (O3) |
-| `test/guards.test.ts:1-145` | port | testing | F0 | the code guards: environment, spread, stdio, history words (moved to F0 with the first code) |
+| `test/guards.test.ts:1-145` | rewrite | testing | F0 | the code guards over the package roots; the import and swallowed-catch guards are new (O5, issue #6) |
 | `test/install/install.test.ts:1-214` | port | platform | F8 | install tests across process boundaries (T3, T4) |
 | `test/install/real.test.ts:1-269` | port | platform | F8 | install tests across process boundaries (T3, T4) |
-| `test/log-contract.ts:1-110` | port | testing | F0 | the logger contract suite |
-| `test/log.test.ts:1-163` | port | platform | F0 | tests of the redacting logger |
-| `test/output-boundary.test.ts:1-29` | port | platform | F0 | the output boundary proof (T5) |
+| `test/log-contract.ts:1-110` | rewrite | testing | F0 | the logger contract suite against the family policy and its marker |
+| `test/log.test.ts:1-163` | rewrite | platform | F0 | tests of the logger behind the family policy, with the family marker |
+| `test/output-boundary.test.ts:1-29` | rewrite | platform | F0 | the output boundary proof over the product source roots (T5) |
 | `test/port.test.ts:1-42` | port | platform | F1 | tests of the real-bind port check |
 | `test/postgres/fake.test.ts:1-709` | do not bring | - | - | tests of the PostgreSQL install, not brought with it |
 | `test/postgres/image-index.test.ts:1-45` | rewrite | platform | F2 | tests of the image index check for any image, without the PostgreSQL module |
@@ -340,7 +340,7 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/host/src/contextpatrol/contract/read-api.md:1-20` | do not bring | contextpatrol | F7 | the context read API contract, in the extension's repository |
 | `packages/host/src/contextpatrol/contract/read-api.test.ts:1-14` | do not bring | contextpatrol | F7 | the context read API contract, in the extension's repository |
 | `packages/host/src/contextpatrol/contract/version:1-1` | do not bring | contextpatrol | F7 | the context read API contract, in the extension's repository |
-| `packages/host/src/fitness.test.ts:1-23` | port | testing | F0 | the file line limit; the import-direction guard is new code at F0 (O5, O5b) |
+| `packages/host/src/fitness.test.ts:1-23` | rewrite | testing | F0 | the 600-line limit over the product roots; the import-direction guard is new code at F0 (O5, O5b) |
 | `packages/host/src/forge/forgejo/client.test.ts:1-95` | do not bring | - | - | no consumer; reconsidered with a brief |
 | `packages/host/src/forge/forgejo/client.ts:1-367` | do not bring | - | - | no consumer; reconsidered with a brief |
 | `packages/host/src/forge/github/client.test.ts:1-251` | rewrite | orchestrator | F4 | the GitHub client tests, without the Project mirror cases |
