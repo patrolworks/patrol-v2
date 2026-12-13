@@ -16,7 +16,7 @@ One repository holds four packages and one app. `packages/kernel` is the pure fl
 and the schemas — and imports nothing. `packages/orchestrator` runs the reconcile loop, the scheduler, the runtime
 port, the harness adapters, the store and the publisher. `packages/platform` holds what talks to the machine:
 configuration, the redacting logger, secrets, the doctor and the evidence. `packages/testing` holds the guard suites
-today and the fake world from F1. `apps/patrol` is the composition root: the CLI and the daemon. Imports run
+and the fake world. `apps/patrol` is the composition root: the CLI and the daemon. Imports run
 `kernel ← orchestrator ← apps` and `platform ← orchestrator`, and a CI check fails any import outside that
 direction. The shell (F5) will talk only to the API.
 
@@ -45,7 +45,13 @@ bun run patrol --help                  # the CLI: the usage and the commands bel
 bun run patrol --version
 bun run patrol config check --file patrol.yaml   # validate a configuration
 bun run patrol doctor                  # the typed status of this installation: yes, no or unknown
+bun run patrol board                   # the cards, read from the API: needs PATROL_API_PORT
+bun run patrol show <card>             # one card, read from the API: needs PATROL_API_PORT
 ```
+
+`board` and `show` are the CLI over the API: they read the token from `$HOME/.config/patrol/api-token` and need the
+daemon's port in `PATROL_API_PORT`, and they fail with a typed line (`api port not configured`, `api token missing`,
+`api unauthorized`) instead of guessing.
 
 `bun run patrol serve` starts the API daemon on loopback. One variable is required and one is optional, and it
 refuses, rather than guessing, when either is invalid:
@@ -55,16 +61,21 @@ refuses, rather than guessing, when either is invalid:
 
 ```sh
 mkdir -p "$HOME/.config/patrol"
-head -c 32 /dev/urandom | od -An -v -tx1 | tr -d ' \n' > "$HOME/.config/patrol/api.token"
-chmod 600 "$HOME/.config/patrol/api.token"
+head -c 32 /dev/urandom | od -An -v -tx1 | tr -d ' \n' > "$HOME/.config/patrol/api-token"
+chmod 600 "$HOME/.config/patrol/api-token"
 
-export PATROL_API_TOKEN_FILE="$HOME/.config/patrol/api.token"
+export PATROL_API_TOKEN_FILE="$HOME/.config/patrol/api-token"   # the CLI reads the same file
+export PATROL_API_PORT=7717
 bun run patrol serve                          # prints the loopback port it bound
 curl -s http://127.0.0.1:7717/health          # 200, no token needed
+curl -s -H "Authorization: Bearer $(cat "$PATROL_API_TOKEN_FILE")" \
+  http://127.0.0.1:7717/doctor                # the typed doctor, over the API
 ```
 
-`/health` is the only route that answers without the token; any other path answers `401` without it and `404` with
-it until the board route lands. Each refusal is a typed status, not a silent fallback.
+`/health` is the only route that answers without the token. `/doctor`, `/board`, `/cards/<id>` and `/events` need it,
+answer `401` without it, and `405` to anything but `GET`; `/board`, `/cards/<id>` and `/events` answer `503 board
+unavailable` until the board reader is wired in F1b, and `/doctor` answers with the checks in-process. An unknown
+path is a `404`. Each refusal is a typed status, not a silent fallback.
 
 The daemon binds `127.0.0.1` only, refuses a request whose `Host` is not the exact loopback authority, refuses a
 non-GET without a matching `Origin`, and compares the bearer token in constant time. It stops on `SIGTERM` or
@@ -91,7 +102,7 @@ middle of a round resumes by its `dispatch_key`, and every RETURN becomes a less
 | phase | state |
 | --- | --- |
 | F0 — docs and guardrails | done: the standards, the ADRs, the templates, the docs CI, the toolchain, the CLI skeleton, the configuration, the redacting logger, the doctor and `evidence.json` |
-| F1 — vertical slice | in progress: in `main` are the kernel (states, rounds, gates, schemas), the API on loopback with its token and Host gate, the SQLite store and the board read port, and the fake world; the reconcile loop, the runtime, the harness adapter and the end-to-end card are next |
+| F1 — vertical slice | in progress: in `main` are the kernel (states, rounds, gates, schemas), the API on loopback with its token, Host gate and read routes, the CLI over the API, the SQLite store, the board read port, the fake world, and the developer persona with the local forge helper; the reconcile loop, the real board reader, the runtime, the harness adapter and the end-to-end card are next |
 | F2 — personas and the contract | not started |
 | F3 — parallel candidates and selection | not started |
 | F4 — the real forge | not started |
