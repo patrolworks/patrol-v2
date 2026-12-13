@@ -223,7 +223,10 @@ const targetOf = (specifier: string): Layer | null => {
 const forbiddenModule =
   /^(?:docker|dockerode|openshell|postgres|pg|pg-[a-z0-9-]+|apple-container|containerization)(?:\/|$)|^@apple\/|^@patrolworks\/(?:omni|tracepatrol|contextpatrol)(?:\/|$)/i;
 
-const IO = /^(?:node:|bun:)/;
+/** A1: the kernel may use `node:crypto` for deterministic hashing and nothing else from node:/bun:. */
+const KERNEL_CRYPTO = "node:crypto";
+const isForbiddenKernelModule = (specifier: string): boolean =>
+  (specifier.startsWith("node:") || specifier.startsWith("bun:")) && specifier !== KERNEL_CRYPTO;
 
 /**
  * O5/O5b/C1/C1b: the ADR 0002 directions, kernel purity, the contract boundary, relative cross-package imports,
@@ -251,7 +254,7 @@ export function assertImportDirection(root: string): string[] {
           out.push(`${path}: relative import crosses a package (${specifier})`);
         continue;
       }
-      if (owner.kind === "package" && owner.name === "kernel" && IO.test(specifier))
+      if (owner.kind === "package" && owner.name === "kernel" && isForbiddenKernelModule(specifier))
         out.push(`${path}: kernel imports I/O (${specifier})`);
       const target = targetOf(specifier);
       if (target === null) continue;
@@ -280,6 +283,22 @@ export function assertImportDirection(root: string): string[] {
     }
   }
   return out;
+}
+
+const ENTROPY =
+  /\b(?:randomBytes|randomUUID|randomInt|randomFillSync|randomFill|getRandomValues|generateKey|generateKeyPair|Math\.random)\b/;
+
+/** A1: the kernel hashes deterministically; entropy APIs are refused (a non-reproducible run is not a flow). */
+export function assertKernelEntropy(root: string): string[] {
+  const { files, errors } = productFiles(root);
+  return [
+    ...errors,
+    ...files.flatMap(({ path, text }) =>
+      path.startsWith("packages/kernel/") && ENTROPY.test(text)
+        ? [`${path}: entropy in the kernel`]
+        : [],
+    ),
+  ];
 }
 
 /** The omni host fitness, over the product roots: a file past the limit is split, and scan errors fail. */

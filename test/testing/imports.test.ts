@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assertImportDirection } from "@patrolworks/testing";
+import { assertImportDirection, assertKernelEntropy } from "@patrolworks/testing";
 
 function tree(files: Record<string, string>): string {
   const root = mkdtempSync(join(tmpdir(), "patrol-imports-"));
@@ -19,6 +19,30 @@ const one = (layer: string, name: string, specifier: string) => ({
   [`packages/${layer}/src/index.ts`]: `import "${specifier}";\n`,
   [`packages/${name}/package.json`]: pkg(`@patrolworks/${name}`),
   [`apps/${name}/package.json`]: pkg(`@patrolworks/${name}`),
+});
+
+test("the kernel may import node:crypto only", () => {
+  const root = tree({
+    "packages/kernel/package.json": pkg("@patrolworks/kernel"),
+    "packages/kernel/src/index.ts": 'import { createHash } from "node:crypto";\n',
+  });
+  try {
+    expect(assertImportDirection(root)).toEqual([]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a kernel entropy API fails the guard", () => {
+  const root = tree({
+    "packages/kernel/package.json": pkg("@patrolworks/kernel"),
+    "packages/kernel/src/index.ts": 'import { randomUUID } from "node:crypto";\n',
+  });
+  try {
+    expect(assertKernelEntropy(root).join(" ")).toContain("entropy in the kernel");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("the clean tree has no direction error", () => {
