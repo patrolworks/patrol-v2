@@ -16,6 +16,9 @@ test("the three swallowed shapes fail the guard", () => {
   for (const text of [
     "promise.catch(() => {});\n",
     "try { x(); } catch {}\n",
+    "try { x(); } catch { // not a package\n}\n",
+    "try { x(); } catch { continue; }\n",
+    "try { x(); } catch { return; }\n",
     "try { x(); } catch { return false; }\n",
   ]) {
     const root = tree(text);

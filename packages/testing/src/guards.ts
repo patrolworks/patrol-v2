@@ -1,73 +1,121 @@
 import { type Dirent, readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
-/** The product source roots of a repository: the packages and apps, never docs, tests or scripts. */
-export function productRoots(root: string): string[] {
-  const roots: string[] = [];
+/** Every product source of a repository: a package or app source directory, or a scan failure. */
+export type Scan = {
+  files: { path: string; text: string }[];
+  errors: string[];
+};
+
+const missing = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === "ENOENT";
+
+const isDirectory = (entry: Dirent): boolean => entry.isDirectory();
+
+/**
+ * Reads the product tree and fails closed: a missing package.json means "not a package", every other error is a
+ * guard failure (A6, the PR #1 Lesson). A package without `src`, an unreadable directory and an unreadable file are
+ * errors, never silently skipped.
+ */
+export function scan(root: string): Scan {
+  const files: { path: string; text: string }[] = [];
+  const errors: string[] = [];
   for (const group of ["packages", "apps"]) {
-    const dir = join(root, group);
-    let names: string[];
+    let packages: Dirent[];
     try {
-      names = readdirSync(dir);
-    } catch {
+      packages = readdirSync(join(root, group), { withFileTypes: true });
+    } catch (error) {
+      if (!missing(error))
+        errors.push(`${group}: ${(error as NodeJS.ErrnoException).code ?? "unreadable"}`);
       continue;
     }
-    for (const name of names) {
+    for (const entry of packages) {
+      if (!isDirectory(entry)) continue;
+      const dir = join(root, group, entry.name);
       try {
-        readFileSync(join(dir, name, "package.json"));
-        roots.push(join(dir, name, "src"));
-      } catch {
-        // Not a workspace package.
+        readFileSync(join(dir, "package.json"));
+      } catch (error) {
+        if (missing(error)) continue;
+        errors.push(`${group}/${entry.name}/package.json: unreadable`);
+        continue;
       }
+      const src = join(dir, "src");
+      const walk = (current: string): void => {
+        let entries: Dirent[];
+        try {
+          entries = readdirSync(current, { withFileTypes: true });
+        } catch (error) {
+          errors.push(
+            `${relative(root, current)}: ${(error as NodeJS.ErrnoException).code ?? "unreadable"}`,
+          );
+          return;
+        }
+        for (const child of entries) {
+          const path = join(current, child.name);
+          if (child.isDirectory()) walk(path);
+          else if (child.name.endsWith(".ts") && !child.name.endsWith(".test.ts")) {
+            try {
+              files.push({ path: relative(root, path), text: readFileSync(path, "utf8") });
+            } catch {
+              errors.push(`${relative(root, path)}: unreadable`);
+            }
+          }
+        }
+      };
+      try {
+        readdirSync(src);
+      } catch (error) {
+        errors.push(
+          `${group}/${entry.name}/src: ${(error as NodeJS.ErrnoException).code ?? "unreadable"}`,
+        );
+        continue;
+      }
+      walk(src);
     }
   }
-  return roots;
+  return { files, errors };
 }
 
 export function sourceFiles(root: string): { path: string; text: string }[] {
-  const out: { path: string; text: string }[] = [];
-  const walk = (dir: string): void => {
-    let entries: Dirent[];
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) walk(path);
-      else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts"))
-        out.push({ path: relative(root, path), text: readFileSync(path, "utf8") });
-    }
-  };
-  for (const dir of productRoots(root)) walk(dir);
-  return out;
+  return scan(root).files;
 }
 
-/** The guard module holds the patterns themselves; the code guards read the product code only. */
-export function productFiles(root: string): { path: string; text: string }[] {
-  return sourceFiles(root).filter(({ path }) => !path.startsWith("packages/testing/"));
+/** The guard module holds the patterns; the code guards read the product code only. */
+export function productFiles(root: string): Scan {
+  const result = scan(root);
+  return {
+    files: result.files.filter(({ path }) => !path.startsWith("packages/testing/")),
+    errors: result.errors,
+  };
 }
 
 const PROCESS_READERS = new Set(["apps/patrol/src/main.ts"]);
 const reads =
   /process\.env|Bun\.env|process\.argv|import\.meta\.env|os\.homedir|Date\.now|performance\.now|process\.cwd/;
 
+function codeErrors(root: string): string[] {
+  const { files, errors } = productFiles(root);
+  const out = [...errors];
+  for (const { path, text } of files) {
+    if (!PROCESS_READERS.has(path) && reads.test(text)) out.push(`${path}: process read`);
+    if (/\/Users\/|\/home\//.test(text)) out.push(`${path}: machine path`);
+  }
+  return out;
+}
+
 /** A3: process reads stay at the composition root; no machine path is in product code. */
 export function assertProcessReads(root: string): string[] {
-  return productFiles(root).flatMap(({ path, text }) => {
-    const errors: string[] = [];
-    if (!PROCESS_READERS.has(path) && reads.test(text)) errors.push(`${path}: process read`);
-    if (/\/Users\/|\/home\//.test(text)) errors.push(`${path}: machine path`);
-    return errors;
-  });
+  return codeErrors(root);
 }
 
 /** A4: no product code spreads the operator environment into a child. */
 export function assertNoSpread(root: string): string[] {
-  return productFiles(root)
-    .filter(({ text }) => text.includes("...process.env"))
-    .map(({ path }) => `${path}: ...process.env`);
+  const { files, errors } = productFiles(root);
+  return [
+    ...errors,
+    ...files
+      .filter(({ text }) => text.includes("...process.env"))
+      .map(({ path }) => `${path}: ...process.env`),
+  ];
 }
 
 const DIRECT_OUTPUT =
@@ -75,102 +123,172 @@ const DIRECT_OUTPUT =
 
 /** A9/T5: only the output boundary writes to stdout or stderr. */
 export function assertOutputBoundary(root: string): string[] {
-  return productFiles(root).flatMap(({ path, text }) =>
-    path === "packages/platform/src/stdio.ts" || !DIRECT_OUTPUT.test(text)
-      ? []
-      : [`${path}: direct output`],
-  );
+  const { files, errors } = productFiles(root);
+  return [
+    ...errors,
+    ...files.flatMap(({ path, text }) =>
+      path === "packages/platform/src/stdio.ts" || !DIRECT_OUTPUT.test(text)
+        ? []
+        : [`${path}: direct output`],
+    ),
+  ];
 }
 
 /** A14: no locale-dependent comparison or formatting. */
 export function assertNoLocale(root: string): string[] {
-  return productFiles(root)
-    .filter(({ text }) => /localeCompare|toLocale/.test(text))
-    .map(({ path }) => `${path}: locale`);
+  const { files, errors } = productFiles(root);
+  return [
+    ...errors,
+    ...files
+      .filter(({ text }) => /localeCompare|toLocale/.test(text))
+      .map(({ path }) => `${path}: locale`),
+  ];
 }
 
 /** A16: no compatibility narration in product code. */
 export function assertNoHistoryWords(root: string): string[] {
   const old = /\b(legacy|archived|backward compat|older (?:bridge|format|record)s?)\b/i;
-  return productFiles(root)
-    .filter(({ text }) => old.test(text))
-    .map(({ path }) => `${path}: history word`);
+  const { files, errors } = productFiles(root);
+  return [
+    ...errors,
+    ...files.filter(({ text }) => old.test(text)).map(({ path }) => `${path}: history word`),
+  ];
 }
 
 /** B5/A6: secret files are read only through the platform secret module; the config path is not a secret. */
 export function assertSecretBoundary(root: string): string[] {
   const directRead = /\b(?:readFileSync|readFile|lstat|stat|existsSync)\s*\([^)]*secret/i;
-  return productFiles(root).flatMap(({ path, text }) => {
-    if (path === "packages/platform/src/secrets.ts") return [];
-    const errors: string[] = [];
-    if (directRead.test(text)) errors.push(`${path}: direct secret read`);
-    if (text.includes(".config/patrol") && path !== "apps/patrol/src/cli.ts")
-      errors.push(`${path}: secret path`);
-    return errors;
-  });
+  const { files, errors } = productFiles(root);
+  return [
+    ...errors,
+    ...files.flatMap(({ path, text }) => {
+      if (path === "packages/platform/src/secrets.ts") return [];
+      const out: string[] = [];
+      if (directRead.test(text)) out.push(`${path}: direct secret read`);
+      if (text.includes(".config/patrol") && path !== "apps/patrol/src/cli.ts")
+        out.push(`${path}: secret path`);
+      return out;
+    }),
+  ];
 }
 
 const SPECIFIER = /(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+)["']([^"']+)["']/g;
 
-const packageOf = (
-  path: string,
-): { layer: "kernel" | "orchestrator" | "platform" | "testing" | "app"; name: string } | null => {
+type Layer =
+  | { kind: "package"; name: "kernel" | "orchestrator" | "platform" | "testing" | "contract" }
+  | { kind: "app"; name: string };
+
+const layerOf = (path: string): Layer | null => {
   const parts = path.split("/");
   if (parts[0] === "packages" && parts[2] === "src") {
     const name = parts[1] as string;
-    if (name === "kernel" || name === "orchestrator" || name === "platform" || name === "testing")
-      return { layer: name, name };
-    return { layer: "platform", name };
+    if (
+      name === "kernel" ||
+      name === "orchestrator" ||
+      name === "platform" ||
+      name === "testing" ||
+      name === "contract"
+    )
+      return { kind: "package", name };
+    return null;
   }
-  if (parts[0] === "apps" && parts[2] === "src") return { layer: "app", name: parts[1] as string };
+  if (parts[0] === "apps" && parts[2] === "src") return { kind: "app", name: parts[1] as string };
   return null;
 };
 
+const targetOf = (specifier: string): Layer | null => {
+  const match = /^@patrolworks\/([a-z-]+)(?:\/|$)/.exec(specifier);
+  if (match === null) return null;
+  const name = match[1] as string;
+  if (
+    name === "kernel" ||
+    name === "orchestrator" ||
+    name === "platform" ||
+    name === "testing" ||
+    name === "contract"
+  )
+    return { kind: "package", name };
+  if (name === "patrol" || name === "shell") return { kind: "app", name };
+  return { kind: "app", name: `unknown:${name}` };
+};
+
+const forbiddenModule =
+  /^(?:docker|dockerode|openshell|postgres|pg|pg-[a-z0-9-]+|apple-container|containerization)(?:\/|$)|^@apple\/|^@patrolworks\/(?:omni|tracepatrol|contextpatrol)(?:\/|$)/i;
+
+const IO = /^(?:node:|bun:)/;
+
 /**
- * O5/O5b: kernel imports neither orchestrator nor platform; packages never import apps; product code never imports
- * the testing package; and no Docker, OpenShell, PostgreSQL or extension module is on any product import path.
+ * O5/O5b/C1/C1b: the ADR 0002 directions, kernel purity, the contract boundary, relative cross-package imports,
+ * unknown packages and the forbidden engine/extension modules.
  */
 export function assertImportDirection(root: string): string[] {
-  const errors: string[] = [];
-  const forbiddenModule =
-    /^(?:docker|openshell|postgres|pg)(?:\/|$)|^@patrolworks\/(?:omni|tracepatrol|contextpatrol)(?:\/|$)/i;
-  for (const { path, text } of sourceFiles(root)) {
-    const owner = packageOf(path);
+  const { files, errors } = scan(root);
+  const out = [...errors];
+  for (const { path, text } of files) {
+    const owner = layerOf(path);
     if (owner === null) continue;
     for (const match of text.matchAll(SPECIFIER)) {
       const specifier = match[1] as string;
       if (forbiddenModule.test(specifier)) {
-        errors.push(`${path}: ${specifier} is not on a product import path`);
+        out.push(`${path}: ${specifier} is not on a product import path`);
         continue;
       }
-      const target = /^@patrolworks\/(kernel|orchestrator|platform|testing|patrol)(?:\/|$)/.exec(
-        specifier,
-      );
+      if (specifier.startsWith(".")) {
+        const resolved = resolve(root, dirname(path), specifier);
+        const ownerDir =
+          owner.kind === "package"
+            ? resolve(root, "packages", owner.name, "src")
+            : resolve(root, "apps", owner.name, "src");
+        if (!resolved.startsWith(`${ownerDir}/`))
+          out.push(`${path}: relative import crosses a package (${specifier})`);
+        continue;
+      }
+      if (owner.kind === "package" && owner.name === "kernel" && IO.test(specifier))
+        out.push(`${path}: kernel imports I/O (${specifier})`);
+      const target = targetOf(specifier);
       if (target === null) continue;
-      const name = target[1] as string;
+      if (target.name.startsWith("unknown:")) {
+        out.push(`${path}: unknown package ${specifier}`);
+        continue;
+      }
+      if (owner.kind === "package" && target.kind === "app")
+        out.push(`${path}: package imports an app`);
       if (
-        owner.layer === "kernel" &&
-        (name === "orchestrator" || name === "platform" || name === "patrol" || name === "testing")
+        owner.kind === "package" &&
+        owner.name === "kernel" &&
+        target.kind === "package" &&
+        target.name !== "kernel"
       )
-        errors.push(`${path}: kernel imports ${name}`);
-      if (owner.layer !== "app" && name === "patrol")
-        errors.push(`${path}: package imports an app`);
-      if (owner.layer !== "testing" && name === "testing")
-        errors.push(`${path}: product code imports the testing package`);
+        out.push(`${path}: kernel imports ${target.name}`);
+      if (
+        owner.kind === "package" &&
+        owner.name === "platform" &&
+        target.kind === "package" &&
+        (target.name === "orchestrator" || target.name === "kernel")
+      )
+        out.push(`${path}: platform imports ${target.name}`);
+      if (owner.name !== "testing" && target.kind === "package" && target.name === "testing")
+        out.push(`${path}: product code imports the testing package`);
     }
   }
-  return errors;
+  return out;
 }
 
 const SWALLOWED = [
   /\.catch\(\s*\(\s*\)\s*=>\s*(?:\{\s*\}|true|false)\s*\)/,
-  /catch\s*(?:\([^)]*\))?\s*\{\s*\}/,
-  /catch\s*\{\s*return\s+(?:true|false)\s*;?\s*\}/,
+  /catch\s*(?:\([^)]*\))?\s*\{\s*(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)?\s*\}/,
+  /catch\s*(?:\([^)]*\))?\s*\{\s*continue\s*;\s*\}/,
+  /catch\s*(?:\([^)]*\))?\s*\{\s*return\s*;\s*\}/,
+  /catch\s*(?:\([^)]*\))?\s*\{\s*return\s+(?:true|false)\s*;?\s*\}/,
 ];
 
-/** The issue #15 guard: a swallowed failure is never a result. */
+/** The issue #6 guard: a swallowed failure is never a result. */
 export function assertNoSwallowedCatch(root: string): string[] {
-  return sourceFiles(root).flatMap(({ path, text }) =>
-    SWALLOWED.some((pattern) => pattern.test(text)) ? [`${path}: swallowed catch`] : [],
-  );
+  const { files, errors } = productFiles(root);
+  return [
+    ...errors,
+    ...files.flatMap(({ path, text }) =>
+      SWALLOWED.some((pattern) => pattern.test(text)) ? [`${path}: swallowed catch`] : [],
+    ),
+  ];
 }
