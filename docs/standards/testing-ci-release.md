@@ -207,15 +207,15 @@ forks.
 
 **Rule.** The **Evidence** section of the pull request body has exactly one `- Head:` line with the full
 40-character head SHA. CI fails when it is not the head, and runs again when the body is edited. A short SHA, a
-second Head line or a SHA elsewhere in the text does not count. The title follows `type(scope): summary` with the types `feat`, `fix`, `docs`,
-`test`, `refactor`, `perf`, `build`, `ci` and `chore`.
+second Head line or a SHA elsewhere in the text does not count. The title follows `type(scope): summary` with the
+types `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci` and `chore`.
 
 **Why.** In v0 PR bodies described earlier commits (stale SHAs, behaviour that had changed), and the evidence did not
 match what was reviewed.
 
 **Check.** The `pull-request` job compares the Head field with `github.event.pull_request.head.sha`;
-`scripts/ci/test_checks.py` proves a wrong full SHA with the right short prefix elsewhere, a short SHA and two Head
-lines are refused, each with its diagnostic.
+`scripts/ci/test_checks.py` proves that a wrong full SHA with the right short prefix elsewhere, a short SHA and two
+Head lines are each refused with its diagnostic.
 
 ### T14. Scan for secrets and machine paths on the tree and the range
 
