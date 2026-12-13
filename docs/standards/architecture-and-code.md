@@ -432,3 +432,17 @@ is an injection path.
 - The same content in a different file order or line ending has the same digest.
 - An invalid bundle is refused with zero effect.
 - A persona that declares a permission outside the policy is refused.
+
+### A23. One toolchain: Bun and TypeScript
+
+**Rule.** Code in this repository is TypeScript run by Bun: the product, its tests and the CI checks. No Python,
+shell script or other language holds logic. A workflow step may call a pinned external tool (gitleaks, the Markdown
+linter) and a few lines of shell to invoke it. A CI check uses only `node:*` modules, works offline, and has a
+`bun test` case for its exit code and its diagnostic. The CI checks live in `scripts/ci/check-*.ts` and their proofs
+in `test/ci/`; they print through `console`, because the output-boundary guard (A9) covers the product packages.
+
+**Why.** The first F0 checks were written in Python, a second toolchain the stack does not use: another runtime to
+pin, and code no reviewer of the product reads with the same rules. The maintainer decided on 2026-12-13 to keep one.
+
+**Check.** No `.py` file, and no interpreter other than Bun in the workflows outside the steps that call a pinned
+external tool.

@@ -214,7 +214,7 @@ types `feat`, `fix`, `docs`, `test`, `refactor`, `perf`, `build`, `ci` and `chor
 match what was reviewed.
 
 **Check.** The `pull-request` job compares the Head field with `github.event.pull_request.head.sha`;
-`scripts/ci/test_checks.py` proves that a wrong full SHA with the right short prefix elsewhere, a short SHA and two
+`test/ci/checks.test.ts` proves that a wrong full SHA with the right short prefix elsewhere, a short SHA and two
 Head lines are each refused with its diagnostic.
 
 ### T14. Scan for secrets and machine paths on the tree and the range
@@ -228,7 +228,7 @@ directories, fails on a tracked file it cannot read, and reports how many files 
 history.
 
 **Check.** The scan jobs run on every pull request; a deliberately leaked synthetic secret in a scratch branch turns
-them red. `scripts/ci/test_checks.py` proves the machine-path scan catches a marker in a UTF-8 file name, an
+them red. `test/ci/checks.test.ts` proves the machine-path scan catches a marker in a UTF-8 file name, an
 unreadable tracked file and a scan that read nothing, each with its diagnostic.
 
 ### T15. A schema change is proven against the previous phase

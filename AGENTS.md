@@ -38,6 +38,7 @@ How a harness (coding agent) works in this repository. The rules are short; the 
 9. **Never** merge, tag, publish, rewrite history or push outside the branch you own. The human merges; the tag and
    the release are the maintainer's.
 10. **When blocked, stop and report.** Name the reason; never fall back silently.
+11. **One toolchain.** Bun and TypeScript only, CI checks included (A23); no Python in the repository.
 
 ## When a review returns your change
 

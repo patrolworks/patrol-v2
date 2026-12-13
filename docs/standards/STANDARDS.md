@@ -254,7 +254,7 @@ lessons are added below them.
   one red example is not enough: the proof covers the inputs that slip past the check (a malformed row, an
   unreadable or oddly named file, a near-match). A row, file or field the check cannot read is a failure, never a
   skip (failure class 13).
-- **Check.** `scripts/ci/test_checks.py` asserts the exit code and the diagnostic of every case. The pull request
+- **Check.** `test/ci/checks.test.ts` asserts the exit code and the diagnostic of every case. The pull request
   runs the suite against the code before the fix and shows it red (at 77ca671, 10 of 18 cases fail).
 - **Seen again (failure class 13):** v0 PR #4 (a negative login probe counted any error as a rejection) and v0 PR #8
   (a tree-only secret scan passed a leak still in the range). This is the same class in the v2 CI itself.

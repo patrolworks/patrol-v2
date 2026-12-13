@@ -38,7 +38,7 @@ The v0 rewrite lost solutions its own predecessor had, and met each again as a d
    - the phase;
    - a note.
 3. **The map is a merge gate.**
-   - `scripts/ci/check-inheritance-map.py` validates every row of the map tables, and fails when a row is malformed,
+   - `scripts/ci/check-inheritance-map.ts` validates every row of the map tables, and fails when a row is malformed,
      when a source appears twice, or when a package or app directory exists without a port or rewrite row naming it
      as its destination. A port or rewrite row must name its phase.
    - New packages with no predecessor are listed under [New packages](#new-packages).
