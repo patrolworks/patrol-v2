@@ -93,7 +93,7 @@ function maskJwt(run: string): string {
   return out.join(".");
 }
 
-const SECRET_KEY =
+const SENSITIVE_KEY =
   /(?:^|[._-])(authorization|password|passwd|secret|token|api[_-]?key|apikey|private[_-]?key|cookie|set-cookie|credential|accountkey|_authtoken|access[_-]?key)(?:$|[._-])/i;
 
 /** OpenTelemetry GenAI attributes whose name has a `token` segment but whose value is a token kind. */
@@ -163,7 +163,7 @@ export function redactValue<T>(value: T): T {
     return Object.fromEntries(
       Object.entries(value).map(([key, member]) => [
         key,
-        SECRET_KEY.test(key) &&
+        SENSITIVE_KEY.test(key) &&
         !NOT_SECRET_KEYS.has(key) &&
         member !== null &&
         member !== undefined &&
