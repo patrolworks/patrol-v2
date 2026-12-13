@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   cardRow,
+  dispatchKey,
   gateFailure,
   insertCard,
   type LoopContext,
@@ -107,6 +108,11 @@ test("a round leased to another owner is not dispatched (A19)", async () => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("the dispatch key carries the infra retry, so a retry is a new turn (C3)", () => {
+  expect(dispatchKey("c", "spec", 1, 0)).toBe("c:spec:1:0:A");
+  expect(dispatchKey("c", "spec", 1, 1)).not.toBe(dispatchKey("c", "spec", 1, 0));
 });
 
 test("the outcome and the gates decide on the validated result, not on a timer", () => {
