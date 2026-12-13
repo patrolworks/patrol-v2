@@ -1,0 +1,28 @@
+name: Defect
+description: Something Patrol does that it should not, or does not do that it should.
+labels: [defect]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command or step, what you expected, and what happened. Never paste a secret, a token or a machine path.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The tag or the SHA.
+    validations:
+      required: true
+  - type: input
+    id: class
+    attributes:
+      label: Failure class
+      description: The number from docs/standards/failure-classes.md, or "unclassified".
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: The CI run, the evidence file or the doctor output, curated (no machine data).
