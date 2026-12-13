@@ -1,0 +1,273 @@
+# Standards
+
+How code is written, tested, reviewed and released in Patrol. These rules apply to people and to coding agents alike.
+
+| Document | Covers |
+| --- | --- |
+| [architecture-and-code.md](architecture-and-code.md) | Layers and boundaries, ports and fakes, injection, typed states, fail-closed behaviour, output and secrets, processes, the store, runtimes, content, hygiene |
+| [testing-ci-release.md](testing-ci-release.md) | Tests that can fail, barriers instead of sleeps, fake against real, real processes and engines, CI, evidence, review, release, parallel jobs, measured optimization |
+| [failure-classes.md](failure-classes.md) | The numbered defect classes this project has already met, and where each one hides |
+| [metrics.md](metrics.md) | Returned reviews per pull request and phase: classes, repeats, causes and the process action each one took |
+
+Each rule states what to do, why (the defect that taught it) and how to check it. Each fact has one home. A rule lives
+in one document and is referred to by its identifier (`A6`, `T3`), never copied, here or in `AGENTS.md`. An
+architecture rule says what must hold; the procedure that proves it lives in a `T` rule.
+
+## Terms
+
+| Term | Meaning |
+| --- | --- |
+| Trust boundary | Where a safety step needs an input to proceed, such as the secrets that redaction needs (A7). |
+| Port boundary | The code that calls a real adapter and turns its failures into values (A8). |
+| Output boundary | The single path for human output: the logger and the one stdio module (A9). |
+| Synthetic secret | A value made for a test, which nothing real accepts (A10). |
+| Stop budget | The time a stop may take, which stays below the platform's grace (A12). |
+| Teardown | The one routine that stops what a program started, and that every exit path awaits (A12). |
+| Own | A resource proven to belong to this installation right before acting on it (A11). |
+| Negative proof | Evidence that a test fails without the change it proves: `prove <file:line>`, an injected failure, or an equivalent contract test (T1). |
+| Lesson | The entry a returned review adds under [Lessons](#lessons). |
+| Retrospective | Why a returned defect was not caught before review, and what changes in the process ([Delivery retrospective](#delivery-retrospective)). |
+| Failure class | A numbered defect class in [failure-classes.md](failure-classes.md). |
+| Inheritance map | The table in [ADR 0001](../adr/0001-restart-and-inheritance-map.md) that maps every v0 and omni source file to port, rewrite or do not bring. |
+
+## How the standards are used
+
+1. **The brief.** Every brief:
+   - links this page and names the rules that matter most for its seams;
+   - names the three to five failure classes most likely at its seam, each with its "where to look", taken from
+     [failure-classes.md](failure-classes.md) and [metrics.md](metrics.md);
+   - cites the [inheritance map](../adr/0001-restart-and-inheritance-map.md) rows of the code it brings over.
+
+   The author starts from those instead of choosing from the whole list. The template is
+   [docs/templates/brief.md](../templates/brief.md).
+2. **The worker** reads this page and the rule documents before writing code, and cites rule identifiers in the
+   approach.
+3. **The pull request** follows `.github/pull_request_template.md`: the rules touched, the classes checked, the
+   negative proof per line, the evidence SHA, and the Lesson when it fixes a returned review.
+4. **The reviewer** reads the diff against the rules and the [checklist](#reviewer-checklist). A finding cites the
+   rule it breaks. A review ends in one of `APPROVE`, `APPROVE WITH CONDITIONS` (the conditions hold the merge) or
+   `RETURN`, and names the SHA it read.
+
+## What blocks a merge
+
+A finding holds the merge only if it falls in one of these:
+
+- **Acceptance:** the phase acceptance criterion is not met, or a test claimed for it cannot fail (T1).
+- **Secrets:** a value can reach output, a file, an argument or an error unredacted, or a closed trust boundary
+  degrades (A7, A9, A10, T5).
+- **Ownership and orphans:** a stop or removal can touch a resource that is not proven own, or can leave a process,
+  container, worktree or held port behind (A11, A12, T4).
+- **State:** a change can make an unauthorized data change, lose data, or leave partial state on failure (A13, A19).
+  Changes that a documented contract makes on purpose, such as an upgrade or a restore, are not findings.
+- **Boundaries:** an import against the layer direction, extension code in the core, or code brought over without an
+  inheritance map row (A1, A20).
+- **Isolation:** a runtime runs a real harness with less isolation than its declared mode, or `local-trusted` is
+  silent (A21).
+- **Evidence:** the chain from review to tag is broken (T8), or a claim has no evidence (A18, T7). The chain has
+  three links, each with its own proof:
+  1. The **pull request head** is the commit reviewed and approved, with CI green on it.
+  2. The **merge commit** is a new commit. It has its own CI run, green on its exact SHA.
+  3. The **tag** points to that verified merge commit.
+
+  When a phase requires a real installation from the tag, that acceptance runs after the tag, on the tag.
+- **Lesson:** the pull request fixes a returned review but has no Lessons entry or **Seen again** line for it, or the
+  returned review carried no [retrospective](#delivery-retrospective). The retrospective's record in
+  [metrics.md](metrics.md) does not hold this merge: it lands after it, in the order below, and holds the phase tag.
+
+Everything else is recorded as an issue and does not hold the merge.
+
+## How the standards change
+
+Every review that sends a change back adds what it taught:
+
+- **Who and when.** The reviewer who returned the change writes the Lesson text in the review. The Lesson lands in
+  the fix pull request.
+- **Approving the fix.** The reviewer who approves the fixed commit confirms that the Lesson is there and that its
+  check passes on that commit. Without the Lesson, the fix does not merge.
+- **Repeated defects.** If the same defect was taught before, the returned review cites the existing Lesson instead
+  of adding a new one, and adds a dated **Seen again** line to it.
+- **Entry.** Each entry has a date, context (the pull request and the defect), a rule and a check. If the lesson
+  changes a rule, the rule in the owning document is edited in the same pull request and the entry links it.
+- **Obsolete rules.** They are marked `Superseded by <id> (<date>)` and kept, never deleted. The reason a rule
+  existed is part of the record.
+- **Review.** Changes to these documents are reviewed like code, in a pull request.
+- **Order.** A returned review is closed in this sequence, and whoever gates each step checks it:
+  1. **Return.** The review carries the blocking findings, the text of each Lesson or **Seen again** line, and the
+     retrospective.
+  2. **Fix pull request.** The author commits the fix, its negative proof, the Lesson or **Seen again** line, and
+     any rule the Lesson changes. The approver checks all four on the fixed commit.
+  3. **Merge** of the fix pull request.
+  4. **Retrospective pull request.** From `main` after that merge, the reviewer opens a documentation pull request
+     with the retrospective's rows and metric in [metrics.md](metrics.md). The process actions that live in the
+     failure classes, the templates or a persona go in it too. It is never a commit offered to the fix pull request.
+  5. **Tag.** The phase tag waits until every retrospective of the phase has merged.
+
+### Delivery retrospective
+
+A Lesson says what the defect was. The retrospective says why it reached review, and what changes so the next change
+does not repeat it. Every `RETURN` carries one; the reviewer writes it in the review. The template is
+[docs/templates/retro.md](../templates/retro.md).
+
+1. **Classes.** The failure class of each blocking finding. A finding outside every class adds a class, or is marked
+   `unclassified` with the rule it breaks.
+2. **Repeat.** Whether the class was seen before, in an earlier pull request or an earlier round of this one. A
+   repeat is recorded under **Seen again**, not as a new Lesson.
+3. **Why it was not caught before review.** One cause per finding:
+   - **absent:** no rule covers the defect;
+   - **weak:** a rule covers it, but its check would not catch this case;
+   - **not delivered:** the rule and its check were enough, but the brief, the template or the persona did not put
+     them in front of the author;
+   - **violated:** the rule reached the author and was not followed.
+4. **Process action.** For each cause, one concrete change and where it lives: a new rule, a stronger check, a new
+   failure class, or a brief, template or persona change. A Lesson or a rule it changes lands in the fix pull
+   request; any other action lands in the retrospective pull request or in a named issue. The action may be
+   `none: the rule existed and was violated` only the first time. A second violation of the same rule means the rule
+   is not reaching the author: the cause becomes **not delivered**, and the action changes what the author is given.
+5. **Metric.** One line for the pull request so far: returns, blocking findings, classes hit, and repeats over
+   blocking findings.
+
+From F2 on, Patrol records the class and the cause of every problem as structured data, and this metric is
+generated from those records.
+
+## Lessons
+
+The lessons below were learned in v0 (the archived predecessor, cited as "v0 PR #n"). They hold here unchanged; new
+lessons are added below them.
+
+### 2026-12-12: a test that could not fail (v0 PR #1)
+
+- **Context.** A truncation test placed a secret so that four characters fit before the cut and asserted only that
+  the full secret was absent. The cut alone guaranteed that.
+- **Rule.** T1: a test must fail when the property it names is broken.
+- **Check.** The negative proof is recorded in the pull request for every acceptance and fix line.
+- **Seen again (v0 PR #8):** the body claimed an abort test that the diff did not contain.
+- **Seen again (v0 PR #13):** a condition added in answer to a second reviewer had no test; replacing it with `false`
+  left every test green. A condition added in answer to any review is a fix and gets its own proof row.
+- **Seen again (v0 PR #24):** two hardening changes (a session touch moved after the CSRF check, and the post-logout
+  validity proof) stayed green with their lines reverted.
+
+### 2026-12-12: a broken ancestor read as "absent" (v0 PR #1)
+
+- **Context.** With the configuration directory as a dangling link, the secrets file returned `ENOENT`. The source
+  reported "absent", the logger opened without the known secrets, and a synthetic secret reached stdout.
+- **Rule.** A6.
+- **Check.** Regressions for a dangling parent, a dangling grandparent, a parent that is a file, and a real-directory
+  control.
+- **Seen again (v0 PR #6, PR #8):** new code read secret files directly; a parser dropped unknown rows so every
+  container read as absent.
+
+### 2026-12-12: a PID is not a process identity (v0 PR #2)
+
+- **Context.** The supervisor stored only a PID and used `kill(-pgid, 0)` as proof of ownership.
+- **Rule.** A11.
+- **Check.** A fake group whose recorded identity changes after spawn is never signalled.
+
+### 2026-12-12: a test shared state the real command does not (v0 PR #3)
+
+- **Context.** Install and remove ran on one in-memory supervisor, so remove stopped nothing from a new process.
+- **Rule.** T3: a test crosses the same process boundary as the real command.
+- **Check.** Remove runs from a new process; the groups are gone and the port binds again.
+
+### 2026-12-12: a fixed timer reported success (v0 PR #3)
+
+- **Context.** Remove stopped the supervisor on a fixed five-second timer; unit groups survived, and it reported
+  "removed".
+- **Rule.** A12.
+- **Check.** Remove proves the unit groups gone before it reports success.
+- **Seen again (v0 PR #6, PR #8):** persisted proof deleted after an unproven stop; a rollback keyed on a flag set
+  after the call returned instead of the engine's state.
+
+### 2026-12-13: safety set after exposure (v0 PR #4)
+
+- **Context.** A database started with `trust` authentication on a published port, relying on a later unchecked
+  edit.
+- **Rule.** A7: a safety setting holds before the resource is reachable, and every step that establishes it is
+  checked.
+- **Check.** The protection is proven on the final running resource, from the client's path.
+- **Seen again (v0 PR #13):** a refusal probe ran after the first writable step. Probe before any writable step.
+- **Seen again (v0 PR #16):** a refused logout still sent an expiring cookie. A refusal sets no cookie.
+
+### 2026-12-13: a restart that installs (v0 PR #6)
+
+- **Context.** Restart ran the install first and created resources when nothing was installed.
+- **Rule.** A13: restart and remove act only on what the record and the engine prove installed.
+- **Check.** Restart and remove on an empty home create nothing.
+
+### 2026-12-13: a captured listing committed with live secrets (v0 PR #8)
+
+- **Context.** A full engine listing from a working machine was committed as a fixture to a public repository. Hand
+  redaction missed credentials. They were rotated and the branch rewritten.
+- **Rule.** A10: a fixture from a real system holds only the parser's fields, captured from resources made for the
+  capture.
+- **Check.** A test fails on any fixture key outside its allowlist; gitleaks scans the tree and the commit range.
+
+### 2026-12-13: a durable object that needs a deleted resource (v0 PR #13)
+
+- **Context.** A durable container referenced a one-time password file deleted after install; the first stop and
+  start failed.
+- **Rule.** A13: a durable object never references a one-time resource.
+- **Check.** A stop and start of the durable object, then a login and a read.
+
+### 2026-12-13: a rewrite re-learns solved problems (v0 PR #8, PR #13, PR #16)
+
+- **Context.** The v0 rewrite lost three solutions its predecessor had, and replaced an exact `Origin` check with a
+  weaker mechanism the reviewer approved as stronger.
+- **Rule.** A20: every source brought over has an inheritance map row. A replacement closes every threat the original
+  closed, or says which it leaves open.
+- **Check.** The inheritance-map gate in CI, and checklist item 14.
+
+### 2026-12-13: a login throttle that concurrent requests bypass (v0 PR #24)
+
+- **Context.** The throttle read the failure count, added one in code and wrote it back. Twenty parallel wrong
+  logins left the count at 1, and the twentieth, with the right password, signed in.
+- **Rule.** A19: a security decision is taken on what one atomic statement returns.
+- **Check.** A real concurrency test against the store: 20 parallel logins, one count, the right password refused
+  while locked.
+
+### 2026-12-13: an unknown probe read as the wanted answer (v0 PR #24)
+
+- **Context.** After logout, a validity probe that failed (timeout) read as "revoked", and the direct revocation was
+  skipped. The doctor reported success with a live admin session.
+- **Rule.** A5: every absence or revocation probe is tri-state (`yes | no | unknown`), and `unknown` never reads as
+  the wanted answer.
+- **Check.** A test where the probe throws ends in a named failure or the fallback action, never in success.
+
+## Reviewer checklist
+
+1. **Scope and layers.** Does the diff stay inside the phase's scope, follow the import direction, and keep
+   extension code out of the core? (A1)
+2. **Seams.** Does every new seam come with its port, fake and fake-against-real contract suite in this pull
+   request? (A2, T3)
+3. **Injection.** Is the process (env, `HOME`, cwd, clock, argv) read only in a listed composition root or real
+   adapter, with no machine or user path in code? (A3, A4)
+4. **States.** Is every decision taken on a typed state, with "absent" proven against broken ancestors and every
+   probe tri-state? (A5, A6)
+5. **Closed branches and errors.** Does a missing redaction input give the fixed line, a non-zero exit and an empty
+   sink? Does invalid input give a structured diagnosis, with the original cause kept and no persistent change?
+   (A7, A8)
+6. **Secrets.** Does a synthetic secret, fed to every new input, stay out of stdout, stderr, files and errors, also
+   across a truncation? Is machine output limited to its schema? (A9, A10, T5)
+7. **Ownership and teardown.** Is every stop or removal limited to resources proven own right before acting, within
+   the stop budget, with no orphan and neighbours intact? (A11, A12, T4)
+8. **State.** Does a repeated run converge, does a failure undo what it created, and does a `check` make no
+   persistent change? Does a refusal leave the tree as it was, set no cookie, and run every probe before any writable
+   step? Is a durable object proven by a stop and start? Is every security decision one atomic statement with a
+   concurrency test? (A13, A19)
+9. **Proof.** Was each acceptance and fix line seen red with its property broken, then green with it restored? Does
+   it control order with barriers and an injected clock, not sleeps? (T1, T2)
+10. **Evidence and promotion.** Is each link of the chain verified on its exact SHA? Does evidence back every claim?
+    (A18, T6, T7, T8)
+11. **CI shape.** Do independent jobs run in parallel with `fail-fast: false`, each with its own evidence? Does a CI
+    optimization show measured before and after durations? (T9, T10; a finding here is an issue, not a merge gate)
+12. **Lesson and retrospective.** If this pull request fixes a returned review, does it carry its Lesson or
+    **Seen again** line, with the check passing on the fixed commit, and did the returned review carry its
+    retrospective? If this is a retrospective pull request, is it based on `main` after the fix merged?
+    ([Order](#how-the-standards-change))
+13. **Known classes.** Does the pull request list the failure classes it was checked against, starting with the ones
+    its brief named? A defect in a class the brief named or the author listed is **violated**. A defect in a known
+    class the brief did not name is **not delivered**, and the action changes how briefs pick their classes.
+14. **Inheritance.** Does every source brought over have its map row, and does each ported mechanism keep the
+    guarantees of the original? A mechanism that replaces an original closes every threat the original closed, or
+    says which it leaves open. A review decision that replaces a mechanism lists those threats. (A20)
+15. **Runtimes and content.** Does a run record its runtime mode, refuse third-party inputs outside OpenShell, and
+    keep persona content as data that grants no permission? (A21, A22)
