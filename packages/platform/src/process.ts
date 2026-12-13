@@ -32,7 +32,7 @@ export function probeProcess(pid: number): Probe {
   } catch (error) {
     return { kind: "failure", error: error instanceof Error ? error : new Error(String(error)) };
   }
-  const out = result.stdout?.toString() ?? "".trim();
+  const out = (result.stdout?.toString() ?? "").trim();
   if (result.exitCode === 0 && out !== "") return { kind: "identity", identity: out };
   if (result.exitCode === 1 && out === "") return { kind: "gone" };
   return {

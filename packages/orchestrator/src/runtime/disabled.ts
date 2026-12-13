@@ -1,0 +1,49 @@
+import { type AgentRuntime, RuntimeRefusal, type SandboxSpec, type TurnState } from "./port.ts";
+
+const MESSAGE = "the runtime is disabled";
+
+/** Explicit off switch: every operation is a typed refusal, never a silent no-op. */
+export class DisabledRuntime implements AgentRuntime {
+  readonly mode = "local-trusted";
+
+  private refuse(): never {
+    throw new RuntimeRefusal(MESSAGE, "no-opt-in");
+  }
+
+  create(_spec: SandboxSpec): Promise<void> {
+    return Promise.resolve().then(() => this.refuse());
+  }
+  putFile(_name: string, _path: string, _data: Uint8Array): Promise<void> {
+    return Promise.resolve().then(() => this.refuse());
+  }
+  getFile(_name: string, _path: string, _maxBytes: number): Promise<Uint8Array> {
+    return Promise.resolve().then(() => this.refuse());
+  }
+  startTurn(
+    _name: string,
+    _turnId: string,
+    _argv: readonly string[],
+    _deadlineMs: number,
+  ): Promise<void> {
+    return Promise.resolve().then(() => this.refuse());
+  }
+  turnState(_name: string, _turnId: string): Promise<TurnState> {
+    return Promise.resolve().then(() => this.refuse());
+  }
+  follow(_name: string, _path: string, _offset: number): AsyncIterable<Uint8Array> {
+    return {
+      [Symbol.asyncIterator]() {
+        return {
+          next: () => Promise.reject(new RuntimeRefusal(MESSAGE, "no-opt-in")),
+          return: () => Promise.resolve({ done: true as const, value: undefined }),
+        };
+      },
+    };
+  }
+  stopTurn(_name: string, _turnId: string): Promise<boolean> {
+    return Promise.resolve().then(() => this.refuse());
+  }
+  destroy(_name: string): Promise<void> {
+    return Promise.resolve().then(() => this.refuse());
+  }
+}

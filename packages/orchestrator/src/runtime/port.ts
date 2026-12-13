@@ -17,9 +17,67 @@ export type TurnResult = {
   status: TurnOutcome;
   reason: string;
   result?: unknown;
+  /** The isolation the runtime declares; the F1 `local-trusted` is the only mode. */
+  mode: "local-trusted";
+  branch?: string;
+  head?: string;
 };
 
-/** The turn runtime port: one turn in, one validated outcome out. It is not the container engine port. */
-export interface TurnRuntime {
+export type SandboxPhase = "missing" | "ready" | "failed";
+
+export type SandboxSpec = {
+  name: string;
+  repo: string;
+  baseSha: string;
+  env?: Readonly<Record<string, string>>;
+  /** The operator-side third-party flag; refused outside OpenShell. */
+  thirdPartyInputs?: boolean;
+};
+
+export type TurnState = {
+  state: "missing" | "running" | "exited";
+  exit_code: number | null;
+  timed_out: boolean;
+  started: number | null;
+  ended: number | null;
+};
+
+export type RefusalCode = "no-opt-in" | "invalid-trust" | "third-party" | "marker" | "base";
+
+/** A typed refusal before any effect: trust, third-party, marker or a base that is not a commit. */
+export class RuntimeRefusal extends Error {
+  constructor(
+    message: string,
+    readonly code: RefusalCode,
+  ) {
+    super(message);
+    this.name = "RuntimeRefusal";
+  }
+}
+
+/**
+ * The sandbox runtime port (the F1 subset of the omni adapter port): create a sandbox from a repository and a base,
+ * put and read files, start a detached turn, read it live, stop and destroy it. The `local-worktree` is the real
+ * implementation; the fake is in `packages/testing`.
+ */
+export interface AgentRuntime {
+  readonly mode: "local-trusted";
+  create(spec: SandboxSpec): Promise<void>;
+  putFile(name: string, path: string, data: Uint8Array): Promise<void>;
+  getFile(name: string, path: string, maxBytes: number): Promise<Uint8Array>;
+  startTurn(
+    name: string,
+    turnId: string,
+    argv: readonly string[],
+    deadlineMs: number,
+  ): Promise<void>;
+  turnState(name: string, turnId: string): Promise<TurnState>;
+  follow(name: string, path: string, offset: number): AsyncIterable<Uint8Array>;
+  stopTurn(name: string, turnId: string): Promise<boolean>;
+  destroy(name: string): Promise<void>;
+}
+
+/** The turn composition the loop uses: one turn in, one validated outcome out. */
+export interface TurnRuntime extends AgentRuntime {
   run(request: TurnRequest, signal: AbortSignal): Promise<TurnResult>;
 }
