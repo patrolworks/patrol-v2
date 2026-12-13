@@ -20,6 +20,7 @@ export type DecisionResult = {
   cardState: CardState;
   stage: Stage;
   attempt: number;
+  reason: string | null;
   publish: { repo: string; baseSha: string; branch: string; head: string } | null;
 };
 
@@ -76,22 +77,52 @@ export function decideTurn(
     case "Dispatch":
       return {
         exec: "accepted",
+        reason: null,
         cardState: "dispatch",
         stage: decision.stage,
         attempt: decision.attempt,
         publish: null,
       };
     case "AwaitCi":
-      return { exec: "accepted", cardState: "awaiting_ci", stage, attempt, publish: null };
+      return {
+        exec: "accepted",
+        reason: null,
+        cardState: "awaiting_ci",
+        stage,
+        attempt,
+        publish: null,
+      };
     case "AwaitApproval":
-      return { exec: "accepted", cardState: "awaiting_approval", stage, attempt, publish: null };
+      return {
+        exec: "accepted",
+        reason: null,
+        cardState: "awaiting_approval",
+        stage,
+        attempt,
+        publish: null,
+      };
     case "MarkReady":
-      return { exec: "accepted", cardState: "ready", stage, attempt, publish: null };
+      return { exec: "accepted", reason: null, cardState: "ready", stage, attempt, publish: null };
     case "Done":
-      return { exec: "accepted", cardState: "done", stage, attempt, publish: null };
+      return { exec: "accepted", reason: null, cardState: "done", stage, attempt, publish: null };
     case "RecordViolation":
+      return {
+        exec: "accepted",
+        cardState: "blocked",
+        stage,
+        attempt,
+        reason: decision.reason,
+        publish: null,
+      };
     case "Block":
-      return { exec: "accepted", cardState: "blocked", stage, attempt, publish: null };
+      return {
+        exec: "accepted",
+        cardState: "blocked",
+        stage,
+        attempt,
+        reason: decision.reason,
+        publish: null,
+      };
   }
 }
 

@@ -312,10 +312,13 @@ function finish(
     );
     setRoundState(ctx.store.q, turn.round_id, accepted ? "accepted" : "failed");
     ctx.store.q.run(
-      "update cards set state = ?, stage = ?, round = ?, updated_at_ms = ? where id = ?",
+      "update cards set state = ?, stage = ?, round = ?, blocked_reason = ?, updated_at_ms = ? where id = ?",
       decided.cardState,
       decided.stage,
       decided.attempt,
+      decided.cardState === "blocked"
+        ? (decided.reason ?? done.error ?? "the turn was blocked")
+        : null,
       nowMs,
       card.id,
     );
@@ -355,7 +358,8 @@ function blockCard(ctx: LoopContext, card: CardRow, reason: string): TurnTick {
   const nowMs = ctx.clock.now();
   ctx.store.tx(() => {
     ctx.store.q.run(
-      "update cards set state = 'blocked', updated_at_ms = ? where id = ?",
+      "update cards set state = 'blocked', blocked_reason = ?, updated_at_ms = ? where id = ?",
+      reason,
       nowMs,
       card.id,
     );

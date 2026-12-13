@@ -73,7 +73,8 @@ export class ReconcileLoop {
         setRoundState(this.ctx.store.q, turn.round_id, "uncertain");
       }
       this.ctx.store.q.run(
-        "update cards set state = 'blocked', updated_at_ms = ? where id = ?",
+        "update cards set state = 'blocked', blocked_reason = ?, updated_at_ms = ? where id = ?",
+        `card ${card.id} was running with no live turn`,
         nowMs,
         card.id,
       );
@@ -128,11 +129,18 @@ export class ReconcileLoop {
                   : "blocked";
         const stage = decision.kind === "Dispatch" ? decision.stage : card.stage;
         const attempt = decision.kind === "Dispatch" ? decision.attempt : card.round;
+        const reason =
+          decision.kind === "Block" || decision.kind === "RecordViolation"
+            ? decision.reason
+            : state === "blocked"
+              ? "the CI verdict blocked the card"
+              : null;
         this.ctx.store.q.run(
-          "update cards set state = ?, stage = ?, round = ?, updated_at_ms = ? where id = ?",
+          "update cards set state = ?, stage = ?, round = ?, blocked_reason = ?, updated_at_ms = ? where id = ?",
           state,
           stage,
           attempt,
+          reason,
           nowMs,
           card.id,
         );

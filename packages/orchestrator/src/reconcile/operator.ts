@@ -88,6 +88,7 @@ function apply(ctx: LoopContext, command: OperatorCommand): { cardId: string; st
       if (card.state !== "idle" && card.state !== "blocked")
         throw new ReconcileError(`card ${card.id} cannot start from ${card.state}`, "contract");
       transitionCard(ctx.store.q, card.id, "dispatch", "spec", 1, nowMs);
+      ctx.store.q.run("update cards set blocked_reason = null where id = ?", card.id);
       record(ctx.store.q, card.id, ["card.state"], nowMs);
       return { cardId: card.id, status: "dispatch" };
     }

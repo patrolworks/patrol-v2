@@ -9,6 +9,7 @@ export type CardRow = {
   title: string;
   brief: string;
   base_sha: string;
+  blocked_reason: string | null;
   state: CardState;
   stage: Stage;
   round: number;
@@ -62,7 +63,8 @@ export type RequestRow = {
   created_at_ms: number;
 };
 
-const CARD = "id, repo, title, brief, base_sha, state, stage, round, updated_at_ms, created_at_ms";
+const CARD =
+  "id, repo, title, brief, base_sha, blocked_reason, state, stage, round, updated_at_ms, created_at_ms";
 const ROUND =
   "id, card_id, state, lease_owner, lease_until, attempt, stage, slot, infra_retry, created_at_ms";
 const TURN =
@@ -112,6 +114,9 @@ export const setCardBrief = (q: Querier, id: string, brief: string, baseSha: str
     baseSha,
     id,
   ) === 1;
+
+export const setBlockedReason = (q: Querier, id: string, reason: string | null): boolean =>
+  q.run("update cards set blocked_reason = ? where id = ?", reason, id) === 1;
 
 export const transitionCard = (
   q: Querier,

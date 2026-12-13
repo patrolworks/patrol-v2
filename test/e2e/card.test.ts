@@ -157,6 +157,7 @@ test("a missing required output is a typed failure, never an empty file (R2)", a
     const loopCtx = await runCard(ctx, "missing", "missing-output");
     try {
       expect(cardRow(loopCtx.store.q, "c1")?.state).toBe("blocked");
+      expect(cardRow(loopCtx.store.q, "c1")?.blocked_reason).toContain("missing outputs");
       const turn = loopCtx.store.q.get<{ result_status: string | null }>(
         "select result_status from turns where stage = 'spec'",
       );

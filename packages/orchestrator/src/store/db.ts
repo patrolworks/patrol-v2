@@ -91,6 +91,7 @@ create table counters (
     sql: `
 alter table cards add column brief text not null default '';
 alter table cards add column base_sha text not null default '';
+alter table cards add column blocked_reason text;
 alter table rounds add column stage text not null default 'spec';
 alter table rounds add column slot text not null default 'A';
 alter table rounds add column infra_retry integer not null default 0;
