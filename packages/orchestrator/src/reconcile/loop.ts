@@ -2,6 +2,7 @@ import { decide } from "@patrolworks/kernel";
 import {
   activeCards,
   type CardRow,
+  roundRow,
   setRoundState,
   setTurnState,
   turnByKey,
@@ -53,6 +54,16 @@ export class ReconcileLoop {
 
   private unsettled(card: CardRow): TickResult {
     const nowMs = this.ctx.clock.now();
+    const attempt = card.round === 0 ? 1 : card.round;
+    const round = roundRow(this.ctx.store.q, `${card.id}:${card.stage}:${attempt}`);
+    // Another live loop owns the round: this loop does no work and touches nothing (A19).
+    if (
+      round !== null &&
+      round.lease_owner !== null &&
+      round.lease_owner !== this.ctx.owner &&
+      (round.lease_until ?? 0) > nowMs
+    )
+      return { acted: false, reason: "another loop owns the round" };
     this.ctx.store.tx(() => {
       // F1b2a has no recovery: the turn is uncertain and is surfaced, never adopted or re-run (C4, A11).
       const key = `${card.id}:${card.stage}:${card.round === 0 ? 1 : card.round}:0:A`;
@@ -97,6 +108,13 @@ export class ReconcileLoop {
         this.ctx.rules,
       );
       const nowMs = this.ctx.clock.now();
+      // The CI read took time: the fence is the owner and a live lease, renewed or not (A19).
+      if (
+        !this.ctx.store.tx(() =>
+          this.ctx.store.renewLease(roundId, this.ctx.owner, this.ctx.leaseTtlMs, nowMs),
+        )
+      )
+        return { acted: false, reason: "the round lease expired before the CI decision" };
       this.ctx.store.tx(() => {
         const state =
           decision.kind === "MarkReady"

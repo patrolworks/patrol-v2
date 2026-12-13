@@ -10,6 +10,7 @@ import {
   finishTurn,
   insertTurnIntent,
   type RoundRow,
+  roundRow,
   setRoundState,
   setTurnState,
   type TurnRow,
@@ -59,19 +60,21 @@ const readOutputs = async (
   ctx: LoopContext,
   sandbox: string,
   stage: Stage,
-): Promise<Record<string, string>> => {
+): Promise<{ files: Record<string, string>; missing: string[] }> => {
   const files: Record<string, string> = {};
-  const read = async (filename: string): Promise<string> => {
+  const missing: string[] = [];
+  const read = async (filename: string): Promise<void> => {
     try {
-      return text(await ctx.runtime.getFile(sandbox, filename, 4_000_000));
+      files[filename] = text(await ctx.runtime.getFile(sandbox, filename, 4_000_000));
     } catch {
-      return "";
+      // A missing or unreadable required output is a typed gate failure, never an empty file (A5, class 13).
+      missing.push(filename);
     }
   };
-  for (const filename of Object.values(outputsOf(stage))) files[filename] = await read(filename);
+  for (const filename of Object.values(outputsOf(stage))) await read(filename);
   // The plan gate reads the spec the plan must cover; it is in the plan worktree at the spec head.
-  if (stage === "plan") files["spec.md"] = await read("spec.md");
-  return files;
+  if (stage === "plan") await read("spec.md");
+  return { files, missing };
 };
 
 const headFromResult = (result: StageResult | null): string | null =>
@@ -105,6 +108,15 @@ export async function runTurn(
       head: headFromResult(resultFromRow(existing)),
     });
   if (existing !== null && !live.has(key)) {
+    const held = roundRow(ctx.store.q, existing.round_id);
+    // A live lease held by another loop is their turn: this loop does no work and marks nothing uncertain.
+    if (
+      held !== null &&
+      held.lease_owner !== null &&
+      held.lease_owner !== ctx.owner &&
+      (held.lease_until ?? 0) > ctx.clock.now()
+    )
+      return { acted: false, reason: "another loop owns the round" };
     // F1b2a cannot prove or recover a turn it did not spawn: uncertain, never re-run and never a second effect.
     ctx.store.tx(() => {
       setTurnState(ctx.store.q, existing.id, "uncertain");
@@ -191,10 +203,23 @@ export async function runTurn(
       );
     await ctx.runtime.startTurn(sandbox, key, ctx.harness, ctx.deadlineMs);
     const started = ctx.clock.now();
+    let renewAt = started + Math.floor(ctx.leaseTtlMs / 3);
     for (;;) {
       const state = await ctx.runtime.turnState(sandbox, key);
       if (state.state === "exited" || state.timed_out) break;
-      if (ctx.clock.now() > started + ctx.deadlineMs + 5_000) {
+      const nowMs = ctx.clock.now();
+      if (nowMs >= renewAt) {
+        const renewed = ctx.store.tx(() =>
+          ctx.store.renewLease(round.id, ctx.owner, ctx.leaseTtlMs, nowMs),
+        );
+        if (!renewed) {
+          done = { result: null, error: "the round lease was lost during the turn", head: null };
+          await ctx.runtime.stopTurn(sandbox, key);
+          break;
+        }
+        renewAt = nowMs + Math.floor(ctx.leaseTtlMs / 3);
+      }
+      if (nowMs > started + ctx.deadlineMs + 5_000) {
         await ctx.runtime.stopTurn(sandbox, key);
         break;
       }
@@ -204,7 +229,11 @@ export async function runTurn(
     done = { result: read.result, error: read.error, head: null };
     if (read.result !== null && !isReview(stage)) {
       if (stage === "spec" || stage === "plan") {
-        const gates = gateFailure(ctx, stage, read.result, await readOutputs(ctx, sandbox, stage));
+        const outputs = await readOutputs(ctx, sandbox, stage);
+        const gates =
+          outputs.missing.length > 0
+            ? `missing outputs: ${outputs.missing.join(", ")}`
+            : gateFailure(ctx, stage, read.result, outputs.files);
         if (gates !== null) done = { result: read.result, error: gates, head: null };
       }
       if (done.error === null) {
@@ -268,11 +297,11 @@ function finish(
     };
   }
   ctx.store.tx(() => {
-    const lease = ctx.store.q.get<{ lease_owner: string | null }>(
-      "select lease_owner from rounds where id = ?",
+    const held = ctx.store.q.get<{ lease_owner: string | null; lease_until: number | null }>(
+      "select lease_owner, lease_until from rounds where id = ?",
       turn.round_id,
     );
-    if (lease === null || lease.lease_owner !== ctx.owner)
+    if (held === null || held.lease_owner !== ctx.owner || (held.lease_until ?? 0) <= nowMs)
       throw new ReconcileError(`round ${turn.round_id} is not leased to ${ctx.owner}`, "lease");
     finishTurn(
       ctx.store.q,

@@ -5,6 +5,7 @@ import {
   type Outcome,
   planGates,
   type Rules,
+  requirementIds,
   type ScoreResult,
   type Stage,
   type StageResult,
@@ -54,8 +55,12 @@ export function gateFailure(
     return bad.length === 0 ? null : bad.map((gate) => `${gate.id}: ${gate.detail}`).join("; ");
   };
   if (stage === "spec") return failed(specGates(files["spec.md"] ?? "", ctx.gatePolicy));
-  if (stage === "plan")
-    return failed(planGates(files["plan.md"] ?? "", files["spec.md"] ?? "", ctx.gatePolicy));
+  if (stage === "plan") {
+    const spec = files["spec.md"] ?? "";
+    if (requirementIds(spec).length === 0)
+      return "the plan gate needs a spec with at least one R-id";
+    return failed(planGates(files["plan.md"] ?? "", spec, ctx.gatePolicy));
+  }
   return null;
 }
 

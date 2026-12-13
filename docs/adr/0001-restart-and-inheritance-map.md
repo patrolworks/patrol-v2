@@ -414,21 +414,21 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/host/src/reconcile/context.ts:1-330` | rewrite | orchestrator | F1, F2, F4, F7 | subset at F1: the loop's shared context (the bridge type, size limits, work, the execution log), not the context kind; the persona, review, improvement, trace and context hooks join at F2, F4 and F7 |
 | `packages/host/src/reconcile/deploy.ts:1-151` | port | orchestrator | F4 | authorized deploy |
 | `packages/host/src/reconcile/discover.ts:1-134` | port | orchestrator | F4 | commands discovered in GitHub comments |
-| `packages/host/src/reconcile/events.ts:1-157` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/events.ts:1-157` | rewrite | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
 | `packages/host/src/reconcile/handoff.ts:1-84` | rewrite | orchestrator | F1, F2, F3, F7 | subset at F1: the stage handoff with one candidate; persona bundles at F2, the handoff of every slot at F3, plan context at F7 |
 | `packages/host/src/reconcile/loop.ts:1-215` | rewrite | orchestrator | F1, F2, F3, F4, F7, F8 | subset at F1: the loop over cards with one candidate on the local forge; improvement (F2, F3), review, deploy and discovery (F4), memory and context (F7) and maintenance (F8) join in their phases; the mirror is not brought |
 | `packages/host/src/reconcile/memory-input.ts:1-85` | do not bring | tracepatrol | F7 | memory input belongs to the trace extension adapter |
 | `packages/host/src/reconcile/mirror.ts:1-93` | do not bring | - | - | the GitHub Project mirror; reconsidered after F5 |
 | `packages/host/src/reconcile/operator.ts:1-224` | rewrite | orchestrator | F1, F4 | subset at F1: operator commands from the CLI; deploy, fix and pull request review at F4 |
 | `packages/host/src/reconcile/outbox.ts:1-412` | rewrite | orchestrator | F1, F2, F7 | subset at F1: the ordered outbox and its retries; persona data at F2; the telemetry operations at F7 |
-| `packages/host/src/reconcile/ports.ts:1-66` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/ports.ts:1-66` | rewrite | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
 | `packages/host/src/reconcile/repo-instructions.ts:1-38` | rewrite | orchestrator | F1, F7 | subset at F1: repository instructions in the task; plan context pinning at F7 |
 | `packages/host/src/reconcile/requests.ts:1-103` | rewrite | orchestrator | F1, F2, F3 | subset at F1: machine requests applied once; improvement runs at F2, F3 |
 | `packages/host/src/reconcile/round.ts:1-402` | rewrite | orchestrator | F1, F2, F3, F7 | subset at F1: a round with one candidate; personas at F2, quota and N candidates at F3, memory input at F7 |
-| `packages/host/src/reconcile/selection.ts:1-351` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/selection.ts:1-351` | rewrite | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
 | `packages/host/src/reconcile/step-context.ts:1-132` | rewrite | orchestrator | F7 | typed context per step, through the context kind |
-| `packages/host/src/reconcile/timing.ts:1-50` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
-| `packages/host/src/reconcile/trace.ts:1-145` | port | orchestrator | F1 | Markdown traces of rounds and decisions; worker text sanitized so it cannot forge markers (not telemetry) |
+| `packages/host/src/reconcile/timing.ts:1-50` | rewrite | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/trace.ts:1-145` | port | orchestrator | F1 | Markdown traces of rounds and decisions; worker text sanitized so it cannot forge markers (not telemetry); deferred to F1d (issue #37) |
 | `packages/host/src/reconcile/turn.ts:1-538` | rewrite | orchestrator | F1, F2 | subset at F1: a turn with the default prompt; persona bundles at F2 |
 | `packages/host/src/review/codex-github.test.ts:1-109` | port | orchestrator | F4 | pull request review and fix |
 | `packages/host/src/review/codex-github.ts:1-67` | port | orchestrator | F4 | pull request review and fix |

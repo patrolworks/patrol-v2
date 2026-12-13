@@ -52,7 +52,7 @@ function repo(): { dir: string; repo: string; base: string; root: string } {
   };
 }
 
-function world(ctx: ReturnType<typeof repo>, name: string): LoopContext {
+function world(ctx: ReturnType<typeof repo>, name: string, mode = "happy"): LoopContext {
   const home = join(ctx.dir, `home-${name}`);
   mkdirSync(home, { recursive: true });
   recordOptIn(home, ctx.repo, ctx.root);
@@ -64,7 +64,7 @@ function world(ctx: ReturnType<typeof repo>, name: string): LoopContext {
       home,
       repo: ctx.repo,
       baseSha: ctx.base,
-      harness: { argv: [process.execPath, harness] },
+      harness: { argv: [process.execPath, harness], env: { PATROL_FAKE_MODE: mode } },
       clock,
       process: runtime,
       rootDir: join(ctx.dir, "worktrees"),
@@ -89,8 +89,12 @@ function world(ctx: ReturnType<typeof repo>, name: string): LoopContext {
 
 const brief = "# Brief\n\nRun one card end to end through the fake harness.\n";
 
-async function runCard(ctx: ReturnType<typeof repo>, name: string): Promise<LoopContext> {
-  const loopCtx = world(ctx, name);
+async function runCard(
+  ctx: ReturnType<typeof repo>,
+  name: string,
+  mode = "happy",
+): Promise<LoopContext> {
+  const loopCtx = world(ctx, name, mode);
   submit(loopCtx, "add-1", {
     kind: "add",
     cardId: "c1",
@@ -146,3 +150,21 @@ test("a card runs brief to a branch, deterministically, with no orphan (F1 accep
     rmSync(ctx.dir, { recursive: true, force: true });
   }
 }, 120_000);
+
+test("a missing required output is a typed failure, never an empty file (R2)", async () => {
+  const ctx = repo();
+  try {
+    const loopCtx = await runCard(ctx, "missing", "missing-output");
+    try {
+      expect(cardRow(loopCtx.store.q, "c1")?.state).toBe("blocked");
+      const turn = loopCtx.store.q.get<{ result_status: string | null }>(
+        "select result_status from turns where stage = 'spec'",
+      );
+      expect(turn?.result_status).toBe("failed");
+    } finally {
+      loopCtx.store.close();
+    }
+  } finally {
+    rmSync(ctx.dir, { recursive: true, force: true });
+  }
+}, 60_000);

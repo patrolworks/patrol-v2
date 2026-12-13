@@ -57,7 +57,7 @@ const outputs: Record<string, { kind: string; filename: string }[]> = {
   ],
 };
 
-if (task.stage === "spec") {
+if (task.stage === "spec" && mode !== "missing-output") {
   writeFileSync(
     "spec.md",
     [

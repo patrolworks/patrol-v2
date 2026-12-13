@@ -251,6 +251,9 @@ lessons are added below them.
 - **Rule.** A19: a security decision is taken on what one atomic statement returns.
 - **Check.** A real concurrency test against the store: 20 parallel logins, one count, the right password refused
   while locked.
+- **Seen again (F1b2a, PR #40):** a second loop read a running card as orphaned and blocked it without checking the
+  round's live lease, and the finish fence ignored the lease expiry; the fence now requires the owner and a live
+  lease, the turn renews it, and a second loop does nothing while another owner holds the round.
 
 ### 2026-12-13: an unknown probe read as the wanted answer (v0 PR #24)
 
@@ -259,6 +262,8 @@ lessons are added below them.
 - **Rule.** A5: every absence or revocation probe is tri-state (`yes | no | unknown`), and `unknown` never reads as
   the wanted answer.
 - **Check.** A test where the probe throws ends in a named failure or the fallback action, never in success.
+- **Seen again (F1b2a, PR #40):** a missing or unreadable output became an empty string, so the plan gate passed
+  with no requirements; a missing required output is a typed gate failure, and a plan without an R-id is refused.
 - **Seen again (F1b1, PR #23):** a failed `ps` or an `EPERM` on the group probe read as "gone", so a stop could
   report success with the group alive; the probe is a typed `group` refusal, and a group whose identity cannot be
   proven is never signalled.

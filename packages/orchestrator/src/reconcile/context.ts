@@ -2,7 +2,9 @@ import type { GatePolicy, Rules } from "@patrolworks/kernel";
 import type { Clock } from "@patrolworks/platform";
 import type { AgentRuntime } from "../runtime/port.ts";
 import type { Store } from "../store/db.ts";
+import { ReconcileError } from "./errors.ts";
 import type { CiPort, ForgePort } from "./ports.ts";
+import { turnBoundMs } from "./timing.ts";
 
 /** Everything one loop instance reads; the composition root supplies it (A3). */
 export type LoopDeps = {
@@ -46,12 +48,16 @@ export type LoopContext = Omit<
 };
 
 export function loopContext(deps: LoopDeps): LoopContext {
-  return {
+  const resolved: LoopContext = {
     ...deps,
     owner: deps.owner ?? `loop-${process.pid}`,
     gatePolicy: deps.gatePolicy ?? F1_GATES,
     deadlineMs: deps.deadlineMs ?? 120_000,
-    leaseTtlMs: deps.leaseTtlMs ?? 60_000,
+    leaseTtlMs: deps.leaseTtlMs ?? 300_000,
     pollMs: deps.pollMs ?? 20,
   };
+  // One turn, deadline and stop budget included, must stay inside the lease it holds (A19).
+  if (turnBoundMs(resolved.deadlineMs) >= resolved.leaseTtlMs)
+    throw new ReconcileError("the turn bound must stay inside the lease TTL", "lease");
+  return resolved;
 }
