@@ -1,0 +1,3 @@
+# Findings reviewed as synthetic, one fingerprint per line (commit:file:rule:line).
+# The home-path marker of the machine-path negative proof, added in c0cd363 and split into two literals in 8e6c3c0 (PR #1).
+c0cd3634907ba6117db72f66704a7f4d52cf7859:scripts/ci/test_checks.py:private-home-path:96

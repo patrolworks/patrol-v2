@@ -1,0 +1,25 @@
+name: Follow-up
+description: A finding that does not hold a merge, or a process action from a retrospective.
+labels: [follow-up]
+body:
+  - type: input
+    id: source
+    attributes:
+      label: Source
+      description: The pull request and the review round, or the retrospective.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What and why
+      description: The finding or the action, the rule it touches, and the phase that should take it.
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: The check that proves it, including its negative proof.
+    validations:
+      required: true

@@ -1,0 +1,143 @@
+name: ci
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Every job checks out the exact head SHA the pull request body names, never the synthetic merge (failure class 1).
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GITLEAKS_VERSION: 8.30.1
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+  MARKDOWNLINT_VERSION: 0.24.2
+  BUN_VERSION: 1.4.0
+
+jobs:
+  secrets:
+    name: secrets (gitleaks, tree and range)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: install gitleaks (pinned, checksum verified)
+        run: |
+          set -euo pipefail
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+      - name: scan the tree
+        run: |
+          "$RUNNER_TEMP/gitleaks" dir . --config .gitleaks.toml --redact --no-banner --exit-code 1
+      - name: scan the commit range
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            range="$HEAD"
+          else
+            range="$BASE..$HEAD"
+          fi
+          echo "range: $range"
+          set +e
+          "$RUNNER_TEMP/gitleaks" git . --config .gitleaks.toml --log-opts="$range" --redact --no-banner --exit-code 1 \
+            --report-format json --report-path "$RUNNER_TEMP/range.json"
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            # Where, never what: the rule, the commit, the file and the line of each finding.
+            jq -r '.[] | "finding: \(.RuleID) \(.Commit) \(.File):\(.StartLine)"' "$RUNNER_TEMP/range.json" || true
+            exit "$code"
+          fi
+      - name: the v0 rules catch a synthetic leak (exit code and rule id)
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/leak"
+          mkdir -p "$scratch"
+          # Built at run time, so no tracked file holds the synthetic value.
+          password="$(head -c 24 /dev/zero | tr '\0' 'x')"
+          printf '%s=%s\n' "DATABASE""_URL" "postgres://user:${password}@host/db" > "$scratch/app.env"
+          set +e
+          "$RUNNER_TEMP/gitleaks" dir "$scratch" --config .gitleaks.toml --no-banner --exit-code 1 \
+            --report-format json --report-path "$RUNNER_TEMP/leak.json"
+          code=$?
+          set -e
+          test "$code" -eq 1 || { echo "gitleaks exited $code on a synthetic leak, expected 1"; exit 1; }
+          jq -e 'any(.[]; .RuleID == "secret-environment-assignment")' "$RUNNER_TEMP/leak.json" >/dev/null \
+            || { echo "the synthetic leak was not reported as secret-environment-assignment"; exit 1; }
+          jq -e 'any(.[]; .RuleID == "database-url-with-credentials")' "$RUNNER_TEMP/leak.json" >/dev/null \
+            || { echo "the synthetic leak was not reported as database-url-with-credentials"; exit 1; }
+          echo "synthetic leak: exit 1, both v0 rules reported"
+
+  markdown:
+    name: markdown (lint and links)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: lint
+        run: npx --yes "markdownlint-cli2@${MARKDOWNLINT_VERSION}"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: relative links and anchors
+        run: bun scripts/ci/check-links.ts .
+
+  hygiene:
+    name: hygiene (machine paths, inheritance map)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: machine paths
+        run: bun scripts/ci/check-machine-paths.ts .
+      - name: inheritance map (ADR 0001)
+        run: bun scripts/ci/check-inheritance-map.ts .
+      - name: negative proofs of the checks (exit code and diagnostic)
+        run: bun test test/ci
+
+  pull-request:
+    name: pull request (title and evidence SHA)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: title and evidence SHA
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bun scripts/ci/check-pr.ts

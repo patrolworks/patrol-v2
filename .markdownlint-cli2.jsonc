@@ -1,0 +1,12 @@
+{
+  // Markdown lint for every document (T14 runs alongside). Long lines wrap at 120; tables and code are exempt.
+  "config": {
+    "default": true,
+    "MD013": { "line_length": 120, "tables": false, "code_blocks": false, "headings": false },
+    "MD024": { "siblings_only": true },
+    "MD033": false,
+    "MD041": false
+  },
+  "globs": ["**/*.md"],
+  "ignores": ["node_modules/**"]
+}
