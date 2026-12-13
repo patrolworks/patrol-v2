@@ -9,8 +9,10 @@ second map. The map decides; this table shows what was read to decide.
 
 ## Method
 
-1. **Coverage.** Every tracked file of the three pinned trees has exactly one row in the map: 78 v0 files, 11 files
-   of the PR #24 shell and 486 omni files, 575 rows.
+1. **Coverage.** Every tracked file of two inventories has exactly one row in the map, 575 rows:
+   - v0's 89 files at `e7698a9`, where the 11 shell files changed by PR #24 are read at its head `b6efdb3` instead:
+     78 rows at `e7698a9` and 11 at `b6efdb3`;
+   - omni's 486 files at `e394dc0`.
 2. **Scope of this table.** Every row with F1 or F2 in its phase, and every row that touches an engine, a store or
    database, a forge, a harness, memory, a runtime or the fake world: 318 rows.
 3. **Effective imports.** For each TypeScript source, every relative import is resolved against the map. A `!`

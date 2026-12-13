@@ -20,9 +20,10 @@ The v0 rewrite lost solutions its own predecessor had, and met each again as a d
 
 1. **The v2 Patrol is the orchestrator,** with the layers of [ARCHITECTURE.md](../../ARCHITECTURE.md). Most of omni
    becomes Patrol. omni, as an extension, keeps only the OpenShell runtime.
-2. **Nothing comes over without a row in the map below** (rule A20). Every tracked file of the three pinned trees
-   has a row: source, tests, fixtures, content, schemas, scripts, documentation and tooling. A file is placed by what
-   it does, read in the file, at the first phase where that behaviour can run, not by its folder or its name:
+2. **Nothing comes over without a row in the map below** (rule A20). Every tracked file of v0 (the 11 shell files
+   changed by PR #24 read at its head) and of omni has a row: source, tests, fixtures, content, schemas, scripts,
+   documentation and tooling. A file is placed by what it does, read in the file, at the first phase where that
+   behaviour can run, not by its folder or its name:
    - A **port** brings the file whole, so every module it imports is brought in the same phase or earlier. A file
      that imports a module of a later phase, or one not brought, is a `rewrite`.
    - A **rewrite** brings only the path of its phase; its note names the subset of each phase, and the hooks of
