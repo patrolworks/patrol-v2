@@ -5,4 +5,5 @@ export * from "./fakes/turn-runtime.ts";
 export * from "./guards.ts";
 export * from "./log-contract.ts";
 export * from "./process-contract.ts";
+export * from "./runtime-contract.ts";
 export * from "./world.ts";

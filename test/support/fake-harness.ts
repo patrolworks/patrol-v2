@@ -1,0 +1,17 @@
+import { readFileSync, writeFileSync } from "node:fs";
+
+const mode = process.env.PATROL_FAKE_MODE ?? "happy";
+
+import { writeFileSync as write } from "node:fs";
+
+write(".patrol/turn.log", `fake-harness: ${mode}\n`);
+if (mode === "ignore-term") process.on("SIGTERM", () => {});
+if (mode === "slow" || mode === "ignore-term") {
+  for (;;) await Bun.sleep(1000);
+}
+const task = JSON.parse(readFileSync(".patrol/task.json", "utf8")) as { cardId?: string } | null;
+writeFileSync(
+  ".patrol/result.json",
+  `${JSON.stringify({ status: "done", card: task?.cardId ?? null })}\n`,
+);
+writeFileSync("out.txt", "built\n");
