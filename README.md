@@ -1,18 +1,118 @@
 # Patrol
 
-Patrol is the orchestration core for development flows: personas, agents, parallel candidates, reviews and
-decisions. It runs locally, exposes one API and is the only product with a UI; the extensions (omni, trace, context)
-are independent.
+Patrol is the orchestration core for software development flows. A card becomes a brief, an approach, a set of
+parallel candidates, a blind review and a deterministic decision, and only then a single pull request with the
+evidence that names the commit it was built on. It runs on the operator's machine, exposes one HTTP/JSON API on
+loopback, and is the only product of the family with a user interface: omni (execution runtime), tracepatrol
+(telemetry and memory) and contextpatrol (documentation and codebase context) are independent extensions that Patrol
+works without.
 
-The working rules, architecture and phases are in [AGENTS.md](AGENTS.md), [ARCHITECTURE.md](ARCHITECTURE.md) and
-[PHASES.md](PHASES.md); the binding standards are in [docs/standards/STANDARDS.md](docs/standards/STANDARDS.md).
+This repository is **v1**. The archived predecessor is **v0**: its code is cited in the standards and in the
+inheritance map, never imported.
+
+## Architecture in one paragraph
+
+One repository holds four packages and one app. `packages/kernel` is the pure flow — states, rounds, gates, scoring
+and the schemas — and imports nothing. `packages/orchestrator` runs the reconcile loop, the scheduler, the runtime
+port, the harness adapters, the store and the publisher. `packages/platform` holds what talks to the machine:
+configuration, the redacting logger, secrets, the doctor and the evidence. `packages/testing` holds the guard suites
+and the fake world. `apps/patrol` is the composition root: the CLI and the daemon. Imports run
+`kernel ← orchestrator ← apps` and `platform ← orchestrator`, and a CI check fails any import outside that
+direction. The shell (F5) will talk only to the API.
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — the layers, the flow, the runtimes, the store and the non-functional rules.
+- [PHASES.md](PHASES.md) — the eight phases, each with its demonstrable acceptance.
+- [AGENTS.md](AGENTS.md) — how a change is made here, by a person or a harness.
+- [docs/standards/](docs/standards/STANDARDS.md) — the binding standards: the rules, the failure classes, the
+  testing, CI and release rules, and the lessons.
+- [docs/adr/](docs/adr/) — the decisions behind the architecture.
+- [docs/templates/](docs/templates/brief.md) — the brief and the retrospective.
+
+## How to run it
+
+Bun and TypeScript only; there is no build step, because the packages export `src/index.ts` directly.
 
 ```sh
 bun install
-bun run check     # types, lint and tests
-bun run patrol --help
+bun run check      # typecheck, lint and the tests: what CI runs
+bun test test/ci   # the negative proofs of the CI checks
 ```
 
-The packages are `kernel` (pure flow), `orchestrator`, `platform` (config, logger, secrets, doctor, evidence) and
-`testing` (the fake world and the guards); `apps/patrol` is the composition root. Packages export `src/index.ts`
-directly: there is no build step. This repository is v1; the archived predecessor is v0.
+The two services:
+
+```sh
+bun run patrol --help                  # the CLI: the usage and the commands below
+bun run patrol --version
+bun run patrol config check --file patrol.yaml   # validate a configuration
+bun run patrol doctor                  # the typed status of this installation: yes, no or unknown
+bun run patrol board                   # the cards, read from the API: needs PATROL_API_PORT
+bun run patrol show <card>             # one card, read from the API: needs PATROL_API_PORT
+```
+
+`board` and `show` are the CLI over the API: they read the token from `$HOME/.config/patrol/api-token` and need the
+daemon's port in `PATROL_API_PORT`, and they fail with a typed line (`api port not configured`, `api token missing`,
+`api unauthorized`) instead of guessing.
+
+`bun run patrol serve` starts the API daemon on loopback. One variable is required and one is optional, and it
+refuses, rather than guessing, when either is invalid:
+
+- `PATROL_API_TOKEN_FILE` — required. The file holds exactly one 64-hexadecimal token, created once with mode `0600`.
+- `PATROL_API_PORT` — optional, `0` by default, which binds a free port. The port in use is printed on start.
+
+```sh
+mkdir -p "$HOME/.config/patrol"
+head -c 32 /dev/urandom | od -An -v -tx1 | tr -d ' \n' > "$HOME/.config/patrol/api-token"
+chmod 600 "$HOME/.config/patrol/api-token"
+
+export PATROL_API_TOKEN_FILE="$HOME/.config/patrol/api-token"   # the CLI reads the same file
+export PATROL_API_PORT=7717
+bun run patrol serve                          # prints the loopback port it bound
+curl -s http://127.0.0.1:7717/health          # 200, no token needed
+curl -s -H "Authorization: Bearer $(cat "$PATROL_API_TOKEN_FILE")" \
+  http://127.0.0.1:7717/doctor                # the typed doctor, over the API
+```
+
+`/health` is the only route that answers without the token. `/doctor`, `/board`, `/cards/<id>` and `/events` need it,
+answer `401` without it, and `405` to anything but `GET`; `/board`, `/cards/<id>` and `/events` answer `503 board
+unavailable` until the board reader is wired in F1b, and `/doctor` answers with the checks in-process. An unknown
+path is a `404`. Each refusal is a typed status, not a silent fallback.
+
+The daemon binds `127.0.0.1` only, refuses a request whose `Host` is not the exact loopback authority, refuses a
+non-GET without a matching `Origin`, and compares the bearer token in constant time. It stops on `SIGTERM` or
+`SIGINT`, leaving the port unbound.
+
+`bun run evidence` writes `evidence.json` for the CI check job: the commit, the job, the platform, the outcome, the
+timings and the test counts, from the job's environment, never the captured stdout or the environment dump. CI runs
+it and uploads the file as an artifact.
+
+## The flow in one paragraph
+
+A card is an issue or a request. It becomes a brief that names the base SHA, the scope and the acceptance criteria,
+and an approach that can bar the change before any code exists. The plan is then built as N candidates in parallel,
+each in its own worktree or sandbox, and reviewed blind by a harness that did not produce it, against a rubric. The
+kernel decides deterministically, and a decision it cannot make becomes a blocked card that names the reason: there
+is no silent fallback. The winner leaves as a single pull request whose body names the head SHA, CI runs on that
+exact commit, and a human merges it. Every transition records the SHA, the run, the persona digest and the rubric
+digest, so the evidence chain runs from the reviewed head to the commit on `main` to the tag. Parallelism applies
+only to independent tasks: every shared resource has a lease, and one integrator arbitrates overlaps. A kill in the
+middle of a round resumes by its `dispatch_key`, and every RETURN becomes a lesson.
+
+## Phase status
+
+| phase | state |
+| --- | --- |
+| F0 — docs and guardrails | done: the standards, the ADRs, the templates, the docs CI, the toolchain, the CLI skeleton, the configuration, the redacting logger, the doctor and `evidence.json` |
+| F1 — vertical slice | in progress: in `main` are the kernel (states, rounds, gates, schemas), the API on loopback with its token, Host gate and read routes, the CLI over the API, the SQLite store, the board read port, the fake world, and the developer persona with the local forge helper; the reconcile loop, the real board reader, the runtime, the harness adapter and the end-to-end card are next |
+| F2 — personas and the contract | not started |
+| F3 — parallel candidates and selection | not started |
+| F4 — the real forge | not started |
+| F5 — the front end | not started |
+| F6 — omni and OpenShell | not started |
+| F7 — trace and context | not started |
+| F8 — operation and 0.1.0 | not started |
+
+A phase ends with an annotated tag on a verified commit on `main`; the tag and the release are the maintainer's.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
