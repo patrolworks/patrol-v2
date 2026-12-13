@@ -31,7 +31,8 @@ export async function assertLogContract(factory: SourceFactory): Promise<void> {
     const sink = new MemorySink();
     let withheld = 0;
     const logger = await createLogger({
-      home: "/tmp/patrol-log-contract",
+      // A home that cannot exist: this contract asserts what the logger does with a source, not with a real file.
+      home: "absent-home",
       source: made.source,
       sink,
       withheld: () => {

@@ -105,7 +105,7 @@ test("HOME empty is closed and the sink stays empty", async () => {
 test("a source that throws is closed", async () => {
   let withheld = 0;
   const logger = await createLogger({
-    home: "/tmp/patrol-log-throw",
+    home: "absent-home",
     source: { read: async () => Promise.reject(new Error("no")) } as SecretSource,
     sink: { write: () => {} },
     withheld: () => {

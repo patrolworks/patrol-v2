@@ -177,6 +177,16 @@ describe("machine paths", () => {
     expectCheck(run(p, [gitRepo({ "a.md": "clean\n" })]), 0, "0 findings"));
   test("a home path fails", () =>
     expectCheck(run(p, [gitRepo({ "a.md": marker })]), 1, "a.md:1: a macOS home path"));
+  test("a shared temporary directory fails, and a repository path under tmp does not", () => {
+    // Built from parts, so this file holds no absolute temporary path itself.
+    const shared = `see ${["", "tmp", "patrol-work"].join("/")}\n`;
+    expectCheck(run(p, [gitRepo({ "a.md": shared })]), 1, "a.md:1: a shared temporary directory");
+    expectCheck(
+      run(p, [gitRepo({ "a.md": "the fixture lives in test/tmp/work\n" })]),
+      0,
+      "0 findings",
+    );
+  });
   test("a home path in a UTF-8 file name fails", () =>
     expectCheck(
       run(p, [gitRepo({ "a.md": "clean\n", "notas-ç.md": marker })]),
