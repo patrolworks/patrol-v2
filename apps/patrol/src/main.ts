@@ -2,12 +2,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ConsoleSink, writeInvalidArguments } from "@patrolworks/platform";
 import { startApiServer } from "./api-server.ts";
-import { run } from "./cli.ts";
+import { doctorChecks, run } from "./cli.ts";
 
 const packageJson = JSON.parse(
   readFileSync(join(import.meta.dir, "..", "..", "..", "package.json"), "utf8"),
 ) as { version?: unknown };
 if (typeof packageJson.version !== "string") throw new Error("package.json has no version");
+const version: string = packageJson.version;
 
 const sink = new ConsoleSink();
 const argv = process.argv.slice(2);
@@ -17,9 +18,14 @@ if (argv[0] === "serve") {
     writeInvalidArguments(sink);
     process.exit(2);
   }
+  // The board reader is not wired here yet: its real implementation lands with F1b, so the board routes
+  // answer 503 explicitly instead of pretending to serve data. Doctor checks run in-process.
   const started = await startApiServer(
     process.env.PATROL_API_TOKEN_FILE,
     process.env.PATROL_API_PORT,
+    {
+      doctor: () => doctorChecks(process.env.HOME ?? "", version),
+    },
   );
   if (started.kind === "refused-environment") {
     sink.write("stderr", "refused: invalid api server environment\n");
@@ -48,6 +54,7 @@ if (argv[0] === "serve") {
       cwd: process.cwd(),
       version: packageJson.version,
       sink,
+      apiPort: process.env.PATROL_API_PORT,
     }),
   );
 }
