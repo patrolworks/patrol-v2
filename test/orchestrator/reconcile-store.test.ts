@@ -102,7 +102,7 @@ test("the board reads deterministically through a read-only handle", async () =>
         base_sha: base,
         state: "blocked",
         stage: "plan",
-        created_at_ms: 1,
+        created_at_ms: 2,
       });
       record(store.q, "a", ["card.state", "decision.made"], 5);
     });
