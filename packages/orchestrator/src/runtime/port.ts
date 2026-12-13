@@ -13,6 +13,9 @@ export type TurnRequest = {
 
 export type TurnOutcome = "completed" | "failed" | "cancelled";
 
+/** One turn's child: the argv and the explicit environment the harness adapter built for this dispatch. */
+export type HarnessCommand = { argv: readonly string[]; env: Readonly<Record<string, string>> };
+
 export type TurnResult = {
   status: TurnOutcome;
   reason: string;
@@ -83,7 +86,7 @@ export interface AgentRuntime {
   startTurn(
     name: string,
     turnId: string,
-    argv: readonly string[],
+    command: HarnessCommand,
     deadlineMs: number,
   ): Promise<void>;
   turnState(name: string, turnId: string): Promise<TurnState>;

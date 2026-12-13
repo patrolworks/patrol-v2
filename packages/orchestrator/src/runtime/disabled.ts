@@ -1,4 +1,10 @@
-import { type AgentRuntime, RuntimeRefusal, type SandboxSpec, type TurnState } from "./port.ts";
+import {
+  type AgentRuntime,
+  type HarnessCommand,
+  RuntimeRefusal,
+  type SandboxSpec,
+  type TurnState,
+} from "./port.ts";
 
 const MESSAGE = "the runtime is disabled";
 
@@ -28,7 +34,7 @@ export class DisabledRuntime implements AgentRuntime {
   startTurn(
     _name: string,
     _turnId: string,
-    _argv: readonly string[],
+    _command: HarnessCommand,
     _deadlineMs: number,
   ): Promise<void> {
     return Promise.resolve().then(() => this.refuse());

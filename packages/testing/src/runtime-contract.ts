@@ -17,11 +17,14 @@ export async function assertRuntimeContract(
     await runtime.startTurn(
       spec.name,
       "t1",
-      [
-        process.execPath,
-        "-e",
-        `Bun.write(".patrol/turn.log", ${JSON.stringify(`${options.output}\n`)}); setTimeout(() => {}, 60000)`,
-      ],
+      {
+        argv: [
+          process.execPath,
+          "-e",
+          `Bun.write(".patrol/turn.log", ${JSON.stringify(`${options.output}\n`)}); setTimeout(() => {}, 60000)`,
+        ],
+        env: {},
+      },
       5_000,
     );
     expect(runtime.workspace(spec.name).length).toBeGreaterThan(0);

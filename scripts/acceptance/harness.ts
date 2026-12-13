@@ -11,6 +11,7 @@ import {
   UNIT_PATH,
   validateEvidence,
 } from "@patrolworks/platform";
+import { StaticHarness } from "@patrolworks/testing";
 import {
   initLocalForge,
   publishToLocalForge,
@@ -272,7 +273,9 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     home: deps.operatorHome,
     repo: deps.targetRepo,
     baseSha,
-    harness: { argv: [process.execPath, stubPath], env: { PATROL_ACCEPTANCE_MODE: "commit" } },
+    harness: new StaticHarness("acceptance", [process.execPath, stubPath], {
+      PATROL_ACCEPTANCE_MODE: "commit",
+    }),
     clock: deps.clock,
     process: deps.process,
     rootDir: deps.workRootDir,
@@ -373,7 +376,12 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
       baseSha,
       env: { PATROL_ACCEPTANCE_MODE: deps.longMode ?? "long" },
     });
-    await runtime.startTurn(stopName, stopName, [process.execPath, stubPath], deadlineMs);
+    await runtime.startTurn(
+      stopName,
+      stopName,
+      { argv: [process.execPath, stubPath], env: { PATROL_ACCEPTANCE_MODE: "commit" } },
+      deadlineMs,
+    );
     const pidsPath = join(deps.workRootDir, stopName, ".patrol/pids.json");
     const waitUntil = deps.clock.now() + 15_000;
     let pids: { pid: number; child: number | null } | null = null;
