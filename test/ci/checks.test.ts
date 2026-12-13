@@ -1,0 +1,191 @@
+/**
+ * Negative proofs for the CI checks (T1): each case asserts the exit code AND the expected diagnostic.
+ * A check that exits non-zero for the wrong reason does not pass its case.
+ *
+ * Usage: bun test test/ci
+ */
+import { afterAll, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { execPath } from "node:process";
+
+const REPO = resolve(import.meta.dir, "../..");
+const CHECKS = join(REPO, "scripts/ci");
+const ADR_NAME = "0001-restart-and-inheritance-map.md";
+const ADR = readFileSync(join(REPO, "docs/adr", ADR_NAME), "utf8");
+const HEAD = "0123456789abcdef0123456789abcdef01234567";
+const OTHER = "fedcba9876543210fedcba9876543210fedcba98";
+const scratch = mkdtempSync(join(tmpdir(), "patrol-checks-"));
+let serial = 0;
+
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+function run(script: string, args: string[], env: Record<string, string> = {}): { code: number; output: string } {
+  const result = spawnSync(execPath, [join(CHECKS, script), ...args], {
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+  });
+  return { code: result.status ?? -1, output: `${result.stdout}${result.stderr}` };
+}
+
+function expectCheck(result: { code: number; output: string }, code: number, diagnostic: string): void {
+  expect({ code: result.code, hasDiagnostic: result.output.includes(diagnostic), output: result.output }).toMatchObject({
+    code,
+    hasDiagnostic: true,
+  });
+}
+
+function mapRoot(edit?: (text: string) => string, pkg?: string): string {
+  const root = join(scratch, `map${serial++}`);
+  mkdirSync(join(root, "docs/adr"), { recursive: true });
+  writeFileSync(join(root, "docs/adr", ADR_NAME), edit === undefined ? ADR : edit(ADR));
+  if (pkg !== undefined) mkdirSync(join(root, pkg), { recursive: true });
+  return root;
+}
+
+function firstRow(text: string): string {
+  const row = text.split("\n").find((line) => line.startsWith("| `"));
+  if (row === undefined) throw new Error("the map has no row");
+  return row;
+}
+
+function replaceOnce(text: string, from: string, to: string): string {
+  if (!text.includes(from)) throw new Error(`the map has no '${from}'`);
+  return text.replace(from, to);
+}
+
+function gitRepo(files: Record<string, string | Uint8Array>, remove: string[] = []): string {
+  const root = join(scratch, `repo${serial++}`);
+  mkdirSync(root, { recursive: true });
+  spawnSync("git", ["init", "-q", root]);
+  for (const [name, data] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, name)), { recursive: true });
+    writeFileSync(join(root, name), data);
+  }
+  spawnSync("git", ["-C", root, "add", "-A"]);
+  for (const name of remove) unlinkSync(join(root, name));
+  return root;
+}
+
+const prEnv = (title: string, body: string, head = HEAD) => ({ PR_TITLE: title, PR_BODY: body, PR_HEAD_SHA: head });
+const good = `## Evidence\n\n- Head: ${HEAD}\n- CI run: x\n`;
+// Built from two parts, so this file holds no machine path.
+const marker = `see /${"Users"}/someone/project\n`;
+
+describe("inheritance map", () => {
+  const m = "check-inheritance-map.ts";
+  test("the real map passes", () => expectCheck(run(m, [mapRoot()]), 0, "0 errors"));
+  test("an unmapped package fails", () =>
+    expectCheck(
+      run(m, [mapRoot(undefined, "packages/unmapped")]),
+      1,
+      "unmapped exists but no port, rewrite or New packages row names it",
+    ));
+  test("a row without backticks fails", () =>
+    expectCheck(
+      run(m, [mapRoot((t) => t.replace(firstRow(t), firstRow(t).replaceAll("`", "")))]),
+      1,
+      "source must be `path:start-end` in backticks",
+    ));
+  test("a row with a missing cell fails", () =>
+    expectCheck(
+      run(m, [mapRoot((t) => t.replace(firstRow(t), `${firstRow(t).split(" |").slice(0, -2).join(" |")} |`))]),
+      1,
+      "cells, expected 5",
+    ));
+  test("a port without a phase fails", () =>
+    expectCheck(
+      run(m, [mapRoot((t) => replaceOnce(t, " | port | platform | F0 | ", " | port | platform | - | "))]),
+      1,
+      "port needs a phase",
+    ));
+  test("a duplicated source fails", () =>
+    expectCheck(
+      run(m, [mapRoot((t) => t.replace(firstRow(t), `${firstRow(t)}\n${firstRow(t)}`))]),
+      1,
+      "appears twice",
+    ));
+  test("a rewrite to an invented destination fails", () =>
+    expectCheck(
+      run(m, [mapRoot((t) => replaceOnce(t, " | rewrite | docs | F0 | ", " | rewrite | wiki | F0 | "))]),
+      1,
+      "rewrite to 'wiki', which is not a package of this repository",
+    ));
+  test("a port to an extension fails", () =>
+    expectCheck(
+      run(m, [mapRoot((t) => replaceOnce(t, " | port | platform | F0 | ", " | port | omni | F0 | "))]),
+      1,
+      "which is not a package of this repository",
+    ));
+});
+
+describe("machine paths", () => {
+  const p = "check-machine-paths.ts";
+  test("a clean repository passes", () => expectCheck(run(p, [gitRepo({ "a.md": "clean\n" })]), 0, "0 findings"));
+  test("a home path fails", () =>
+    expectCheck(run(p, [gitRepo({ "a.md": marker })]), 1, "a.md:1: a macOS home path"));
+  test("a home path in a UTF-8 file name fails", () =>
+    expectCheck(
+      run(p, [gitRepo({ "a.md": "clean\n", "notas-ç.md": marker })]),
+      1,
+      "notas-ç.md:1: a macOS home path",
+    ));
+  test("a tracked file that cannot be read fails", () =>
+    expectCheck(
+      run(p, [gitRepo({ "a.md": "clean\n", "gone.md": "x\n" }, ["gone.md"])]),
+      1,
+      "gone.md: tracked but unreadable",
+    ));
+  test("zero text files fails", () =>
+    expectCheck(run(p, [gitRepo({ "a.bin": new Uint8Array([0xff, 0xfe, 0x00]) })]), 1, "no text file was read"));
+});
+
+describe("pull request", () => {
+  const c = "check-pr.ts";
+  test("the right full head passes", () => expectCheck(run(c, [], prEnv("docs: x", good)), 0, "0 errors"));
+  test("a wrong full head with the right short prefix elsewhere fails", () =>
+    expectCheck(
+      run(c, [], prEnv("docs: x", `## Evidence\n\n- Head: ${OTHER}\n- CI run: built ${HEAD.slice(0, 12)}\n`)),
+      1,
+      `the Head field names ${OTHER.slice(0, 12)}`,
+    ));
+  test("a short head fails", () =>
+    expectCheck(
+      run(c, [], prEnv("docs: x", `## Evidence\n\n- Head: ${HEAD.slice(0, 12)}\n`)),
+      1,
+      "full 40-character SHA",
+    ));
+  test("two Head lines fail", () =>
+    expectCheck(
+      run(c, [], prEnv("docs: x", `## Evidence\n\n- Head: ${HEAD}\n- Head: ${OTHER}\n`)),
+      1,
+      "exactly one '- Head:' line, found 2",
+    ));
+  test("a missing Evidence section fails", () =>
+    expectCheck(run(c, [], prEnv("docs: x", `- Head: ${HEAD}\n`)), 1, "exactly one '## Evidence' section"));
+  test("a bad title fails", () => expectCheck(run(c, [], prEnv("update docs", good)), 1, "the title does not follow"));
+});
+
+describe("links", () => {
+  const l = "check-links.ts";
+  test("a link to a missing file fails", () => {
+    const root = join(scratch, `links${serial++}`);
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, "a.md"), "# A\n\nSee [b](b.md) and [the top](#a).\n");
+    expectCheck(run(l, [root]), 1, "a.md:3: b.md does not exist");
+  });
+  test("a link to a missing heading fails", () => {
+    const root = join(scratch, `links${serial++}`);
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, "a.md"), "# A\n\nSee [b](b.md#missing).\n");
+    writeFileSync(join(root, "b.md"), "# B\n");
+    expectCheck(run(l, [root]), 1, "#missing is not a heading in b.md");
+  });
+  test("zero Markdown files fails", () => {
+    const root = join(scratch, `links${serial++}`);
+    mkdirSync(root, { recursive: true });
+    expectCheck(run(l, [root]), 1, "no Markdown file was read");
+  });
+});
