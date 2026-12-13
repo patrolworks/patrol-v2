@@ -128,8 +128,13 @@ detached exec, live read, cancel and destroy. The rules are in
 
 - **`apps/shell` is the only UI.** It is born with the v0 authentication: session, CSRF, Host allowlist, atomic
   throttle, a cookie without `Max-Age`, the doctor challenge and tri-state probes.
-- **The API exists from F1.** It binds to loopback, requires a token, checks the Host allowlist and the exact
-  `Origin`. The full browser authentication arrives with the UI (F5).
+- **The API exists from F1.** It binds to loopback only — the factory refuses any other hostname before a socket
+  exists — and every request passes the gates in order before a handler runs: strict `Host` parse (`127.0.0.1`
+  with one optional port; a missing `Host` is refused, never taken from the URL) → 421; exact `Origin` (a foreign
+  `Origin` is refused on every method; a missing one is accepted only on `GET`) → 403; a `?token=` query string is
+  never accepted → 401; bearer token from a `0600` file created once with `O_EXCL` under a proven parent, compared
+  in constant time over SHA-256 digests → 401. `/health` passes the `Host` and `Origin` gates and waives only the
+  token. The full browser authentication arrives with the UI (F5).
 - **The browser never talks to an extension.** The UI calls Patrol, and Patrol calls the extension's native API and
   returns the typed envelope (BFF). No extension credential reaches the browser.
 - **Patrol-to-extension control, live streaming and the BFF projection use typed HTTP/JSON with SSE.**
