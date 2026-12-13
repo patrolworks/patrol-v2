@@ -1,0 +1,18 @@
+version: 1
+instance: example-host
+
+# The GitHub account that owns the repositories below.
+owner: patrolworks
+
+# The deployment policy for the base and its modules.
+deploy:
+  operators:
+    - alice
+  required_checks: []
+
+# Each configured repository, keyed by owner/name.
+repositories:
+  patrolworks/patrol:
+    operators:
+      - alice
+    required_checks: []
