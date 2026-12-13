@@ -96,7 +96,7 @@ export function productFiles(root: string): Scan {
   };
 }
 
-const PROCESS_READERS = new Set(["apps/patrol/src/main.ts"]);
+const PROCESS_READERS = new Set(["apps/patrol/src/main.ts", "packages/platform/src/clock.ts"]);
 const reads =
   /process\.env|Bun\.env|process\.argv|import\.meta\.env|os\.homedir|Date\.now|performance\.now|process\.cwd/;
 

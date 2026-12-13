@@ -28,6 +28,7 @@ test("the world is disposable, migrated and uses the turn runtime port, not the 
       status: "completed",
       reason: "",
       result: {},
+      mode: "local-trusted",
     });
     expect(runtime.requests).toHaveLength(1);
   } finally {

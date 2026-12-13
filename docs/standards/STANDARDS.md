@@ -175,12 +175,19 @@ lessons are added below them.
 - **Context.** The supervisor stored only a PID and used `kill(-pgid, 0)` as proof of ownership.
 - **Rule.** A11.
 - **Check.** A fake group whose recorded identity changes after spawn is never signalled.
+- **Seen again (F1b1, PR #23):** the leader exit was read as group teardown, so a child in the group survived a
+  stop; the stop checks the owned group after the leader exits and proves it gone. A PID that now names a zombie is
+  gone, not a different process; only the start time is stable while a process exits. The harness/spec env could
+  also override the temporary HOME; the reserved variables are composed last, and the test reads the child's
+  effective HOME.
 
 ### 2026-12-12: a test shared state the real command does not (v0 PR #3)
 
 - **Context.** Install and remove ran on one in-memory supervisor, so remove stopped nothing from a new process.
 - **Rule.** T3: a test crosses the same process boundary as the real command.
 - **Check.** Remove runs from a new process; the groups are gone and the port binds again.
+- **Seen again (F1b1, PR #23):** destroy skipped the home removal and the entry deletion when the worktree removal
+  failed; the cleanup runs in a finally and every failure is aggregated.
 
 ### 2026-12-12: a fixed timer reported success (v0 PR #3)
 
@@ -190,6 +197,11 @@ lessons are added below them.
 - **Check.** Remove proves the unit groups gone before it reports success.
 - **Seen again (v0 PR #6, PR #8):** persisted proof deleted after an unproven stop; a rollback keyed on a flag set
   after the call returned instead of the engine's state.
+- **Seen again (F1b1, PR #23):** the run returned completed when the harness wrote no valid result; the result file
+  is the proof of a completed turn.
+- **Seen again (F1b1, PR #23):** destroy read a `stopped` flag set before the teardown finished and skipped the
+  teardown still in flight, so an abort returned with the group alive; the timer, the abort and the destroy start
+  and await one teardown promise, and the abort regression proves the group gone when the run returns.
 
 ### 2026-12-13: safety set after exposure (v0 PR #4)
 
@@ -247,6 +259,9 @@ lessons are added below them.
 - **Rule.** A5: every absence or revocation probe is tri-state (`yes | no | unknown`), and `unknown` never reads as
   the wanted answer.
 - **Check.** A test where the probe throws ends in a named failure or the fallback action, never in success.
+- **Seen again (F1b1, PR #23):** a failed `ps` or an `EPERM` on the group probe read as "gone", so a stop could
+  report success with the group alive; the probe is a typed `group` refusal, and a group whose identity cannot be
+  proven is never signalled.
 
 ### 2026-12-13: a negative gate that passed what it should refuse (PR #1)
 
@@ -324,6 +339,19 @@ lessons are added below them.
   resolved in the file it names.
 - **Check.** `test/ci/checks.test.ts` reads the two streams apart for the summary ("a failed summary keeps its
   diagnostic out of the summary"), and proves the same-file anchor and the commented `none` of the Lesson gate.
+
+### 2026-12-13: a probe snapshot does not authorize a later signal (PR #23)
+
+- **Context.** A group signal refused with `EPERM` was replaced by signals to every PID read from one `ps` snapshot;
+  a member that exited between the snapshot and the signal could have its PID reused, and the signal would reach a
+  neighbouring process. In the same teardown every wait took a fresh stop budget, so a leader that exited late
+  restarted the TERM grace and a stop could take several budgets.
+- **Rule.** A11: a live handle or a live group is the only proof for a signal; a snapshot read earlier proves
+  nothing at signal time, and a refusal is a typed failure, never a list of targets. A12: one stop starts one clock;
+  the TERM grace and the hard limit are absolute, and the total stays inside one stop budget.
+- **Check.** A backend at the adapter boundary refuses the group signal with `EPERM` and receives no positive-PID
+  signal; a fake-clock test with a late leader and a surviving child proves one SIGKILL at the absolute TERM
+  deadline and a total inside one budget.
 
 ## Reviewer checklist
 
