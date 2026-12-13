@@ -52,6 +52,10 @@ architecture rule says what must hold; the procedure that proves it lives in a `
    authors every pull request, and GitHub does not let an author approve their own. Branch protection therefore
    requires the checks and a pull request but no approval. The maintainer decided this on 2026-12-13. Protection
    will require one approval once a second reviewer account exists ([#2](https://github.com/patrolworks/patrol/issues/2)).
+5. **The merge** is a squash merge: one commit on `main`, titled with the pull request title, whose message
+   summarizes what the change does (not the list of its commits). The pull request body stays the canonical record,
+   and the branch history stays in the pull request. A merge commit is used only when the maintainer asks for one
+   (maintainer decision, 2026-12-13).
 
 ## What blocks a merge
 
@@ -71,8 +75,8 @@ A finding holds the merge only if it falls in one of these:
 - **Evidence:** the chain from review to tag is broken (T8), or a claim has no evidence (A18, T7). The chain has
   three links, each with its own proof:
   1. The **pull request head** is the commit reviewed and approved, with CI green on it.
-  2. The **merge commit** is a new commit. It has its own CI run, green on its exact SHA.
-  3. The **tag** points to that verified merge commit.
+  2. The **squash commit** on `main` is a new commit. It has its own CI run, green on its exact SHA.
+  3. The **tag** points to that verified commit on `main`.
 
   When a phase requires a real installation from the tag, that acceptance runs after the tag, on the tag.
 - **Lesson:** the pull request fixes a returned review but has no Lessons entry or **Seen again** line for it, or the

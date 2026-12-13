@@ -19,7 +19,7 @@ being prose.
      → build: N candidates, each in its own worktree or sandbox, the same inputs
      → blind review per candidate by a harness that produced no candidate of the stage (rubric scores with evidence)
      → deterministic decision in the kernel → single pull request → CI on the SHA → human merge
-     → evidence (head → merge commit → tag) → retrospective on every RETURN
+     → evidence (head → squash commit on `main` → tag) → retrospective on every RETURN
    ```
 
 2. **The decision is a pure function in the kernel.**

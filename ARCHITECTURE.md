@@ -50,7 +50,7 @@ content/personas        personas, skills and rubrics: versioned content with its
 card (issue or request) → brief (base SHA, scope, acceptance) → approach (a stage that can bar)
   → plan → build (N candidates in parallel, one worktree or sandbox each)
   → blind review by a harness that did not produce (rubric) → deterministic decision in the kernel
-  → single pull request → CI on the SHA → human merge → evidence (head → merge commit → tag)
+  → single pull request → CI on the SHA → human squash merge → evidence (head → commit on `main` → tag)
   → retrospective on every RETURN
 ```
 
@@ -159,7 +159,7 @@ The contract and the selection rules are in [ADR 0005](docs/adr/0005-contract-an
 | area | requirement |
 | --- | --- |
 | CI | A fast check under 5 minutes against fakes. F1 runs without Docker. The real Docker engine job starts when the engine code lands, path-filtered on engine, install and release changes. The Apple suite is isolated, authorized and starts at F2. Hosted runners only: **no self-hosted runner runs a public pull request**. |
-| Evidence | The pull request body is generated, and CI checks that its SHA is the head. Merge needs CI green on the exact SHA and the approval on that SHA. The chain runs head → merge commit with its own CI → tag. |
+| Evidence | The pull request body is generated, and CI checks that its SHA is the head. Merge needs CI green on the exact SHA and the approval on that SHA. The merge is a squash with a summary message; the chain runs head → commit on `main` with its own CI → tag. |
 | Proof | Every behavioural fix and every changed acceptance criterion carries a negative proof. `prove <file:line>` reverts the line and requires red; when reverting one line does not reproduce the defect, an injected failure or an equivalent contract test serves. The nightly kernel mutation run is a metric, not a gate. |
 | Secrets | gitleaks on the tree and the commit range. `0600` files or the environment of the one process that needs them. Never in an argument, log, fixture or error. Redaction before persisting. |
 | Machines | Namespace and owner labels. Ownership proven before stop or remove. A port is checked by a real bind on `127.0.0.1`. No global prune, no `sudo`, never the operator's installation. |

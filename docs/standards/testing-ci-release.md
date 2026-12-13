@@ -128,8 +128,8 @@ required evidence and authorization.
 reviewed tree from the tested tree.
 
 **Check.** Verify each link of the chain in [What blocks a merge](STANDARDS.md#what-blocks-a-merge) on its exact
-SHA: the approved PR head with CI green, the merge commit with its own CI green, and the tag resolving to that merge
-commit. For a returned review, verify the new commit and its Lesson against the
+SHA: the approved PR head with CI green, the squash commit on `main` with its own CI green, and the tag resolving
+to that commit. For a returned review, verify the new commit and its Lesson against the
 [checklist](STANDARDS.md#reviewer-checklist). Record any post-tag acceptance against the tag. Never rewrite
 published history.
 
