@@ -209,6 +209,39 @@ describe("pull request", () => {
     expectCheck(run(c, [], prEnv("update docs", good)), 1, "the title does not follow"));
 });
 
+describe("Lesson gate", () => {
+  const c = "check-lesson.ts";
+  const lesson = (lines: string): string => `## Lesson and retrospective\n\n${lines}\n`;
+  test("a body that claims no Lesson passes", () =>
+    expectCheck(run(c, [REPO], { PR_BODY: lesson("none") }), 0, "0 errors"));
+  test("an existing Lesson passes", () =>
+    expectCheck(
+      run(c, [REPO], {
+        PR_BODY: `${lesson(`- Seen again: \`2026-12-13: a login throttle that concurrent requests bypass (v0 PR #24)\``)}`,
+      }),
+      0,
+      "0 errors",
+    ));
+  test("a Lesson the body cites but nobody wrote fails", () =>
+    expectCheck(
+      run(c, [REPO], { PR_BODY: lesson("- Lesson: `a lesson that was never written`") }),
+      1,
+      "the cited Lesson 'a lesson that was never written' is not in the Lessons of docs/standards",
+    ));
+  test("a Lesson section of free prose fails", () =>
+    expectCheck(
+      run(c, [REPO], { PR_BODY: lesson("Seen again in STANDARDS.md, class 17.") }),
+      1,
+      "is not '- Lesson:' or '- Seen again:'",
+    ));
+  test("a body with no Lesson section fails", () =>
+    expectCheck(
+      run(c, [REPO], { PR_BODY: "## Summary\n\nnone\n" }),
+      1,
+      "exactly one '## Lesson and retrospective' section",
+    ));
+});
+
 describe("links", () => {
   const l = "check-links.ts";
   test("a link to a missing file fails", () => {

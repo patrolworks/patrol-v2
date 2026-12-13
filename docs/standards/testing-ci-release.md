@@ -240,3 +240,17 @@ tag. Until F8 no state is treated as persistent, and the migration is still test
 use.
 
 **Check.** A test builds a database at the previous tag's schema, migrates it, and reads it back.
+
+### T16. The Lesson a body cites exists in the standards
+
+**Rule.** The **Lesson and retrospective** section of the pull request body is either `none` or one or more
+`- Lesson:` / `- Seen again:` lines. Each line carries its citation as a backticked text, which must appear verbatim
+inside the Lessons section of a file under `docs/standards/`, or as a `path#anchor` whose heading exists under that
+section. Free prose is not a citation.
+
+**Why.** PR #9 returned because its body claimed C7 (Seen again, class 17) and class 21 in
+`STANDARDS.md#lessons` while the standards had no diff. The rule already existed; it was checked by hand.
+
+**Check.** `scripts/ci/check-lesson.ts` reads the body from the environment and fails with the diagnostic that names
+the uncited Lesson. `test/ci/checks.test.ts` proves it on a temporary body against the real standards: an uncited
+Lesson, free prose and a missing section each fail, and an existing Lesson passes.

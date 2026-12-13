@@ -213,3 +213,7 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bun scripts/ci/check-pr.ts
+      - name: the Lesson the body cites exists (T16)
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: bun scripts/ci/check-lesson.ts .

@@ -28,7 +28,7 @@ the test, and the red result. A condition added in answer to any review is a fix
 -->
 
 | line or injected failure | test | red result |
-| --- | --- | --- |
+| ------------------------ | ---- | ---------- |
 
 ## Evidence
 
@@ -40,8 +40,9 @@ the test, and the red result. A condition added in answer to any review is a fix
 ## Lesson and retrospective (if fixing a returned review)
 
 <!--
-The Lesson or the Seen again line added under docs/standards/STANDARDS.md#lessons, or "none".
-The retrospective's record lands in its own pull request after this one merges (STANDARDS, Order).
+The Lesson or the Seen again line added under docs/standards/STANDARDS.md#lessons, or "none". CI refuses free prose
+(T16): cite the entry as a backticked text that appears in the Lessons section, or as a path#anchor under it, one
+"- Lesson:" or "- Seen again:" line per claim.
 -->
 
 ## Follow-ups
