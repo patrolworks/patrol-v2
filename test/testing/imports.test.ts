@@ -48,6 +48,13 @@ test("one negative proof per direction and package rule (O5, C1, C1b)", () => {
       expected: "unknown package",
     },
     {
+      files: {
+        "packages/foo/package.json": pkg("@patrolworks/foo"),
+        "packages/foo/src/index.ts": 'import "node:path";\n',
+      },
+      expected: "unknown package",
+    },
+    {
       files: one("platform", "orchestrator", "@patrolworks/orchestrator"),
       expected: "platform imports orchestrator",
     },

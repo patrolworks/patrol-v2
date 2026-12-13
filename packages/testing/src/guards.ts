@@ -11,6 +11,9 @@ const missing = (error: unknown): boolean => (error as NodeJS.ErrnoException).co
 
 const isDirectory = (entry: Dirent): boolean => entry.isDirectory();
 
+const KNOWN_PACKAGES = new Set(["kernel", "orchestrator", "platform", "testing", "contract"]);
+const KNOWN_APPS = new Set(["patrol", "shell"]);
+
 /**
  * Reads the product tree and fails closed: a missing package.json means "not a package", every other error is a
  * guard failure (A6, the PR #1 Lesson). A package without `src`, an unreadable directory and an unreadable file are
@@ -30,6 +33,11 @@ export function scan(root: string): Scan {
     }
     for (const entry of packages) {
       if (!isDirectory(entry)) continue;
+      const known = group === "packages" ? KNOWN_PACKAGES : KNOWN_APPS;
+      if (!known.has(entry.name)) {
+        errors.push(`${group}/${entry.name}: unknown ${group === "packages" ? "package" : "app"}`);
+        continue;
+      }
       const dir = join(root, group, entry.name);
       try {
         readFileSync(join(dir, "package.json"));
@@ -272,6 +280,19 @@ export function assertImportDirection(root: string): string[] {
     }
   }
   return out;
+}
+
+/** The omni host fitness, over the product roots: a file past the limit is split, and scan errors fail. */
+export function assertLineLimit(root: string, max = 600): string[] {
+  const { files, errors } = productFiles(root);
+  return [
+    ...errors,
+    ...files.flatMap(({ path, text }) => {
+      const lines = text.split("\n");
+      const count = lines.at(-1) === "" ? lines.length - 1 : lines.length;
+      return count > max ? [`${path}: ${count} lines`] : [];
+    }),
+  ];
 }
 
 const SWALLOWED = [
