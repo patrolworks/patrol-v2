@@ -113,7 +113,8 @@ test("a card runs brief to a branch, deterministically, with no orphan (F1 accep
     try {
       for (const loopCtx of [first, second]) {
         const card = cardRow(loopCtx.store.q, "c1");
-        expect(card).toMatchObject({ state: "ready", stage: "build-review" });
+        expect(card?.state).toBe("ready");
+        expect(card?.stage).toBe("build-review");
         const forge = loopCtx.forge as FakeForge;
         expect(forge.published).toHaveLength(1);
         expect(forge.published[0]?.branch).toBe("patrol/c1/build");

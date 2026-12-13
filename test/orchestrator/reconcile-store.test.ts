@@ -53,7 +53,8 @@ test("0002 migrates a populated 0001 database forward (T15)", () => {
         { version: 1 },
         { version: 2 },
       ]);
-      expect(cardRow(store.q, "c1")).toMatchObject({ brief: "", base_sha: "" });
+      expect(cardRow(store.q, "c1")?.brief).toBe("");
+      expect(cardRow(store.q, "c1")?.base_sha).toBe("");
       expect(
         store.q.get<{ stage: string; slot: string; infra_retry: number }>(
           "select stage, slot, infra_retry from rounds where id = 'r1'",
