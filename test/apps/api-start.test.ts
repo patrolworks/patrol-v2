@@ -101,19 +101,18 @@ test("startApiServer refuses the environment before any socket: no token file, b
     for (const [tokenFile, portText] of cases) {
       expect(await startApiServer(tokenFile, portText)).toEqual({ kind: "refused-environment" });
     }
+    // Ordering: a refused environment creates no token file (validation precedes ensure).
+    const absent = join(r.home, "no-token-yet/api-token");
+    expect(await startApiServer(absent, "99999")).toEqual({ kind: "refused-environment" });
+    expect(existsSync(absent)).toBe(false);
   } finally {
     r.cleanup();
   }
 });
 
-test("startApiServer refuses typed on the token: missing, malformed and failure, never a socket", async () => {
+test("startApiServer refuses typed on the token: malformed and failure, never a socket", async () => {
   const r = rig();
   try {
-    expect(await startApiServer(r.file, "0")).toEqual({
-      kind: "refused-token",
-      tokenKind: "missing",
-    });
-
     writeToken(r.file, "not-a-token");
     expect(await startApiServer(r.file, "0")).toEqual({
       kind: "refused-token",
@@ -155,6 +154,25 @@ test("startApiServer listens on loopback with the loaded token and stops cleanly
 
     await handle.stop();
     expect(await connectRefused(handle.port)).toBe(true);
+  } finally {
+    r.cleanup();
+  }
+});
+
+test("startApiServer creates a missing token file (0600) and listens with it", async () => {
+  const r = rig();
+  try {
+    const started = await startApiServer(r.file, "0");
+    expect(started.kind).toBe("listening");
+    if (started.kind !== "listening") return;
+    expect(existsSync(r.file)).toBe(true);
+    expect(statSync(r.file).mode & 0o777).toBe(0o600);
+    const loaded = await loadApiToken(r.file);
+    expect(loaded.kind).toBe("ok");
+    const health = await call(started.handle.port, "/health");
+    expect(health.status).toBe(200);
+    await started.handle.stop();
+    expect(await connectRefused(started.handle.port)).toBe(true);
   } finally {
     r.cleanup();
   }
