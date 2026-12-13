@@ -261,6 +261,9 @@ lessons are added below them.
   skip (failure class 13).
 - **Check.** `test/ci/checks.test.ts` asserts the exit code and the diagnostic of every case. The pull request
   runs the suite against the code before the fix and shows it red (at 77ca671, 10 of 18 cases fail).
+- **Seen again (PR #15):** the Lesson gate kept the heading anchors of every standards file in one set, so
+  `standards/b.md#x` passed when the heading was in `standards/a.md`. A citation belongs to the file it names, and
+  the red case for a near-match stays with the case for the rule.
 - **Seen again (failure class 13):** v0 PR #4 (a negative login probe counted any error as a rejection) and v0 PR #8
   (a tree-only secret scan passed a leak still in the range). This is the same class in this repository's own CI.
 
@@ -305,6 +308,19 @@ lessons are added below them.
   secret rules this repository now carries). [The audit](../adr/0001-audit.md) records the runtime and the imports
   read for each F1 and F2 row. Check the runtime and the effective imports of the executed path, and that every
   tracked file of the source has a row.
+
+### 2026-12-13: a diagnostic written into the artifact it guards (PR #15)
+
+- **Context.** The CI summary step pipes its stdout into `$GITHUB_STEP_SUMMARY`. The renderer that guards the
+  summary printed its own failure with `console.log`, so a diagnostic would have landed inside the summary and the
+  job log would have stayed empty. In the same pull request the Lesson gate read the body's Lesson section before
+  dropping HTML comments, so a body carrying the template's own commented guidance above `none` was refused, and
+  its anchors were pooled across every standards file.
+- **Rule.** T7 and T16: an artifact's guard keeps the artifact clean — its diagnostics go to stderr and its stdout
+  carries only the artifact. A section is read as a reader sees it, with its comments dropped, and a citation is
+  resolved in the file it names.
+- **Check.** `test/ci/checks.test.ts` reads the two streams apart for the summary ("a failed summary keeps its
+  diagnostic out of the summary"), and proves the same-file anchor and the commented `none` of the Lesson gate.
 
 ## Reviewer checklist
 
