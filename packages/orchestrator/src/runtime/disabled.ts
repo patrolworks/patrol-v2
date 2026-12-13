@@ -19,6 +19,9 @@ export class DisabledRuntime implements AgentRuntime {
   getFile(_name: string, _path: string, _maxBytes: number): Promise<Uint8Array> {
     return Promise.resolve().then(() => this.refuse());
   }
+  workspace(_name: string): string {
+    this.refuse();
+  }
   startTurn(
     _name: string,
     _turnId: string,

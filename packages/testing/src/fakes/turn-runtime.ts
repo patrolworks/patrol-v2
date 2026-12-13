@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type {
   SandboxSpec,
   TurnRequest,
@@ -7,6 +9,7 @@ import type {
 } from "@patrolworks/orchestrator";
 
 type Sandbox = {
+  dir: string;
   files: Map<string, Uint8Array>;
   state: TurnState;
 };
@@ -31,6 +34,7 @@ export class FakeTurnRuntime implements TurnRuntime {
 
   async create(spec: SandboxSpec): Promise<void> {
     this.sandboxes.set(spec.name, {
+      dir: join(tmpdir(), "patrol-fake-runtime", spec.name),
       files: new Map(),
       state: {
         state: "missing",
@@ -52,6 +56,10 @@ export class FakeTurnRuntime implements TurnRuntime {
     if (data === undefined) throw new Error(`${path} does not exist`);
     if (data.byteLength > maxBytes) throw new Error(`${path} is larger than ${maxBytes} bytes`);
     return data;
+  }
+
+  workspace(name: string): string {
+    return this.sandbox(name).dir;
   }
 
   async startTurn(

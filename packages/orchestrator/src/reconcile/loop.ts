@@ -1,0 +1,128 @@
+import { decide } from "@patrolworks/kernel";
+import {
+  activeCards,
+  type CardRow,
+  setRoundState,
+  setTurnState,
+  turnByKey,
+} from "../store/rows.ts";
+import type { LoopContext } from "./context.ts";
+import { record } from "./events.ts";
+import { headOf } from "./git.ts";
+import { flush } from "./outbox.ts";
+import { runTurn } from "./turn.ts";
+
+export type TickResult = { acted: boolean; reason: string | null };
+
+/**
+ * The F1 reconcile loop: one card per tick, one transition, the outbox flushed first. The live set is the proof of
+ * the turns this process owns; a running turn outside it is uncertain and is never re-run (C4, A11, A13).
+ */
+export class ReconcileLoop {
+  private readonly live = new Set<string>();
+  private stopping = false;
+
+  constructor(private readonly ctx: LoopContext) {}
+
+  /** Marks the loop as stopping and aborts watchers; it performs no I/O. */
+  stop(): void {
+    this.stopping = true;
+  }
+
+  async tick(): Promise<TickResult> {
+    if (this.stopping) return { acted: false, reason: "stopping" };
+    await flush(this.ctx);
+    const cards = this.ctx.store.tx(() => activeCards(this.ctx.store.q));
+    for (const card of cards) {
+      if (card.state === "dispatch")
+        return runTurn(this.ctx, card, this.live, card.round === 0 ? 1 : card.round);
+      if (card.state === "awaiting_ci") return this.awaitCi(card);
+      if (card.state === "running") return this.unsettled(card);
+    }
+    return { acted: false, reason: null };
+  }
+
+  /** A test and the daemon both drive this; the bound turns a stuck loop into a named failure. */
+  async runUntilIdle(max = 200): Promise<void> {
+    for (let index = 0; index < max; index += 1) {
+      const result = await this.tick();
+      if (!result.acted) return;
+    }
+    throw new Error(`the loop did not settle within ${max} ticks`);
+  }
+
+  private unsettled(card: CardRow): TickResult {
+    const nowMs = this.ctx.clock.now();
+    this.ctx.store.tx(() => {
+      // F1b2a has no recovery: the turn is uncertain and is surfaced, never adopted or re-run (C4, A11).
+      const key = `${card.id}:${card.stage}:${card.round === 0 ? 1 : card.round}:0:A`;
+      const turn = turnByKey(this.ctx.store.q, key);
+      if (turn !== null) {
+        setTurnState(this.ctx.store.q, turn.id, "uncertain");
+        setRoundState(this.ctx.store.q, turn.round_id, "uncertain");
+      }
+      this.ctx.store.q.run(
+        "update cards set state = 'blocked', updated_at_ms = ? where id = ?",
+        nowMs,
+        card.id,
+      );
+      record(this.ctx.store.q, card.id, ["decision.made", "card.state"], nowMs);
+    });
+    return { acted: true, reason: `card ${card.id} was running with no live turn` };
+  }
+
+  private async awaitCi(card: CardRow): Promise<TickResult> {
+    const roundId = `${card.id}:${card.stage}:${card.round}`;
+    const lease = this.ctx.store.tx(() =>
+      this.ctx.store.claimRound(roundId, this.ctx.owner, this.ctx.leaseTtlMs, this.ctx.clock.now()),
+    );
+    if (lease === null) return { acted: false, reason: null };
+    try {
+      const buildHead = headOf(
+        this.ctx.repo,
+        card.id,
+        "build",
+        this.ctx.home,
+        this.ctx.clock.now(),
+      );
+      const verdict = await this.ctx.ci.verdict({
+        cardId: card.id,
+        stage: card.stage,
+        head: buildHead,
+      });
+      if (verdict === "pending") return { acted: false, reason: "CI is still running" };
+      const decision = decide(
+        { stage: card.stage, attempt: card.round },
+        { kind: "BuildVerdict", ci: verdict },
+        this.ctx.rules,
+      );
+      const nowMs = this.ctx.clock.now();
+      this.ctx.store.tx(() => {
+        const state =
+          decision.kind === "MarkReady"
+            ? "ready"
+            : decision.kind === "Done"
+              ? "done"
+              : decision.kind === "Dispatch"
+                ? "dispatch"
+                : decision.kind === "AwaitCi"
+                  ? "awaiting_ci"
+                  : "blocked";
+        const stage = decision.kind === "Dispatch" ? decision.stage : card.stage;
+        const attempt = decision.kind === "Dispatch" ? decision.attempt : card.round;
+        this.ctx.store.q.run(
+          "update cards set state = ?, stage = ?, round = ?, updated_at_ms = ? where id = ?",
+          state,
+          stage,
+          attempt,
+          nowMs,
+          card.id,
+        );
+        record(this.ctx.store.q, card.id, ["decision.made", "card.state"], nowMs);
+      });
+      return { acted: true, reason: null };
+    } finally {
+      this.ctx.store.tx(() => this.ctx.store.releaseLease(roundId, this.ctx.owner));
+    }
+  }
+}

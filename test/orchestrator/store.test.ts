@@ -19,11 +19,13 @@ test("open secures the paths, migrates once and sets the declared pragmas", () =
     expect(store.q.get<{ timeout: number }>("PRAGMA busy_timeout")?.timeout).toBe(5000);
     expect(store.q.all<{ version: number }>("select version from schema_migrations")).toEqual([
       { version: 1 },
+      { version: 2 },
     ]);
     store.close();
     const again = openStore(path, { nowMs: 2000 });
     expect(again.q.all<{ version: number }>("select version from schema_migrations")).toEqual([
       { version: 1 },
+      { version: 2 },
     ]);
     again.close();
   } finally {

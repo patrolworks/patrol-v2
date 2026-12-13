@@ -21,9 +21,11 @@ test("the world is disposable, migrated and uses the turn runtime port, not the 
     expect(existsSync(join(dir, "patrol.db"))).toBe(true);
     expect(statSync(join(dir, "patrol.db")).mode & 0o777).toBe(0o600);
     expect(statSync(dir).mode & 0o777).toBe(0o700);
-    expect(world.store.q.get<{ version: number }>("select version from schema_migrations")).toEqual(
-      { version: 1 },
-    );
+    expect(
+      world.store.q.get<{ version: number }>(
+        "select max(version) as version from schema_migrations",
+      ),
+    ).toEqual({ version: 2 });
     expect(await runtime.run(request, new AbortController().signal)).toEqual({
       status: "completed",
       reason: "",

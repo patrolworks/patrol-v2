@@ -74,6 +74,11 @@ export interface AgentRuntime {
   create(spec: SandboxSpec): Promise<void>;
   putFile(name: string, path: string, data: Uint8Array): Promise<void>;
   getFile(name: string, path: string, maxBytes: number): Promise<Uint8Array>;
+  /**
+   * The live workspace of a sandbox, for an adapter that snapshots it (the local forge commits the build). It is a
+   * live handle: it is never stored or used after `destroy` (class 22, A11).
+   */
+  workspace(name: string): string;
   startTurn(
     name: string,
     turnId: string,

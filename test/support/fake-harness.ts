@@ -3,9 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 const mode = process.env.PATROL_FAKE_MODE ?? "happy";
 if (process.env.PATROL_PID_FILE) writeFileSync(process.env.PATROL_PID_FILE, String(process.pid));
 
-import { writeFileSync as write } from "node:fs";
-
-write(".patrol/turn.log", `fake-harness: ${mode}\n`);
+writeFileSync(".patrol/turn.log", `fake-harness: ${mode}\n`);
 if (mode === "ignore-term") process.on("SIGTERM", () => {});
 if (mode === "slow" || mode === "ignore-term") {
   for (;;) await Bun.sleep(1000);
@@ -15,9 +13,123 @@ if (mode === "bad-result") {
   writeFileSync(".patrol/result.json", "{not json");
   process.exit(0);
 }
-const task = JSON.parse(readFileSync(".patrol/task.json", "utf8")) as { cardId?: string } | null;
-writeFileSync(
-  ".patrol/result.json",
-  `${JSON.stringify({ status: "done", card: task?.cardId ?? null, home: process.env.HOME ?? null })}\n`,
-);
-writeFileSync("out.txt", "built\n");
+
+type Task = {
+  schema_version?: number;
+  execution_id: string;
+  stage: string;
+  candidate: string;
+  inputs: { kind: string; id: string; sha256: string }[];
+  repository: { base_sha: string; expected_head_sha: string };
+};
+
+const task = JSON.parse(readFileSync(".patrol/task.json", "utf8")) as Task | { cardId?: string };
+const envelope = (value: unknown): value is Task =>
+  typeof value === "object" &&
+  value !== null &&
+  (value as Task).schema_version === 1 &&
+  typeof (value as Task).stage === "string" &&
+  Array.isArray((value as Task).inputs) &&
+  typeof (value as Task).repository === "object";
+
+const head = (): string => {
+  const done = Bun.spawnSync(["git", "rev-parse", "HEAD"], { stdout: "pipe", stderr: "pipe" });
+  if (done.exitCode === 0) return done.stdout.toString().trim();
+  return envelope(task) ? task.repository.expected_head_sha : "0".repeat(40);
+};
+
+if (!envelope(task)) {
+  // The F1b1 single-turn tests drive the harness with an arbitrary task: keep their result shape.
+  writeFileSync(
+    ".patrol/result.json",
+    `${JSON.stringify({ status: "done", card: (task as { cardId?: string }).cardId ?? null, home: process.env.HOME ?? null })}\n`,
+  );
+  writeFileSync("out.txt", "built\n");
+  process.exit(0);
+}
+
+const outputs: Record<string, { kind: string; filename: string }[]> = {
+  spec: [{ kind: "spec", filename: "spec.md" }],
+  plan: [{ kind: "plan", filename: "plan.md" }],
+  build: [
+    { kind: "patch", filename: "changes.patch.txt" },
+    { kind: "build-report", filename: "build-report.md" },
+  ],
+};
+
+if (task.stage === "spec") {
+  writeFileSync(
+    "spec.md",
+    [
+      "# Spec",
+      "",
+      "## Problem",
+      "The card must run end to end.",
+      "",
+      "## Requirements",
+      "R1: every transition is recorded on the board.",
+      "",
+    ].join("\n"),
+  );
+}
+if (task.stage === "plan") {
+  writeFileSync(
+    "plan.md",
+    [
+      "# Plan",
+      "",
+      "## Approach",
+      "R1 becomes one task with a test.",
+      "",
+      "### Task: record the transitions",
+      "A test proves the event sequence.",
+      "",
+    ].join("\n"),
+  );
+}
+if (task.stage === "build") {
+  writeFileSync("changes.patch.txt", "diff --git a/out.txt b/out.txt\n+built\n");
+  writeFileSync("build-report.md", "# Build\n\nThe fake build passed its test.\n");
+  writeFileSync("out.txt", "built\n");
+}
+
+if (task.stage.endsWith("-review")) {
+  const rubric = JSON.parse(readFileSync(".patrol/rubric.json", "utf8")) as {
+    categories: string[];
+    sha256: string;
+  };
+  const categories = Object.fromEntries(
+    rubric.categories.map((name) => [name, { score: 4, evidence: "the fake review read it" }]),
+  );
+  writeFileSync(
+    ".patrol/result.json",
+    `${JSON.stringify({
+      schema_version: 1,
+      execution_id: task.execution_id,
+      stage: task.stage,
+      summary: "the fake reviewer approved",
+      observed_head_sha: head(),
+      inputs: task.inputs,
+      status: "scored",
+      candidate: task.candidate,
+      rubric_sha256: rubric.sha256,
+      categories,
+      findings: [],
+    })}\n`,
+  );
+} else {
+  writeFileSync(
+    ".patrol/result.json",
+    `${JSON.stringify({
+      schema_version: 1,
+      execution_id: task.execution_id,
+      stage: task.stage,
+      summary: `the fake ${task.stage} producer wrote its outputs`,
+      observed_head_sha: head(),
+      inputs: task.inputs,
+      status: "succeeded",
+      outputs: outputs[task.stage] ?? [],
+      ...(task.stage === "plan" ? { scope: ["src"] } : {}),
+    })}\n`,
+  );
+}

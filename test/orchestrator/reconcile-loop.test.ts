@@ -1,0 +1,161 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  cardRow,
+  gateFailure,
+  insertCard,
+  type LoopContext,
+  loopContext,
+  openStore,
+  outcomeOf,
+  ReconcileLoop,
+} from "@patrolworks/orchestrator";
+import { systemClock } from "@patrolworks/platform";
+import { FakeCi, FakeForge, FakeTurnRuntime } from "@patrolworks/testing";
+
+const base = "a".repeat(40);
+
+function context(store: ReturnType<typeof openStore>, name: string): LoopContext {
+  const dir = mkdtempSync(join(tmpdir(), `patrol-loop-${name}-`));
+  return loopContext({
+    store,
+    runtime: new FakeTurnRuntime(),
+    forge: new FakeForge(),
+    ci: new FakeCi(),
+    clock: systemClock,
+    rules: { handoff: "automatic", max_review_attempts: 1 },
+    repo: "/repo",
+    profile: { name: "f1", sha256: "b".repeat(64) },
+    rubric: { categories: ["correctness", "tests"], sha256: "c".repeat(64) },
+    harness: ["true"],
+    home: dir,
+    owner: `loop-${name}`,
+    leaseTtlMs: 60_000,
+  });
+}
+
+test("a running card with no live turn is uncertain and is never re-run (C4)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "patrol-loop-uncertain-"));
+  try {
+    const store = openStore(join(dir, "patrol.db"), { nowMs: 1 });
+    try {
+      const ctx = context(store, "u");
+      store.tx(() => {
+        insertCard(store.q, {
+          id: "c1",
+          repo: "/repo",
+          title: "T",
+          brief: "brief",
+          base_sha: base,
+          state: "running",
+          stage: "spec",
+          created_at_ms: 1,
+        });
+        store.q.run(
+          "insert into rounds (id, card_id, state, lease_owner, lease_until, attempt, stage, slot, infra_retry, created_at_ms) values ('r1', 'c1', 'running', null, null, 1, 'spec', 'A', 0, 1)",
+        );
+        store.q.run(
+          "insert into turns (id, round_id, dispatch_key, state, result_json, created_at_ms, stage, candidate, infra_retry, sandbox) values ('k1', 'r1', 'c1:spec:1:0:A', 'running', null, 1, 'spec', 'A', 0, 'patrol-c1-spec-1-0')",
+        );
+      });
+      const loop = new ReconcileLoop(ctx);
+      const tick = await loop.tick();
+      expect(tick.acted).toBe(true);
+      expect(cardRow(store.q, "c1")?.state).toBe("blocked");
+      expect(store.q.get<{ state: string }>("select state from turns where id = 'k1'")).toEqual({
+        state: "uncertain",
+      });
+      expect(store.q.get<{ n: number }>("select count(*) as n from turns")).toEqual({ n: 1 });
+      expect((await loop.tick()).acted).toBe(false);
+    } finally {
+      store.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a round leased to another owner is not dispatched (A19)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "patrol-loop-lease-"));
+  try {
+    const store = openStore(join(dir, "patrol.db"), { nowMs: 1 });
+    try {
+      const ctx = context(store, "l");
+      store.tx(() => {
+        insertCard(store.q, {
+          id: "c1",
+          repo: "/repo",
+          title: "T",
+          brief: "brief",
+          base_sha: base,
+          state: "dispatch",
+          stage: "spec",
+          created_at_ms: 1,
+        });
+        store.q.run(
+          "insert into rounds (id, card_id, state, lease_owner, lease_until, attempt, stage, slot, infra_retry, created_at_ms) values ('c1:spec:1', 'c1', 'intent', 'other', 999999, 1, 'spec', 'A', 0, 1)",
+        );
+      });
+      const loop = new ReconcileLoop(ctx);
+      expect((await loop.tick()).acted).toBe(false);
+      expect(store.q.get<{ n: number }>("select count(*) as n from turns")).toEqual({ n: 0 });
+    } finally {
+      store.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the outcome and the gates decide on the validated result, not on a timer", () => {
+  const review = (score: number, blocking = false) => ({
+    schema_version: 1 as const,
+    execution_id: "e",
+    stage: "spec-review" as const,
+    summary: "s",
+    observed_head_sha: base,
+    inputs: [],
+    status: "scored" as const,
+    candidate: "A" as const,
+    rubric_sha256: "c".repeat(64),
+    categories: { correctness: { score, evidence: "e" }, tests: { score, evidence: "e" } },
+    findings: blocking
+      ? [{ severity: "blocking" as const, category: "correctness", summary: "s", location: "x" }]
+      : [],
+    outputs: [],
+    prerequisite: null,
+    skills_used: [],
+  });
+  expect(outcomeOf("spec-review", review(4), null).kind).toBe("ReviewApproved");
+  expect(outcomeOf("spec-review", review(3), null).kind).toBe("ChangesRequested");
+  expect(outcomeOf("spec-review", review(4, true), null).kind).toBe("ChangesRequested");
+  expect(outcomeOf("spec", null, "no result").kind).toBe("StepBlocked");
+
+  const ctx = context(
+    openStore(join(mkdtempSync(join(tmpdir(), "patrol-gate-")), "db"), { nowMs: 1 }),
+    "g",
+  );
+  const producer = {
+    schema_version: 1 as const,
+    execution_id: "e",
+    stage: "spec" as const,
+    summary: "s",
+    observed_head_sha: base,
+    inputs: [],
+    status: "succeeded" as const,
+    outputs: [{ kind: "spec", filename: "spec.md" }],
+    scope: [],
+    prerequisite: null,
+    skills_used: [],
+  };
+  expect(gateFailure(ctx, "spec", producer, { "spec.md": "# Spec\n\n## Problem\nx\n" })).toContain(
+    "Requirements",
+  );
+  expect(
+    gateFailure(ctx, "spec", producer, {
+      "spec.md": "# Spec\n\n## Problem\nx\n\n## Requirements\nR1: y\n",
+    }),
+  ).toBeNull();
+});
