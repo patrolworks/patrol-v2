@@ -104,8 +104,9 @@ test("HOME empty is closed and the sink stays empty", async () => {
 
 test("a source that throws is closed", async () => {
   let withheld = 0;
+  const home = mkdtempSync(join(tmpdir(), "patrol-log-throw-"));
   const logger = await createLogger({
-    home: "absent-home",
+    home,
     source: { read: async () => Promise.reject(new Error("no")) } as SecretSource,
     sink: { write: () => {} },
     withheld: () => {
@@ -114,6 +115,7 @@ test("a source that throws is closed", async () => {
   });
   expect(logger.state).toBe("closed");
   expect(withheld).toBe(1);
+  rmSync(home, { recursive: true, force: true });
 });
 
 test("unreadable and dangling secret files are failures, never absent", async () => {

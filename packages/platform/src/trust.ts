@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { absentAfterAncestors, patrolConfigDir } from "./secrets.ts";
+import { UNIT_PATH } from "./unit.ts";
 
 /** What the operator opted into: one canonical repository path and its root commit (M7). */
 export type OptInRecord = { path: string; root: string };
@@ -140,4 +141,20 @@ export function optInFor(
       (record) => record.path === canonical && (root === undefined || record.root === root),
     ) ?? null
   );
+}
+
+/**
+ * The root commit of a repository at `repoPath`, or null when the directory is not a git repository (no `HEAD`).
+ * Used by the doctor to match an opt-in record against the checkout the operator is in; the failure carries no path,
+ * so a diagnostic never prints one (T14).
+ */
+export function rootCommit(repoPath: string): string | null {
+  const done = Bun.spawnSync(["git", "-C", repoPath, "rev-list", "--max-parents=0", "HEAD"], {
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { PATH: UNIT_PATH, HOME: repoPath, GIT_TERMINAL_PROMPT: "0" },
+  });
+  if (done.exitCode !== 0) return null;
+  const root = done.stdout.toString().trim();
+  return ROOT.test(root) ? root : null;
 }

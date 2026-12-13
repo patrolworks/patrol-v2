@@ -1,4 +1,7 @@
 import { expect } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   createLogger,
   type LogSink,
@@ -30,16 +33,26 @@ export async function assertLogContract(factory: SourceFactory): Promise<void> {
     const made = await factory(kind);
     const sink = new MemorySink();
     let withheld = 0;
+    // A home this contract owns and never fills: the contract asserts what the logger does with a source, not with
+    // a secrets file, so it must not borrow the machine's state (T14).
+    const home = mkdtempSync(join(tmpdir(), "patrol-log-contract-"));
     const logger = await createLogger({
-      // A home that cannot exist: this contract asserts what the logger does with a source, not with a real file.
-      home: "absent-home",
+      home,
       source: made.source,
       sink,
       withheld: () => {
         withheld += 1;
       },
     });
-    return { logger, sink, withheld, cleanup: made.cleanup };
+    return {
+      logger,
+      sink,
+      withheld,
+      cleanup: () => {
+        made.cleanup?.();
+        rmSync(home, { recursive: true, force: true });
+      },
+    };
   };
 
   const absent = await open("absent");

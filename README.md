@@ -77,9 +77,11 @@ answer `401` without it, and `405` to anything but `GET`; `/board`, `/cards/<id>
 unavailable` until the board reader is wired in F1b, and `/doctor` answers with the same checks the command prints. An
 unknown path is a `404`. Each refusal is a typed status, not a silent fallback.
 
-`doctor` is tri-state and only `yes` passes: the configuration, the runtime mode (`local-trusted` in F1), the trust
-record the operator made for a repository, and the version. A trust file that exists but cannot be read is `unknown`,
-never an empty list, and the report names the count of opted-in repositories, never a path.
+`doctor` is tri-state and only `yes` passes: the configuration, the runtime mode the composition root declares
+(`local-trusted` in F1, and `no` while no runtime is wired), the trust record for the checkout the command runs in,
+and the version. An opt-in counts only when its record names this checkout's canonical path **and** its root commit;
+a record for another repository is `no`, and a trust file that exists but cannot be read is `unknown`, never an empty
+list. The trust line names no path; the configuration line names the file it read, as its errors do.
 
 The daemon binds `127.0.0.1` only, refuses a request whose `Host` is not the exact loopback authority, refuses a
 non-GET without a matching `Origin`, and compares the bearer token in constant time. It stops on `SIGTERM` or
