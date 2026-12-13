@@ -23,3 +23,18 @@ test("a 601-line product file fails the limit, and 600 passes", () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a scan error fails the line-limit guard, distinct from the 601-line proof", () => {
+  const root = mkdtempSync(join(tmpdir(), "patrol-fitness-scan-"));
+  const { chmodSync } = require("node:fs") as typeof import("node:fs");
+  try {
+    mkdirSync(join(root, "packages/kernel/src"), { recursive: true });
+    writeFileSync(join(root, "packages/kernel/package.json"), '{"name":"k","private":true}');
+    writeFileSync(join(root, "packages/kernel/src/index.ts"), 'export const K = "kernel";\n');
+    chmodSync(join(root, "packages/kernel/src"), 0o000);
+    expect(assertLineLimit(root).join(" ")).toContain("packages/kernel/src");
+  } finally {
+    chmodSync(join(root, "packages/kernel/src"), 0o755);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
