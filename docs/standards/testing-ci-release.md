@@ -115,7 +115,9 @@ output also created a path around redaction ([A9](architecture-and-code.md#a9-on
 **Check.** Validate the artifact against its schema. Confirm it contains the selected metadata and excludes
 stdout, stderr, environment dumps and secrets. Record manual acceptance separately with the tag, platform, steps
 and outcome. Real installation claims require the documented installation, doctor and login where the phase calls
-for them.
+for them. The summary itself is smoke-checked: `scripts/ci/summary.ts` renders it and fails the job when the Bun
+version is empty, so a capture that discards the command's stdout (`bun --version >/dev/null`) can no longer print
+an empty Bun field; `test/ci/checks.test.ts` proves that red and the green of a captured stdout.
 
 ### T8. Review and promote the exact candidate
 

@@ -351,6 +351,41 @@ describe("guard reds", () => {
   });
 });
 
+describe("summary smoke", () => {
+  const s = "summary.ts";
+  /** A directory whose `bun` prints the given text, on stdout or on stderr only. */
+  function stub(script: string): string {
+    const directory = join(scratch, `stub${serial++}`);
+    mkdirSync(directory, { recursive: true });
+    const file = join(directory, "bun");
+    writeFileSync(file, `#!/bin/sh\n${script}\n`);
+    spawnSync("chmod", ["755", file]);
+    return directory;
+  }
+  test("the summary of this run carries the Bun version", () => {
+    const result = run(s, [], { COMMIT: HEAD, PASS: "1", FAIL: "0" });
+    expect(result.code).toBe(0);
+    expect(result.output).toMatch(/- Bun: `[0-9][^`]*`/);
+  });
+  test("a capture that discards stdout fails the smoke", () =>
+    expectCheck(
+      run(s, [], {
+        COMMIT: HEAD,
+        PATH: `${stub("echo 1.4.0 >&2")}:${process.env.PATH ?? ""}`,
+      }),
+      1,
+      "bun -v printed nothing on stdout",
+    ));
+  test("a version read with stderr discarded passes", () => {
+    const result = run(s, [], {
+      COMMIT: HEAD,
+      PATH: `${stub("echo 1.4.0 2>/dev/null")}:${process.env.PATH ?? ""}`,
+    });
+    expect(result.code).toBe(0);
+    expect(result.output).toContain("- Bun: `1.4.0`");
+  });
+});
+
 describe("links", () => {
   const l = "check-links.ts";
   test("a link to a missing file fails", () => {
