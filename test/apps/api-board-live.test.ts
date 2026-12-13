@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { insertCard, openStore, record, StoreBoard, StoreRefusal } from "@patrolworks/orchestrator";
-import { createApiServer } from "@patrolworks/patrol";
+import { createApiServer, ensureApiToken, startApiServer } from "@patrolworks/patrol";
 
 const TOKEN = "d".repeat(64);
 const bearer = { authorization: `Bearer ${TOKEN}` };
@@ -53,6 +53,23 @@ test("the daemon serves the real board through a read-only handle (B5, C6, T11)"
       const chunk = await readerStream.getReader().read();
       controller.abort();
       expect(new TextDecoder().decode(chunk.value)).toContain('"kind":"card.state"');
+
+      // The daemon start path threads the same reader; a live token and /board answer 200.
+      const tokenPath = join(dir, "api-token");
+      const ensured = await ensureApiToken(tokenPath);
+      if (ensured.kind !== "ok") throw new Error(`token ${ensured.kind}`);
+      const started = await startApiServer(tokenPath, "0", {
+        board: new StoreBoard(reader.q),
+      });
+      if (started.kind !== "listening") throw new Error(`start ${started.kind}`);
+      try {
+        const live = await fetch(`http://127.0.0.1:${started.handle.port}/board`, {
+          headers: { authorization: `Bearer ${ensured.token}` },
+        });
+        expect(live.status).toBe(200);
+      } finally {
+        await started.handle.stop();
+      }
 
       // The board's handle is read-only: a write through it is refused, not silently ignored.
       expect(() => reader.q.run("update cards set title = 'x' where id = 'c1'")).toThrow(
