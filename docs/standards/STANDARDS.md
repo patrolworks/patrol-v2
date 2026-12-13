@@ -150,6 +150,10 @@ lessons are added below them.
   left every test green. A condition added in answer to any review is a fix and gets its own proof row.
 - **Seen again (v0 PR #24):** two hardening changes (a session touch moved after the CSRF check, and the post-logout
   validity proof) stayed green with their lines reverted.
+- **Seen again (PR #1):** each CI check had one red example and passed inputs it should refuse: a map row without
+  backticks was skipped, a C-quoted UTF-8 file name was never read, and a wrong full Head passed with the right
+  short prefix elsewhere. The step proving the map gate accepted any non-zero exit. A red result counts only with
+  the expected diagnostic, and a check is proven against the inputs that slip past it, not one example.
 
 ### 2026-12-12: a broken ancestor read as "absent" (v0 PR #1)
 
@@ -236,6 +240,16 @@ lessons are added below them.
 - **Rule.** A5: every absence or revocation probe is tri-state (`yes | no | unknown`), and `unknown` never reads as
   the wanted answer.
 - **Check.** A test where the probe throws ends in a named failure or the fallback action, never in success.
+
+### 2026-12-13: a voted criterion placed in a phase that cannot run it (PR #1)
+
+- **Context.** PHASES put the 20-parallel-logins proof in F1, while login arrives in F5. The F1 row promised one
+  real harness while the inheritance map placed two in F1. The opt-in to `local-trusted` and the explicit selection
+  of an extension were voted as conditions, but the text only recorded the mode and allowed automatic selection of a
+  single candidate.
+- **Rule.** A20, and the gate rule of every phase: each acceptance line is a test that can run in that phase.
+- **Check.** The reviewer reads each voted condition against PHASES, the ADRs and the map, and each acceptance line
+  names something that exists in its phase.
 
 ## Reviewer checklist
 
