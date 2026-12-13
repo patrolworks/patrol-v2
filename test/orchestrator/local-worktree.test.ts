@@ -124,6 +124,46 @@ test("trust, marker and third-party refusals happen before any worktree (B1)", a
   }
 }, 120_000);
 
+test("a malformed trust file is an invalid-trust refusal before any worktree (#31)", async () => {
+  const ctx = repo();
+  const home = mkdtempSync(join(tmpdir(), "patrol-lw-invalid-"));
+  try {
+    // A file that exists, is 0600, and is not a trust file: the runtime must not read it as "no records".
+    const trust = join(home, ".config/patrol/trust.json");
+    mkdirSync(join(home, ".config/patrol"), { recursive: true });
+    writeFileSync(trust, "{not json", { mode: 0o600 });
+
+    const refused = runtime(ctx, home);
+    await expect(refused.create(spec(ctx))).rejects.toMatchObject({ code: "invalid-trust" });
+    expect(existsSync(join(ctx.dir, "worktrees", "s1"))).toBe(false);
+
+    // A closed shape that carries a relative path is invalid too, and still refuses before the worktree.
+    writeFileSync(
+      trust,
+      `${JSON.stringify({ version: 1, records: [{ path: "relative/repo", root: "a".repeat(40) }] })}\n`,
+      { mode: 0o600 },
+    );
+    await expect(runtime(ctx, home).create(spec(ctx))).rejects.toMatchObject({
+      code: "invalid-trust",
+    });
+    expect(existsSync(join(ctx.dir, "worktrees", "s1"))).toBe(false);
+
+    // `recordOptIn` refuses to extend an invalid file instead of dropping the records it cannot read.
+    expect(() => recordOptIn(home, ctx.repo, ctx.root)).toThrow(/must be absolute/);
+
+    // The control: the same tree with a valid record creates the worktree, so both cases above are about the file.
+    rmSync(trust);
+    recordOptIn(home, ctx.repo, ctx.root);
+    const trusted = runtime(ctx, home);
+    await trusted.create(spec(ctx));
+    expect(existsSync(join(ctx.dir, "worktrees", "s1"))).toBe(true);
+    await trusted.destroy("s1");
+  } finally {
+    rmSync(ctx.dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 120_000);
+
 test("a turn that ignores SIGTERM is escalated to SIGKILL and the worktree is removed (B2)", async () => {
   const ctx = repo();
   const home = mkdtempSync(join(tmpdir(), "patrol-lw-teardown-"));
