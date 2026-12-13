@@ -56,3 +56,7 @@ The retrospective's record lands after the merge, in its own pull request ([STAN
 card → brief → approach → plan → build (N candidates) → blind review → decision → single pull request
   → CI on the SHA → human merge → evidence → retrospective on RETURN
 ```
+
+## License
+
+Patrol is released under the MIT License: see [LICENSE](LICENSE).

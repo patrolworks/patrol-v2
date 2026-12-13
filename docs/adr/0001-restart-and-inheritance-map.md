@@ -84,7 +84,7 @@ The v0 rewrite lost solutions its own predecessor had, and met each again as a d
 | `.gitignore:1-10` | rewrite | root | F0 | tooling, written with the first code |
 | `.gitleaks.toml:1-20` | port | root | F0 | the extra secret rules: database URLs with credentials, secret-bearing environment assignments, home paths |
 | `AGENTS.md:1-50` | rewrite | root | F0 | the v2 AGENTS.md |
-| `LICENSE:1-21` | do not bring | - | - | the v2 license is the maintainer's decision |
+| `LICENSE:1-21` | rewrite | root | F0 | MIT, as in v0, with the holder Patrol Works (maintainer's decision, 2026-12-13) |
 | `PHASES.md:1-28` | rewrite | root | F0 | the v2 PHASES.md |
 | `README.md:1-51` | rewrite | root | F0 | the v2 README, written with the first code |
 | `biome.json:1-21` | rewrite | root | F0 | tooling, written with the first code |
