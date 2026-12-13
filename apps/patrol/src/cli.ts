@@ -1,4 +1,5 @@
 import { join, resolve } from "node:path";
+import type { CardSummary } from "@patrolworks/orchestrator";
 import {
   type Check,
   createLogger,
@@ -6,18 +7,22 @@ import {
   FileSecretSource,
   type LogSink,
   parseConfig,
+  patrolConfigDir,
   readConfig,
   renderDoctor,
   writeInvalidArguments,
   writeUsage,
   writeWithheld,
 } from "@patrolworks/platform";
+import { loadApiToken } from "./api-token.ts";
 
 export type CliDeps = {
   home: string;
   cwd: string;
   version: string;
   sink: LogSink;
+  /** The loopback API port, supplied by the composition root from `PATROL_API_PORT`; board/show require it. */
+  apiPort?: string | undefined;
 };
 
 const configPath = (args: readonly string[], deps: CliDeps): string | null => {
@@ -70,8 +75,8 @@ async function configCheck(args: readonly string[], deps: CliDeps): Promise<numb
   return 0;
 }
 
-async function configProbe(deps: CliDeps): Promise<Check> {
-  const path = join(deps.home, ".config/patrol/patrol.yaml");
+async function configProbe(home: string): Promise<Check> {
+  const path = join(home, ".config/patrol/patrol.yaml");
   const read = await readConfig(path);
   if (read.kind === "missing")
     return { name: "config", status: "no", detail: `no config at ${path}` };
@@ -87,6 +92,11 @@ async function configProbe(deps: CliDeps): Promise<Check> {
   return { name: "config", status: "yes" };
 }
 
+/** The typed doctor checks, shared by the local `doctor` command and the API doctor route. */
+export async function doctorChecks(home: string, version: string): Promise<Check[]> {
+  return [await configProbe(home), { name: "version", status: "yes", detail: version }];
+}
+
 async function doctor(args: readonly string[], deps: CliDeps): Promise<number> {
   if (args.length > 0) {
     writeInvalidArguments(deps.sink);
@@ -94,12 +104,117 @@ async function doctor(args: readonly string[], deps: CliDeps): Promise<number> {
   }
   const logger = await output(deps);
   if (logger.state === "closed") return 1;
-  const checks: Check[] = [
-    await configProbe(deps),
-    { name: "version", status: "yes", detail: deps.version },
-  ];
+  const checks = await doctorChecks(deps.home, deps.version);
   for (const line of renderDoctor(checks)) logger.write("stdout", `${line}\n`);
   return doctorExit(checks);
+}
+
+/**
+ * Renders untrusted text (card titles come from repositories) safe for a terminal: every C0/C1 control and
+ * DEL becomes a literal `\xNN`, so a planted escape sequence prints as text and never acts. Readable text
+ * survives untouched.
+ */
+export function neutralizeControlChars(text: string): string {
+  let out = "";
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    out +=
+      code < 0x20 || (code >= 0x7f && code <= 0x9f)
+        ? `\\x${code.toString(16).padStart(2, "0")}`
+        : ch;
+  }
+  return out;
+}
+
+type ApiReply = { kind: "ok"; body: unknown } | { kind: "error"; line: string };
+
+async function apiGet(deps: CliDeps, path: string): Promise<ApiReply> {
+  const portText = deps.apiPort;
+  if (
+    portText === undefined ||
+    !/^[0-9]+$/.test(portText) ||
+    Number(portText) < 1 ||
+    Number(portText) > 65_535
+  ) {
+    return { kind: "error", line: "error: api port not configured" };
+  }
+  const loaded = await loadApiToken(join(patrolConfigDir(deps.home), "api-token"));
+  if (loaded.kind !== "ok") return { kind: "error", line: `error: api token ${loaded.kind}` };
+  const origin = `http://127.0.0.1:${portText}`;
+  let response: Response;
+  try {
+    response = await fetch(`${origin}${path}`, {
+      method: "GET",
+      headers: {
+        authorization: `Bearer ${loaded.token}`,
+        origin,
+        accept: "application/json",
+      },
+      redirect: "manual",
+    });
+  } catch {
+    return { kind: "error", line: "error: api unreachable" };
+  }
+  if (response.status === 200) {
+    try {
+      return { kind: "ok", body: (await response.json()) as unknown };
+    } catch {
+      return { kind: "error", line: "error: api request failed" };
+    }
+  }
+  if (response.status === 401) return { kind: "error", line: "error: api unauthorized" };
+  if (response.status === 403) return { kind: "error", line: "error: api forbidden" };
+  if (response.status === 404) return { kind: "error", line: "error: not found" };
+  if (response.status === 503) return { kind: "error", line: "error: board unavailable" };
+  return { kind: "error", line: `error: api request failed (${response.status})` };
+}
+
+function cardLine(card: CardSummary): string {
+  return `${card.id} ${card.state} ${card.stage} r${card.round} ${neutralizeControlChars(card.title)}`;
+}
+
+async function boardCommand(deps: CliDeps): Promise<number> {
+  const logger = await output(deps);
+  if (logger.state === "closed") return 1;
+  const reply = await apiGet(deps, "/board");
+  if (reply.kind === "error") {
+    logger.write("stdout", `${reply.line}\n`);
+    return 1;
+  }
+  const cards = (reply.body as { cards?: unknown })?.cards;
+  if (!Array.isArray(cards)) {
+    logger.write("stdout", "error: api request failed\n");
+    return 1;
+  }
+  if (cards.length === 0) {
+    logger.write("stdout", "ok\n");
+    return 0;
+  }
+  for (const card of cards as CardSummary[]) logger.write("stdout", `${cardLine(card)}\n`);
+  return 0;
+}
+
+async function showCommand(args: readonly string[], deps: CliDeps): Promise<number> {
+  if (args.length !== 1 || args[0] === undefined || args[0] === "") {
+    writeInvalidArguments(deps.sink);
+    return 2;
+  }
+  const logger = await output(deps);
+  if (logger.state === "closed") return 1;
+  const reply = await apiGet(deps, `/cards/${encodeURIComponent(args[0])}`);
+  if (reply.kind === "error") {
+    const line =
+      reply.line === "error: not found"
+        ? `error: not found: ${neutralizeControlChars(args[0])}`
+        : reply.line;
+    logger.write("stdout", `${line}\n`);
+    return 1;
+  }
+  const card = reply.body as CardSummary;
+  logger.write("stdout", `${cardLine(card)}\n`);
+  logger.write("stdout", `repo ${neutralizeControlChars(card.repo)}\n`);
+  logger.write("stdout", `updated ${card.updatedAtMs}\n`);
+  return 0;
 }
 
 /** The command table; the composition root supplies the process values. */
@@ -123,6 +238,14 @@ export async function run(argv: readonly string[], deps: CliDeps): Promise<numbe
   if (command === "config")
     return configCheck(rest[0] === "check" ? rest.slice(1) : ["invalid"], deps);
   if (command === "doctor") return doctor(rest, deps);
+  if (command === "board") {
+    if (rest.length > 0) {
+      writeInvalidArguments(deps.sink);
+      return 2;
+    }
+    return boardCommand(deps);
+  }
+  if (command === "show") return showCommand(rest, deps);
   writeInvalidArguments(deps.sink);
   return 2;
 }
