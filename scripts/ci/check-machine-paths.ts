@@ -11,6 +11,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { argv, exit } from "node:process";
+import { checkoutGitEnv } from "@patrolworks/platform";
 
 const root = argv[2] ?? ".";
 // Each pattern is built from parts, so this file does not match itself; the label is the diagnostic.
@@ -28,7 +29,10 @@ const PATTERNS: [string, RegExp][] = [
 ];
 
 function main(): number {
-  const listed = execFileSync("git", ["-C", root, "ls-files", "-z"]);
+  // Hermetic git environment (audit #50): the scan must not inherit the CI job's GIT_DIR or config steering.
+  const listed = execFileSync("git", ["-C", root, "ls-files", "-z"], {
+    env: checkoutGitEnv(process.env.HOME ?? ""),
+  });
   const names = listed
     .toString("utf8")
     .split("\u0000")

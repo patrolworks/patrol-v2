@@ -22,6 +22,8 @@ direction. The shell (F5) will talk only to the API.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — the layers, the flow, the runtimes, the store and the non-functional rules.
 - [PHASES.md](PHASES.md) — the eight phases, each with its demonstrable acceptance.
+- [docs/acceptance-f1d.md](docs/acceptance-f1d.md) — the F1 acceptance preparation runbook: prerequisites, the
+  command, the seven gates and what each proves, the reserved legs.
 - [AGENTS.md](AGENTS.md) — how a change is made here, by a person or a harness.
 - [docs/standards/](docs/standards/STANDARDS.md) — the binding standards: the rules, the failure classes, the
   testing, CI and release rules, and the lessons.

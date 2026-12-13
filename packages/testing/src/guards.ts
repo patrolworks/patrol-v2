@@ -206,11 +206,26 @@ const DIRECT_OUTPUT =
   /process\.(stdout|stderr)\.write|Bun\.(stdout|stderr)\.write|Bun\.(stdout|stderr)\.writer\s*\(|Bun\.write\s*\(\s*Bun\.(stdout|stderr)|console\.(log|error|warn|info)\s*\(/;
 
 /** A9/T5: only the output boundary writes to stdout or stderr. */
+/**
+ * The acceptance instrument (scripts/) writes human-facing output too, so the boundary covers it statedly
+ * (audit #53): the harness and its entrypoint must go through a sink/logger, never a direct write.
+ */
+const ACCEPTANCE_SCRIPTS = ["scripts/acceptance/harness.ts", "scripts/acceptance-f1d.ts"];
+
 export function assertOutputBoundary(root: string): string[] {
   const { files, errors } = productFiles(root);
+  const scanned = [...files];
+  for (const rel of ACCEPTANCE_SCRIPTS) {
+    try {
+      scanned.push({ path: rel, text: readFileSync(join(root, rel), "utf8") });
+    } catch (error) {
+      if (!missing(error))
+        errors.push(`${rel}: ${(error as NodeJS.ErrnoException).code ?? "unreadable"}`);
+    }
+  }
   return [
     ...errors,
-    ...files.flatMap(({ path, text }) =>
+    ...scanned.flatMap(({ path, text }) =>
       path === "packages/platform/src/stdio.ts" || !DIRECT_OUTPUT.test(text)
         ? []
         : [`${path}: direct output`],

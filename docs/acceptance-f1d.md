@@ -7,19 +7,35 @@ the real `local-worktree` runtime. Nothing here claims a real agent turn happene
 
 ## Run
 
+Prerequisites: `bun` and `git` on the declared unit path; a throwaway target repository (the harness
+publishes `acceptance/<card>` refs into it and commits stub turns on top of its HEAD — never point it at a
+repository whose history must stay untouched). No opt-in needs to exist beforehand for the preparation: the
+script records one into its own temp home (below). The real run additionally requires the adapter from F1b2
+and an operator-recorded opt-in (see "What the real run changes").
+
 ```sh
-bun scripts/acceptance-f1d.ts --repo DIR [--out PATH] [--card ID] [--keep]
+bun run acceptance --repo DIR [--out PATH] [--card ID] [--keep]
+# equivalent: bun scripts/acceptance-f1d.ts --repo DIR [--out PATH] [--card ID] [--keep]
 ```
 
-- `--repo` is required and names the target git repository: the harness publishes `acceptance/<card>` refs
-  into it, so it never defaults to the current directory. All homes, worktrees and the forge live in one
-  fresh temp directory, removed at the end unless `--keep` is passed.
+| option     | meaning                                                                                                                              |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `--repo`   | required. The target checkout (a subdirectory resolves to its top level). Refused when it is not a single-root git checkout.         |
+| `--out`    | where `evidence.json` is written (default: `./evidence.json` in the working directory). Written `0600`.                              |
+| `--card`   | card id recorded in the evidence and the forge branch name (default: `f1d-acceptance`).                                              |
+| `--keep`   | keep the temp root (operator home, forge, worktrees, pid files) after the run so the operator can inspect it; otherwise removed.     |
+
+- All homes, worktrees and the forge live in one fresh temp directory. Each run gets its own worktree
+  subdirectory under the work root, so reusing a work root with leftovers from an earlier run cannot fail
+  this run's `no-orphans` verdict; the subdirectory is removed at the end of the run.
 - The operator home is a temp directory the script creates — never the real `~/.config/patrol`. In this
   preparation the **script** (acting as the operator for its own temp home) records the opt-in there before
   the run; the harness itself only reads the record and never writes it. The real acceptance run requires an
   operator-recorded opt-in and writes none.
-- Exit code: `0` all gates pass, `1` any gate fails (a redacted reason per failed gate goes to stderr; the
-  evidence still records the failure when persona, base and head are proven), `2` bad arguments.
+- Output goes through the redacting logger: gate lines on stdout, each failed gate's redacted reason on
+  stderr. Exit code: `0` all gates pass, `1` any gate fails (or output is withheld), `2` bad arguments.
+- Attach to the phase record: the `evidence.json` at `--out` (curated: SHAs, digests, gate verdicts,
+  durations — no machine paths, no logs), the gate lines, and the CI run of the head that was run.
 
 ## Gates, in order
 
