@@ -48,6 +48,11 @@ architecture rule says what must hold; the procedure that proves it lives in a `
    rule it breaks. A review ends in one of `APPROVE`, `APPROVE WITH CONDITIONS` (the conditions hold the merge) or
    `RETURN`, and names the SHA it read.
 
+   **The approval on the head is enforced by process, not by GitHub.** The repository has one account, which
+   authors every pull request, and GitHub does not let an author approve their own. Branch protection therefore
+   requires the checks and a pull request but no approval. The maintainer decided this on 2026-12-13. Protection
+   will require one approval once a second reviewer account exists ([#2](https://github.com/patrolworks/patrol/issues/2)).
+
 ## What blocks a merge
 
 A finding holds the merge only if it falls in one of these:
