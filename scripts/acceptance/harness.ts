@@ -98,7 +98,7 @@ export async function writeRunEvidence(
     return { kind: "ok" };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return { kind: "failure", reason: message.slice(0, 300) };
+    return { kind: "failure", reason: message };
   }
 }
 
@@ -148,7 +148,7 @@ function gitText(repo: string, args: readonly string[], home: string): string {
     env: checkoutGitEnv(home),
   });
   if (done.exitCode !== 0) {
-    const firstLine = (done.stderr.toString().split("\n")[0] ?? "").trim().slice(0, 160);
+    const firstLine = (done.stderr.toString().split("\n")[0] ?? "").trim();
     throw new Error(`git ${args[0] ?? "?"} exited ${done.exitCode}: ${firstLine}`);
   }
   return done.stdout.toString().trim();
@@ -211,30 +211,6 @@ const sanitizeName = (value: string): string => value.replace(/[^a-zA-Z0-9_-]/g,
  * file is written. The report's `ok` is true only when every gate passed and the evidence file was written.
  */
 export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceReport> {
-  // The clock read is inside the harness's failure discipline (audit #51): a throwing wall clock degrades
-  // to the 0 fallback and the evidence leg records the failure, never an escaping exception.
-  const safeWallNow = (): number => {
-    try {
-      return Math.round(deps.wallNow());
-    } catch {
-      return 0;
-    }
-  };
-  const startedAtMs = safeWallNow();
-  const gates: AcceptanceGateReport[] = [];
-  const gate = (name: string, ok: boolean, reason?: string): boolean => {
-    const verdict = ok ? "pass" : "fail";
-    gates.push({
-      name,
-      verdict,
-      ...(ok || reason === undefined ? {} : { reason }),
-    });
-    deps.logger?.write(
-      ok ? "stdout" : "stderr",
-      `gate ${name} ${verdict}${ok ? "" : `: ${reason ?? "no reason recorded"}`}\n`,
-    );
-    return ok;
-  };
   const redact = (text: string): string => {
     let out = text;
     const paths = [
@@ -248,10 +224,41 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     ].sort((a, b) => b.length - a.length);
     for (const path of paths) out = out.split(path).join("<path>");
     // Known secrets and credential shapes are redacted by the platform policy, not only the known paths (#53).
+    // Redact the WHOLE text first; truncation happens only here, after — a secret crossing the cut never
+    // survives as a fragment (codex R2).
     return redactSecrets(out, deps.secrets ?? []).slice(0, 300);
   };
   const errorReason = (error: unknown): string =>
     redact(error instanceof Error ? error.message : String(error)) || "unknown error";
+  // The wall clock is inside the failure discipline (audit #51, codex R1): a throwing read is retained as
+  // a typed failure and DENIES the evidence — it never degrades to a 0/1970 timestamp that could pass.
+  let wallFailure: string | null = null;
+  let startedAtMs = 0;
+  const safeWallNow = (): number => {
+    try {
+      return Math.round(deps.wallNow());
+    } catch (error) {
+      wallFailure ??= errorReason(error);
+      return startedAtMs;
+    }
+  };
+  startedAtMs = safeWallNow();
+  const gates: AcceptanceGateReport[] = [];
+  const gate = (name: string, ok: boolean, reason?: string): boolean => {
+    const verdict = ok ? "pass" : "fail";
+    // Every recorded reason passes the one redactor (audit #53): no leg can leak by construction.
+    const clean = ok || reason === undefined ? reason : redact(reason);
+    gates.push({
+      name,
+      verdict,
+      ...(ok || clean === undefined ? {} : { reason: clean }),
+    });
+    deps.logger?.write(
+      ok ? "stdout" : "stderr",
+      `gate ${name} ${verdict}${ok ? "" : `: ${clean ?? "no reason recorded"}`}\n`,
+    );
+    return ok;
+  };
   const deadlineMs = deps.deadlineMs ?? 120_000;
   const cardId = deps.cardId;
   const safeCard = sanitizeName(cardId);
@@ -488,7 +495,11 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     SHA40.test(baseSha) &&
     headSha !== null &&
     SHA40.test(headSha);
-  if (!proven) {
+  if (wallFailure !== null) {
+    // A failed clock read denies the evidence outright (codex R1): timestamps from the 0 fallback would
+    // validate as a real 1970 span and could record evidence-valid=pass on a run whose clock never worked.
+    gate("evidence-valid", false, `clock failed: ${wallFailure}`);
+  } else if (!proven) {
     gate(
       "evidence-valid",
       false,
@@ -497,6 +508,7 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
   } else {
     try {
       const tentative = buildWith("pass");
+      if (wallFailure !== null) throw new Error(`clock failed: ${wallFailure}`);
       if (tentative.kind !== "ok")
         throw new Error(`evidence does not validate: ${tentative.errors.join("; ")}`);
       const written = await writeRunEvidence(deps.evidencePath, tentative.evidence);
@@ -506,12 +518,19 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
       evidence = tentative.evidence;
       gate("evidence-valid", true);
     } catch (error) {
-      const failed = buildWith("fail");
-      if (failed.kind === "ok") {
-        evidence = failed.evidence;
-        await writeRunEvidence(deps.evidencePath, evidence);
+      // A clock failure surfacing during the build denies the fail-verdict write too: no 1970 evidence.
+      if (wallFailure === null) {
+        const failed = buildWith("fail");
+        if (failed.kind === "ok" && wallFailure === null) {
+          evidence = failed.evidence;
+          await writeRunEvidence(deps.evidencePath, evidence);
+        }
       }
-      gate("evidence-valid", false, errorReason(error));
+      gate(
+        "evidence-valid",
+        false,
+        wallFailure !== null ? `clock failed: ${wallFailure}` : errorReason(error),
+      );
     }
   }
 

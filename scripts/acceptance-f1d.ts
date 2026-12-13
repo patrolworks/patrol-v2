@@ -8,6 +8,7 @@ import {
   FileSecretSource,
   RealProcessPort,
   recordOptIn,
+  redact,
   systemClock,
   writeWithheld,
 } from "@patrolworks/platform";
@@ -52,10 +53,12 @@ const requiredRepo: string = repo ?? usage();
 
 const repoRoot = resolve(import.meta.dir, "..");
 const evidencePath = resolve(out);
-const tempRoot = mkdtempSync(join(tmpdir(), "patrol-f1d-acceptance-"));
-const operatorHome = join(tempRoot, "operator-home");
+let tempRoot: string | null = null;
+let knownSecrets: readonly string[] = [];
 
 try {
+  tempRoot = mkdtempSync(join(tmpdir(), "patrol-f1d-acceptance-"));
+  const operatorHome = join(tempRoot, "operator-home");
   // Resolve the checkout through the platform's hermetic lookup (audit #50): a subdirectory resolves to
   // its top level, and a non-repo or multi-root target is refused before anything is written anywhere.
   const checkout = checkoutOf(resolve(requiredRepo), operatorHome);
@@ -68,9 +71,12 @@ try {
   // opt-in there before the harness reads it. The harness itself never writes the record, and the real
   // acceptance run requires an operator-recorded opt-in and writes none.
   recordOptIn(operatorHome, checkout.topLevel, checkout.root);
+  const secretSource = new FileSecretSource(operatorHome);
+  const secretRead = await secretSource.read();
+  knownSecrets = secretRead.kind === "values" ? secretRead.values : [];
   const logger = await createLogger({
     home: operatorHome,
-    source: new FileSecretSource(operatorHome),
+    source: secretSource,
     sink,
     withheld: () => writeWithheld(sink),
   });
@@ -89,13 +95,18 @@ try {
     workRootDir: join(tempRoot, "worktrees"),
     stubPath: join(repoRoot, "test/support/acceptance-stub.ts"),
     logger,
+    secrets: knownSecrets,
   });
   logger.write("stdout", `evidence ${evidencePath}\n`);
   logger.write("stdout", `verdict ${report.ok ? "pass" : "fail"}\n`);
   if (!keep) rmSync(tempRoot, { recursive: true, force: true });
   process.exit(report.ok && logger.state === "open" ? 0 : 1);
-} catch {
+} catch (error) {
+  // The fixed line stays fixed; the cause rides next to it, redacted whole before any cut (audit #53 R3).
   sink.write("stderr", "acceptance harness failed before completing its gates\n");
-  if (!keep) rmSync(tempRoot, { recursive: true, force: true });
+  const message = error instanceof Error ? error.message : String(error);
+  const firstLine = message.split("\n")[0] ?? "";
+  sink.write("stderr", `cause: ${redact(firstLine, knownSecrets)}\n`);
+  if (!keep && tempRoot !== null) rmSync(tempRoot, { recursive: true, force: true });
   process.exit(1);
 }

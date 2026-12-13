@@ -341,3 +341,93 @@ test("a synthetic secret in a failure cause is redacted from the report, the evi
     r.cleanup();
   }
 }, 180_000);
+
+test("a wall clock that throws on the first read denies the evidence (audit #51 R1)", async () => {
+  const r = rig({
+    wallNow: () => {
+      throw new Error("clock broke at start");
+    },
+  });
+  try {
+    const report = await runAcceptance(r.deps);
+    expect(report.ok).toBe(false);
+    const gate = report.gates.find((entry) => entry.name === "evidence-valid");
+    expect(gate?.verdict).toBe("fail");
+    expect(gate?.reason).toContain("clock failed");
+    expect(report.evidence).toBeNull();
+    expect(existsSync(r.deps.evidencePath)).toBe(false);
+  } finally {
+    r.cleanup();
+  }
+}, 180_000);
+
+test("a wall clock that throws on the last read still denies the evidence (audit #51 R1)", async () => {
+  let calls = 0;
+  const r = rig({
+    wallNow: () => {
+      calls += 1;
+      if (calls === 1) return Date.now();
+      throw new Error("clock broke at the end");
+    },
+  });
+  try {
+    const report = await runAcceptance(r.deps);
+    expect(report.ok).toBe(false);
+    const gate = report.gates.find((entry) => entry.name === "evidence-valid");
+    expect(gate?.verdict).toBe("fail");
+    expect(gate?.reason).toContain("clock failed");
+    expect(report.evidence).toBeNull();
+    expect(existsSync(r.deps.evidencePath)).toBe(false);
+  } finally {
+    r.cleanup();
+  }
+}, 180_000);
+
+test("a secret crossing the truncation boundary never survives as a fragment (audit #53 R2)", async () => {
+  const SECRET = "synthetic-secret-value-1234567890";
+  const clock = {
+    now: () => performance.now(),
+    sleep: async (): Promise<never> => {
+      throw new Error(`${"y".repeat(290)}${SECRET}${"z".repeat(80)}`);
+    },
+  };
+  const r = rig({ secrets: [SECRET] });
+  Object.assign(r.deps, { clock });
+  try {
+    const report = await runAcceptance(r.deps);
+    expect(report.ok).toBe(false);
+    for (const gate of report.gates) {
+      expect(gate.reason ?? "").not.toContain(SECRET);
+      expect(gate.reason ?? "").not.toContain("synthetic-secret");
+      expect((gate.reason ?? "").length).toBeLessThanOrEqual(300);
+    }
+    if (report.evidence !== null) {
+      expect(JSON.stringify(report.evidence)).not.toContain(SECRET);
+    }
+  } finally {
+    r.cleanup();
+  }
+}, 180_000);
+
+test("the script entrypoint reports a redacted cause instead of discarding it (audit #53 R3)", async () => {
+  const r = rig();
+  try {
+    const secretName = `sk-ant-oat01-${"A".repeat(40)}`;
+    const blocker = join(r.root, secretName);
+    writeFileSync(blocker, "not a directory\n");
+    const script = resolve(import.meta.dir, "../../scripts/acceptance-f1d.ts");
+    const done = Bun.spawnSync([process.execPath, script, "--repo", r.repo], {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { ...process.env, TMPDIR: blocker },
+    });
+    const stderr = done.stderr.toString();
+    expect(done.exitCode).toBe(1);
+    expect(stderr).toContain("failed before completing");
+    expect(stderr).toContain("cause:");
+    expect(stderr).not.toContain(secretName);
+    expect(stderr).not.toContain("sk-ant-oat01-");
+  } finally {
+    r.cleanup();
+  }
+}, 180_000);
