@@ -234,6 +234,13 @@ history.
 them red. `test/ci/checks.test.ts` proves the machine-path scan catches a marker in a UTF-8 file name, an
 unreadable tracked file and a scan that read nothing, each with its diagnostic.
 
+The Markdown linter follows the same rule as gitleaks: an exact dev dependency whose integrity `bun.lock` records, run
+from the frozen install, never fetched through `npx` (A15). Its ignore set covers a `node_modules` at any depth, so a
+green local run means what a green CI run means.
+`test/ci/workflow.test.ts` refuses an `npx` or a floating version in the workflow, and `test/ci/markdown.test.ts` runs
+the real linter with the repository's own configuration to prove that a vendored `node_modules` is skipped and a file
+outside it is still linted.
+
 ### T15. A schema change is proven against the previous phase
 
 **Rule.** Every store schema change ships a forward migration, tested on a database created by the previous phase's
