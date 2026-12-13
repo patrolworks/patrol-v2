@@ -3,6 +3,8 @@
 External links are not fetched: the check is offline and deterministic.
 Usage: python3 -I scripts/ci/check-links.py [repository root]
 """
+from __future__ import annotations
+
 import pathlib
 import re
 import sys
