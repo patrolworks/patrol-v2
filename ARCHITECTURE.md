@@ -99,6 +99,9 @@ detached exec, live read, cancel and destroy. The rules are in
 | `local-worktree` | the minimal local stack and local tests | a disposable `git worktree` at the base SHA; its own process group; a minimal environment allowlist; a temporary `HOME` with only the harness's own auth; the harness's strictest native sandbox; no forge token; timeout and kill-group. Declared as **`mode=local-trusted`** |
 | `openshell` (omni) | real use | VM, Landlock, network policy, credential markers |
 
+- **`local-trusted` needs an explicit opt-in** by the operator for a trusted checkout, recorded; without it
+  `local-worktree` refuses to run. A worktree, a temporary `HOME` and a process group give lifecycle control, not
+  file system or network isolation.
 - **`local-trusted` is never silent.** The mode is recorded in the envelope and the evidence of every run, and
   `doctor` shows it.
 - **It is refused for a repository whose inputs come from third parties** (issues, pull request comments, external
@@ -138,7 +141,8 @@ detached exec, live read, cancel and destroy. The rules are in
 
 - **Extensions are reached only through the contract.**
   - `uses` names a **kind**, never an extension, with a cardinality (`one | many`) and `optional`.
-  - Selection is explicit, or the single candidate, or refused as ambiguous, and it is recorded.
+  - Selection is explicit or refused, and it is recorded. A single candidate is never selected automatically; an
+    optional kind with no selection is absent, recorded.
   - Resolved endpoints are injected through a `0600` read-only file.
   - There is no extension-to-extension edge.
 - **The contract is proven locally in F2** with a reference extension: a local OCI layout, zero pull, and the steps

@@ -19,8 +19,9 @@ and its first defect was an installation defect.
    - `offers` declares `{kind, name, version}`.
    - `uses` declares `{kind, name, version, cardinality: one | many, optional}`. It names a **kind, never an
      extension**, and the parser refuses an extension id.
-   - Selection is explicit, or the single candidate, or refused as ambiguous. It is recorded, pinned per run, and
-     shown by `doctor`. There is never a silent downgrade.
+   - Selection is explicit or refused (condition C6). A single candidate is never selected automatically, and an
+     optional kind with no selection is absent. The selection is recorded, pinned per run, and shown by `doctor`.
+     There is never a silent downgrade.
    - Resolved endpoints are injected through a `0600` read-only file. No extension discovers another's endpoint or
      credential.
    - An incompatible major version is refused, with both versions named.

@@ -29,6 +29,8 @@ instead of being found later.
    - **The sandbox:** the harness's strictest native sandbox, for example a workspace-write sandbox with the network
      off where the harness offers one.
    - **Credentials:** no forge token. Patrol publishes, never the agent.
+   - **Explicit opt-in:** the operator opts in to `local-trusted` for a trusted checkout, and the opt-in is
+     recorded. Without it, `local-worktree` refuses to run; a default never selects it.
    - **Never silent:** `mode=local-trusted` is recorded in the envelope and the evidence of every run, and `doctor`
      shows it.
    - **Inputs:** a repository whose inputs come from third parties (issues, pull request comments, external
@@ -58,8 +60,9 @@ A disposable worktree, an environment allowlist and a temporary `HOME` reduce th
 an agent that is told, for example by a prompt injected through repository content, to read an absolute path.
 
 **The residual risk is accepted only** for local use and tests on repositories whose inputs the operator controls.
-Three controls bound it:
+Four controls bound it:
 
+- the operator's explicit opt-in for a trusted checkout;
 - the declared mode, never silent;
 - the refusal of third-party inputs outside OpenShell;
 - the harness's native sandbox.

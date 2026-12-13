@@ -16,6 +16,7 @@ property deliberately broken and passes with it restored, through the entry poin
 - When reverting one line does not reproduce the defect, an injected failure or an equivalent contract test serves,
   and the pull request says which.
 - A condition added in answer to any review, a second opinion included, is a fix and gets its own proof.
+- A red result counts only with the expected diagnostic: a check that fails for another reason proves nothing.
 - The nightly kernel mutation run is a quality metric, not a gate.
 
 **Why.** A truncation test checked that the full synthetic secret was absent. A cut through the secret made that
@@ -204,26 +205,31 @@ forks.
 
 ### T13. The pull request body names the head, and CI checks it
 
-**Rule.** The pull request body names the head SHA under **Evidence**. CI fails when it is not the head, and runs
-again when the body is edited. The title follows `type(scope): summary` with the types `feat`, `fix`, `docs`,
+**Rule.** The **Evidence** section of the pull request body has exactly one `- Head:` line with the full
+40-character head SHA. CI fails when it is not the head, and runs again when the body is edited. A short SHA, a
+second Head line or a SHA elsewhere in the text does not count. The title follows `type(scope): summary` with the types `feat`, `fix`, `docs`,
 `test`, `refactor`, `perf`, `build`, `ci` and `chore`.
 
 **Why.** In v0 PR bodies described earlier commits (stale SHAs, behaviour that had changed), and the evidence did not
 match what was reviewed.
 
-**Check.** The `pr-body` job compares the SHA in the body with `github.event.pull_request.head.sha`.
+**Check.** The `pull-request` job compares the Head field with `github.event.pull_request.head.sha`;
+`scripts/ci/test_checks.py` proves a wrong full SHA with the right short prefix elsewhere, a short SHA and two Head
+lines are refused, each with its diagnostic.
 
 ### T14. Scan for secrets and machine paths on the tree and the range
 
-**Rule.** gitleaks scans the working tree and the commit range of every push and pull request, before any other
-job, with a pinned version verified by checksum. A machine-path scan fails on user home paths and temporary machine
-directories in the repository.
+**Rule.** gitleaks scans the working tree and the commit range of every push and pull request, with a pinned
+version verified by checksum; it runs in parallel with the other jobs (T9) and gates the merge as a required check.
+A machine-path scan reads every tracked file (`git ls-files -z`), fails on user home paths and temporary machine
+directories, fails on a tracked file it cannot read, and reports how many files it read.
 
 **Why.** In v0 a scan of the tree only passed a leak removed in the next commit, which the merge still carried into
 history.
 
 **Check.** The scan jobs run on every pull request; a deliberately leaked synthetic secret in a scratch branch turns
-them red.
+them red. `scripts/ci/test_checks.py` proves the machine-path scan catches a marker in a UTF-8 file name, an
+unreadable tracked file and a scan that read nothing, each with its diagnostic.
 
 ### T15. A schema change is proven against the previous phase
 
