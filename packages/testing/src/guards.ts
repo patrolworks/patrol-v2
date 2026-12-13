@@ -228,6 +228,20 @@ const KERNEL_CRYPTO = "node:crypto";
 const isForbiddenKernelModule = (specifier: string): boolean =>
   (specifier.startsWith("node:") || specifier.startsWith("bun:")) && specifier !== KERNEL_CRYPTO;
 
+const CRYPTO_IMPORT =
+  /import\s+(?<clause>[^;]*?)\s+from\s+["']node:crypto["']|import\s*\(\s*["']node:crypto["']\s*\)|import\s+["']node:crypto["']/g;
+
+/** The kernel's only crypto form is `import { createHash } from "node:crypto"`; any other clause is refused. */
+function cryptoImportErrors(path: string, text: string): string[] {
+  const out: string[] = [];
+  for (const match of text.matchAll(CRYPTO_IMPORT)) {
+    const clause = match.groups?.clause?.trim();
+    if (clause === undefined || !/^\{\s*createHash\s*\}$/.test(clause))
+      out.push(`${path}: node:crypto is limited to '{ createHash }'`);
+  }
+  return out;
+}
+
 /**
  * O5/O5b/C1/C1b: the ADR 0002 directions, kernel purity, the contract boundary, relative cross-package imports,
  * unknown packages and the forbidden engine/extension modules.
@@ -238,6 +252,8 @@ export function assertImportDirection(root: string): string[] {
   for (const { path, text } of files) {
     const owner = layerOf(path);
     if (owner === null) continue;
+    if (owner.kind === "package" && owner.name === "kernel")
+      out.push(...cryptoImportErrors(path, text));
     for (const match of text.matchAll(SPECIFIER)) {
       const specifier = match[1] as string;
       if (forbiddenModule.test(specifier)) {
@@ -286,7 +302,7 @@ export function assertImportDirection(root: string): string[] {
 }
 
 const ENTROPY =
-  /\b(?:randomBytes|randomUUID|randomInt|randomFillSync|randomFill|getRandomValues|generateKey|generateKeyPair|Math\.random)\b/;
+  /\b(?:randomBytes|randomUUID|randomInt|randomFillSync|randomFill|getRandomValues|generateKey(?:Pair)?(?:Sync)?|createHmac|createSign|createVerify|Math\.random|crypto\.)\b/;
 
 /** A1: the kernel hashes deterministically; entropy APIs are refused (a non-reproducible run is not a flow). */
 export function assertKernelEntropy(root: string): string[] {

@@ -33,15 +33,31 @@ test("the kernel may import node:crypto only", () => {
   }
 });
 
-test("a kernel entropy API fails the guard", () => {
-  const root = tree({
-    "packages/kernel/package.json": pkg("@patrolworks/kernel"),
-    "packages/kernel/src/index.ts": 'import { randomUUID } from "node:crypto";\n',
-  });
-  try {
-    expect(assertKernelEntropy(root).join(" ")).toContain("entropy in the kernel");
-  } finally {
-    rmSync(root, { recursive: true, force: true });
+test("the kernel crypto exception is the named createHash import only", () => {
+  const cases: { text: string; expected: string }[] = [
+    { text: 'import { generateKeyPairSync } from "node:crypto";\n', expected: "limited to" },
+    {
+      text: 'import { createHash, generateKeyPairSync } from "node:crypto";\n',
+      expected: "limited to",
+    },
+    { text: 'import * as crypto from "node:crypto";\n', expected: "limited to" },
+    { text: 'import crypto from "node:crypto";\n', expected: "limited to" },
+    { text: 'import("node:crypto");\n', expected: "limited to" },
+    { text: 'import "node:crypto";\n', expected: "limited to" },
+    { text: "export const n = Math.random();\n", expected: "entropy in the kernel" },
+    { text: "export const n = crypto.randomUUID();\n", expected: "entropy in the kernel" },
+  ];
+  for (const { text, expected } of cases) {
+    const root = tree({
+      "packages/kernel/package.json": pkg("@patrolworks/kernel"),
+      "packages/kernel/src/index.ts": text,
+    });
+    try {
+      const errors = [...assertImportDirection(root), ...assertKernelEntropy(root)].join(" ");
+      expect(`${expected}: ${errors}`).toContain(expected);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   }
 });
 
