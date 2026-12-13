@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ConsoleSink } from "@patrolworks/platform";
+import { ConsoleSink, writeInvalidArguments } from "@patrolworks/platform";
+import { startApiServer } from "./api-server.ts";
 import { run } from "./cli.ts";
 
 const packageJson = JSON.parse(
@@ -9,11 +10,44 @@ const packageJson = JSON.parse(
 if (typeof packageJson.version !== "string") throw new Error("package.json has no version");
 
 const sink = new ConsoleSink();
-process.exit(
-  await run(process.argv.slice(2), {
-    home: process.env.HOME ?? "",
-    cwd: process.cwd(),
-    version: packageJson.version,
-    sink,
-  }),
-);
+const argv = process.argv.slice(2);
+
+if (argv[0] === "serve") {
+  if (argv.length !== 1) {
+    writeInvalidArguments(sink);
+    process.exit(2);
+  }
+  const started = await startApiServer(
+    process.env.PATROL_API_TOKEN_FILE,
+    process.env.PATROL_API_PORT,
+  );
+  if (started.kind === "refused-environment") {
+    sink.write("stderr", "refused: invalid api server environment\n");
+    process.exit(1);
+  }
+  if (started.kind === "refused-token") {
+    sink.write("stderr", `refused: api token ${started.tokenKind}\n`);
+    process.exit(1);
+  }
+  sink.write("stdout", `listening 127.0.0.1:${started.handle.port}\n`);
+  let stopping = false;
+  const shutdown = (): void => {
+    if (stopping) return;
+    stopping = true;
+    void started.handle.stop().then(
+      () => process.exit(0),
+      () => process.exit(1),
+    );
+  };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
+} else {
+  process.exit(
+    await run(argv, {
+      home: process.env.HOME ?? "",
+      cwd: process.cwd(),
+      version: packageJson.version,
+      sink,
+    }),
+  );
+}
