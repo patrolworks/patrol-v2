@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -397,14 +397,20 @@ test("T11: authentication survives a real process restart on the same token file
   }
 }, 30_000);
 
-test("the daemon entrypoint refuses a missing or malformed token before listening (M4)", async () => {
+test("the daemon entrypoint creates a missing token and refuses a malformed one before listening (M4)", async () => {
   const home = mkdtempSync(join(tmpdir(), "patrol-api-refuse-"));
   const children: ChildProcess[] = [];
   try {
-    const missing = spawnApi(join(home, ".config/patrol/api-token"));
+    // Audit #30 wired the caller: `serve` ensures the token (O_EXCL, 0600) on first start instead of
+    // refusing a missing file, so the missing leg now listens; the malformed leg below still refuses.
+    const missingPath = join(home, ".config/patrol/api-token");
+    const missing = spawnApi(missingPath);
     children.push(missing.child);
-    expect((await missing.closed).code).toBe(1);
-    expect(missing.stderr()).toContain("refused: api token missing");
+    const missingPort = await missing.port;
+    expect(existsSync(missingPath)).toBe(true);
+    expect((await call(missingPort, { path: "/health" })).status).toBe(200);
+    missing.child.kill("SIGTERM");
+    expect((await missing.closed).code).toBe(0);
 
     const malformedPath = join(home, "bad-token");
     writeFileSync(malformedPath, "abc\n");
