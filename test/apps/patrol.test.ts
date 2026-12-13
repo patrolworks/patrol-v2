@@ -81,12 +81,45 @@ test("doctor is tri-state: a missing config is `no` and an unreadable one is `un
     expect(await run(["doctor"], r.deps)).toBe(1);
     expect(r.out("stdout")).toContain("no config");
     r.write(VALID);
-    expect(await run(["doctor"], r.deps)).toBe(0);
-    expect(r.out("stdout")).toContain("yes config");
     rmSync(r.config);
     mkdirSync(r.config);
     expect(await run(["doctor"], r.deps)).toBe(1);
     expect(r.out("stdout")).toContain("unknown config");
+  } finally {
+    r.cleanup();
+  }
+});
+
+test("doctor reports the runtime mode and the trust the operator recorded", async () => {
+  const r = rig();
+  try {
+    r.write(VALID);
+    // No opt-in yet: the runtime is the F1 one, and no repository is trusted.
+    expect(await run(["doctor"], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain("yes runtime: local-trusted");
+    expect(r.out("stdout")).toContain("no trust: no repository opted in");
+
+    // A malformed record is unknown, never an empty list.
+    const trust = join(r.home, ".config/patrol/trust.json");
+    mkdirSync(join(r.home, ".config/patrol"), { recursive: true });
+    writeFileSync(trust, "{not json", { mode: 0o600 });
+    expect(await run(["doctor"], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain("unknown trust: trust.json is not JSON");
+
+    // One recorded opt-in: the mode and the count, and no path in the output.
+    const repo = mkdtempSync(join(tmpdir(), "patrol-doctor-repo-"));
+    writeFileSync(
+      trust,
+      `${JSON.stringify({ version: 1, records: [{ path: repo, root: "a".repeat(40) }] }, null, 2)}\n`,
+      { mode: 0o600 },
+    );
+    try {
+      expect(await run(["doctor"], r.deps)).toBe(0);
+      expect(r.out("stdout")).toContain("yes trust: 1 repository opted in");
+      expect(r.out("stdout")).not.toContain(repo);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   } finally {
     r.cleanup();
   }

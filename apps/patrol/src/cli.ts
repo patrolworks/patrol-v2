@@ -9,6 +9,7 @@ import {
   parseConfig,
   patrolConfigDir,
   readConfig,
+  readTrust,
   renderDoctor,
   writeInvalidArguments,
   writeUsage,
@@ -94,7 +95,34 @@ async function configProbe(home: string): Promise<Check> {
 
 /** The typed doctor checks, shared by the local `doctor` command and the API doctor route. */
 export async function doctorChecks(home: string, version: string): Promise<Check[]> {
-  return [await configProbe(home), { name: "version", status: "yes", detail: version }];
+  return [
+    await configProbe(home),
+    ...(await runtimeProbes(home)),
+    { name: "version", status: "yes", detail: version },
+  ];
+}
+
+/**
+ * The runtime mode and the operator's opt-in (PHASES, F1: "`mode=local-trusted` in the envelope, the evidence and
+ * `doctor`"). Tri-state on the trust file: an unreadable or malformed one is `unknown`, never an empty list, and an
+ * absent one is `no`. The detail counts the repositories and never prints a path (T14).
+ */
+async function runtimeProbes(home: string): Promise<Check[]> {
+  const runtime: Check = { name: "runtime", status: "yes", detail: "local-trusted" };
+  const trust = await readTrust(home);
+  if (trust.kind === "invalid")
+    return [runtime, { name: "trust", status: "unknown", detail: trust.reason }];
+  if (trust.kind === "absent")
+    return [runtime, { name: "trust", status: "no", detail: "no repository opted in" }];
+  const count = trust.records.length;
+  return [
+    runtime,
+    {
+      name: "trust",
+      status: "yes",
+      detail: `${count} ${count === 1 ? "repository" : "repositories"} opted in`,
+    },
+  ];
 }
 
 async function doctor(args: readonly string[], deps: CliDeps): Promise<number> {
