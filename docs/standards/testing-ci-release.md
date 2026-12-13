@@ -267,3 +267,18 @@ while the Seen red table had none.
 **Check.** `scripts/ci/check-seen-red.ts` parses the table and fails per citation. `test/ci/checks.test.ts` proves a
 line past the end of its file, a file absent from the tree, an empty table and an empty cell each fail with their
 diagnostic.
+
+### T18. One red proof per guard, and the set is enumerated in one place
+
+**Rule.** Every guard of the tree has at least one test that disables it or feeds the input it must refuse, and
+requires that failure. The set is `scripts/ci/guard-registry.ts`: each guard names its red cases, and each case is
+the exact name of a test in the file it names. A guard added without an entry, an entry whose guard no longer exists,
+an entry without a red case and a renamed case all fail the check.
+
+**Why.** Guards that ignored scan errors or skipped an unknown owner package passed, because no test failed when the
+guard was disabled (PR #9 conditions).
+
+**Check.** `scripts/ci/check-guard-reds.ts` discovers the guards — every `assert*` of
+`packages/testing/src/guards.ts` and every `scripts/ci/check-*.ts` — and compares them with the registry.
+`test/ci/checks.test.ts` proves an unregistered guard and a case the test file does not hold each fail, and that the
+real tree passes.

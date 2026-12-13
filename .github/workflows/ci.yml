@@ -193,6 +193,22 @@ jobs:
         run: bun scripts/ci/check-inheritance-map.ts .
       - name: negative proofs of the checks (exit code and diagnostic)
         run: bun test test/ci
+      - name: every guard has its red case (T18)
+        run: bun scripts/ci/check-guard-reds.ts .
+
+  pull-request:
+    name: pull request (title and evidence SHA)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # setup-bun pinned
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
 
   pull-request:
     name: pull request (title and evidence SHA)
@@ -222,3 +238,7 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: bun scripts/ci/check-seen-red.ts .
 
+      - name: the Seen red table cites lines of the head (T17)
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: bun scripts/ci/check-seen-red.ts .

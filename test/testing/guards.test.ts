@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   assertImportDirection,
@@ -6,11 +8,33 @@ import {
   assertNoLocale,
   assertNoSpread,
   assertNoSwallowedCatch,
+  assertOutputBoundary,
   assertProcessReads,
   assertSecretBoundary,
 } from "@patrolworks/testing";
 
 const root = join(import.meta.dir, "..", "..");
+const pkg = JSON.stringify({ name: "@patrolworks/kernel", private: true });
+// Built from parts, so this file holds no machine path.
+const home = `/${"Users"}/someone/project`;
+
+/** A one-package product tree holding the given source text. */
+function tree(text: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "patrol-guards-"));
+  mkdirSync(join(dir, "packages/kernel/src"), { recursive: true });
+  writeFileSync(join(dir, "packages/kernel/package.json"), pkg);
+  writeFileSync(join(dir, "packages/kernel/src/index.ts"), text);
+  return dir;
+}
+
+function red(guard: (at: string) => string[], text: string, diagnostic: string): void {
+  const dir = tree(text);
+  try {
+    expect(guard(dir).join(" ")).toContain(diagnostic);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 test("the live tree passes every code guard", () => {
   expect(assertProcessReads(root)).toEqual([]);
@@ -20,4 +44,38 @@ test("the live tree passes every code guard", () => {
   expect(assertSecretBoundary(root)).toEqual([]);
   expect(assertImportDirection(root)).toEqual([]);
   expect(assertNoSwallowedCatch(root)).toEqual([]);
+  expect(assertOutputBoundary(root)).toEqual([]);
+});
+
+test("a process read and a machine path in product code fail the guard", () => {
+  red(assertProcessReads, 'export const home = process.env["HOME"];\n', "process read");
+  red(assertProcessReads, `export const at = "${home}";\n`, "machine path");
+});
+
+test("an inherited environment fails the guard", () => {
+  red(assertNoSpread, "export const env = { ...process.env };\n", "...process.env");
+});
+
+test("a direct stdout write outside the boundary fails the guard", () => {
+  red(assertOutputBoundary, 'process.stdout.write("hi");\n', "direct output");
+});
+
+test("a locale comparison fails the guard", () => {
+  red(
+    assertNoLocale,
+    "export const order = (a: string, b: string) => a.localeCompare(b);\n",
+    "locale",
+  );
+});
+
+test("a history word fails the guard", () => {
+  red(assertNoHistoryWords, "// a legacy path is kept below\n", "history word");
+});
+
+test("a direct secret read outside the boundary fails the guard", () => {
+  red(
+    assertSecretBoundary,
+    'import { readFileSync } from "node:fs";\nexport const read = (at: string) => readFileSync(at + "/secret.env", "utf8");\n',
+    "direct secret read",
+  );
 });

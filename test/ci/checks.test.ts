@@ -6,7 +6,15 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { execPath } from "node:process";
@@ -242,39 +250,6 @@ describe("Lesson gate", () => {
     ));
 });
 
-describe("Lesson gate", () => {
-  const c = "check-lesson.ts";
-  const lesson = (lines: string): string => `## Lesson and retrospective\n\n${lines}\n`;
-  test("a body that claims no Lesson passes", () =>
-    expectCheck(run(c, [REPO], { PR_BODY: lesson("none") }), 0, "0 errors"));
-  test("an existing Lesson passes", () =>
-    expectCheck(
-      run(c, [REPO], {
-        PR_BODY: `${lesson(`- Seen again: \`2026-12-13: a login throttle that concurrent requests bypass (v0 PR #24)\``)}`,
-      }),
-      0,
-      "0 errors",
-    ));
-  test("a Lesson the body cites but nobody wrote fails", () =>
-    expectCheck(
-      run(c, [REPO], { PR_BODY: lesson("- Lesson: `a lesson that was never written`") }),
-      1,
-      "the cited Lesson 'a lesson that was never written' is not in the Lessons of docs/standards",
-    ));
-  test("a Lesson section of free prose fails", () =>
-    expectCheck(
-      run(c, [REPO], { PR_BODY: lesson("Seen again in STANDARDS.md, class 17.") }),
-      1,
-      "is not '- Lesson:' or '- Seen again:'",
-    ));
-  test("a body with no Lesson section fails", () =>
-    expectCheck(
-      run(c, [REPO], { PR_BODY: "## Summary\n\nnone\n" }),
-      1,
-      "exactly one '## Lesson and retrospective' section",
-    ));
-});
-
 describe("Seen red table", () => {
   const c = "check-seen-red.ts";
   const table = (rows: string): string =>
@@ -315,6 +290,65 @@ describe("Seen red table", () => {
       1,
       "a cell is empty",
     ));
+});
+
+describe("guard reds", () => {
+  const c = "check-guard-reds.ts";
+  /** A product tree holding the real guard module, the real CI checks and the given test files. */
+  function guardsTree(tests: Record<string, string>, extra = ""): string {
+    const root = join(scratch, `guards${serial++}`);
+    mkdirSync(join(root, "packages/testing/src"), { recursive: true });
+    mkdirSync(join(root, "scripts/ci"), { recursive: true });
+    const module = "packages/testing/src/guards.ts";
+    const original = readFileSync(join(REPO, module), "utf8");
+    writeFileSync(join(root, module), extra === "" ? original : `${original}\n${extra}\n`);
+    for (const name of [
+      "check-guard-reds.ts",
+      "check-inheritance-map.ts",
+      "check-lesson.ts",
+      "check-links.ts",
+      "check-machine-paths.ts",
+      "check-pr.ts",
+      "check-seen-red.ts",
+    ])
+      copyFileSync(join(CHECKS, name), join(root, "scripts/ci", name));
+    for (const [name, text] of Object.entries(tests)) {
+      mkdirSync(dirname(join(root, name)), { recursive: true });
+      writeFileSync(join(root, name), text);
+    }
+    return root;
+  }
+  const all: Record<string, string> = {};
+  for (const name of [
+    "test/ci/checks.test.ts",
+    "test/platform/log.test.ts",
+    "test/testing/catch.test.ts",
+    "test/testing/fitness.test.ts",
+    "test/testing/guards.test.ts",
+    "test/testing/imports.test.ts",
+  ])
+    all[name] = readFileSync(join(REPO, name), "utf8");
+  test("the real tree passes", () => expectCheck(run(c, [REPO]), 0, "0 errors"));
+  test("a guard of the tree with no entry fails", () =>
+    expectCheck(
+      run(c, [
+        guardsTree(
+          all,
+          "export function assertNoTodoComments(at: string): string[] {\n  return [at];\n}",
+        ),
+      ]),
+      1,
+      "'assertNoTodoComments' has no red case",
+    ));
+  test("an entry with a red case the test file does not hold fails", () => {
+    const root = guardsTree({ ...all });
+    writeFileSync(join(root, "test/testing/guards.test.ts"), 'test("a renamed case", () => {});\n');
+    expectCheck(
+      run(c, [root]),
+      1,
+      "names the case 'a process read and a machine path in product code fail the guard', absent from test/testing/guards.test.ts",
+    );
+  });
 });
 
 describe("links", () => {
