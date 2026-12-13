@@ -1,5 +1,7 @@
 export {
   type Lease,
+  MIGRATIONS,
+  type Migration,
   type OpenOptions,
   openStore,
   type Querier,
@@ -7,3 +9,4 @@ export {
   StoreRefusal,
   type StoreRefusalCode,
 } from "./db.ts";
+export * from "./rows.ts";

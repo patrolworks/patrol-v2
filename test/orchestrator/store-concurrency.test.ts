@@ -6,6 +6,9 @@ import { openStore } from "@patrolworks/orchestrator";
 
 const worker = join(import.meta.dir, "..", "support", "store-worker.ts");
 const CLIENTS = 20;
+/** A loaded 2-vCPU runner may start twenty Bun processes slowly; the window is bounded but generous (issue #43). */
+const BARRIER_TIMEOUT_MS = 120_000;
+const RESULT_TIMEOUT_MS = 120_000;
 
 type Claimed = { round: string; owner: string; until: number } | null;
 type Counted = { value: number } | null;
@@ -48,18 +51,24 @@ async function race<T>(dir: string, mode: "claim" | "count"): Promise<T[]> {
     }
     await Promise.all(children.map((child) => child.exited));
   };
+  const ready = (): number => files(barrier).filter((name) => name.startsWith("ready-")).length;
+  const exited = (): string =>
+    children
+      .filter((child) => child.exitCode !== null)
+      .map((child) => `pid ${child.pid} exited ${child.exitCode}`)
+      .join(", ");
   try {
-    if (
-      !(await waitFor(
-        () => files(barrier).filter((name) => name.startsWith("ready-")).length === CLIENTS,
-        30_000,
-      ))
-    ) {
-      throw new Error("not every client reached the ready barrier");
+    if (!(await waitFor(() => ready() === CLIENTS || exited() !== "", BARRIER_TIMEOUT_MS))) {
+      throw new Error(
+        `not every client reached the ready barrier: ${ready()}/${CLIENTS} ready; ${exited() || "none exited"}`,
+      );
     }
+    if (exited() !== "") throw new Error(`a client exited before go: ${exited()}`);
     writeFileSync(join(barrier, "go"), "");
-    if (!(await waitFor(() => files(out).length === CLIENTS, 30_000))) {
-      throw new Error("not every client wrote its result");
+    if (!(await waitFor(() => files(out).length === CLIENTS, RESULT_TIMEOUT_MS))) {
+      throw new Error(
+        `not every client wrote its result: ${files(out).length}/${CLIENTS} results; ${exited() || "none exited"}`,
+      );
     }
     await Promise.all(children.map((child) => child.exited));
     return files(out)
@@ -107,4 +116,4 @@ test("20 clients ready/go: one claim winner and the counter exactly 1..20", asyn
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-}, 120_000);
+}, 240_000);

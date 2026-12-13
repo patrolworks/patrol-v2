@@ -178,11 +178,11 @@ test("startApiServer creates a missing token file (0600) and listens with it", a
   }
 });
 
-test("serve creates the token through ensureApiToken on first start (the caller is wired)", async () => {
+test("serve creates the token and serves the wired real board", async () => {
   const r = rig();
   let child: ChildProcess | undefined;
   try {
-    const closed = spawnServe(r.file).then((spawned) => spawned);
+    const closed = spawnServe(r.file, join(r.home, "patrol.db")).then((spawned) => spawned);
     const spawned = await closed;
     child = spawned.child;
     const port = await spawned.port;
@@ -198,7 +198,8 @@ test("serve creates the token through ensureApiToken on first start (the caller 
     const board = await call(port, "/board");
     expect(board.status).toBe(401);
     const authed = await call(port, "/board", { authorization: `Bearer ${loaded.token}` });
-    expect(authed.status).toBe(503);
+    expect(authed.status).toBe(200);
+    expect(JSON.parse(authed.body)).toEqual({ cards: [] });
 
     child.kill("SIGTERM");
     expect((await spawned.closed).code).toBe(0);
@@ -209,14 +210,22 @@ test("serve creates the token through ensureApiToken on first start (the caller 
   }
 }, 60_000);
 
-function spawnServe(tokenFile: string): Promise<{
+function spawnServe(
+  tokenFile: string,
+  database: string,
+): Promise<{
   child: ChildProcess;
   port: Promise<number>;
   closed: Promise<{ code: number | null }>;
 }> {
   const child = spawn(process.execPath, [MAIN_TS, "serve"], {
     cwd: REPO_ROOT,
-    env: { ...process.env, PATROL_API_TOKEN_FILE: tokenFile, PATROL_API_PORT: "0" },
+    env: {
+      ...process.env,
+      PATROL_API_TOKEN_FILE: tokenFile,
+      PATROL_API_PORT: "0",
+      PATROL_DB: database,
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let stdoutText = "";

@@ -229,7 +229,7 @@ export type ApiStart =
 export async function startApiServer(
   tokenFile: string | undefined,
   portText: string | undefined,
-  deps?: { doctor?: ApiDoctorProvider | undefined },
+  deps?: { doctor?: ApiDoctorProvider | undefined; board?: BoardReader | undefined },
 ): Promise<ApiStart> {
   const portValue = portText ?? "0";
   if (
@@ -246,6 +246,7 @@ export async function startApiServer(
     token: ensured.token,
     port: Number(portValue),
     doctor: deps?.doctor,
+    board: deps?.board,
   });
   return { kind: "listening", handle };
 }

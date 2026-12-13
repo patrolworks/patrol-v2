@@ -173,6 +173,10 @@ export class LocalWorktree implements TurnRuntime {
     return data;
   }
 
+  workspace(name: string): string {
+    return this.sandbox(name).dir;
+  }
+
   async startTurn(
     name: string,
     turnId: string,

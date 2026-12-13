@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type AgentRuntime, DisabledRuntime } from "@patrolworks/orchestrator";
+import {
+  type AgentRuntime,
+  DisabledRuntime,
+  openStore,
+  type Store,
+  StoreBoard,
+} from "@patrolworks/orchestrator";
 import { ConsoleSink, writeInvalidArguments } from "@patrolworks/platform";
 import { startApiServer } from "./api-server.ts";
 import { doctorChecks, run } from "./cli.ts";
@@ -31,20 +37,37 @@ if (argv[0] === "serve") {
     writeInvalidArguments(sink);
     process.exit(2);
   }
-  // The board reader is not wired here yet: its real implementation lands with F1b, so the board routes
-  // answer 503 explicitly instead of pretending to serve data. Doctor checks run in-process.
+  // The daemon is the store's one writer: it opens the writer (which migrates), then a read-only handle for the
+  // board. Both close on shutdown; the board routes read only through the read-only handle (B5, T11).
+  const database =
+    process.env.PATROL_DB ?? join(process.env.HOME ?? "", ".local", "share", "patrol", "patrol.db");
+  let writer: Store;
+  let reader: Store;
+  try {
+    writer = openStore(database, { nowMs: Date.now() });
+    reader = openStore(database, { readonly: true });
+  } catch {
+    sink.write("stderr", "refused: the store could not be opened\n");
+    process.exit(1);
+  }
+  const board = new StoreBoard(reader.q);
   const started = await startApiServer(
     process.env.PATROL_API_TOKEN_FILE,
     process.env.PATROL_API_PORT,
     {
       doctor: () => doctorChecks(deps),
+      board,
     },
   );
   if (started.kind === "refused-environment") {
+    writer.close();
+    reader.close();
     sink.write("stderr", "refused: invalid api server environment\n");
     process.exit(1);
   }
   if (started.kind === "refused-token") {
+    writer.close();
+    reader.close();
     sink.write("stderr", `refused: api token ${started.tokenKind}\n`);
     process.exit(1);
   }
@@ -54,7 +77,11 @@ if (argv[0] === "serve") {
     if (stopping) return;
     stopping = true;
     void started.handle.stop().then(
-      () => process.exit(0),
+      () => {
+        writer.close();
+        reader.close();
+        process.exit(0);
+      },
       () => process.exit(1),
     );
   };
