@@ -99,3 +99,21 @@ test("a group table that throws is a typed failure, never gone", () => {
   expect(() => port.groupAlive(child)).toThrow(/could not list the members/);
   expect(calls).toEqual([-4247]);
 });
+
+test("an EPERM with an exiting member is present, not a refusal (the macOS E flag)", () => {
+  const { port, calls } = epermPort(["?NE"]);
+  expect(port.groupAlive(groupChild(4247))).toBe(true);
+  expect(calls).toEqual([-4247]);
+});
+
+test("an EPERM with only zombies and exiting members keeps polling", () => {
+  const { port, calls } = epermPort(["Z", "E"]);
+  expect(port.groupAlive(groupChild(4248))).toBe(true);
+  expect(calls).toEqual([-4248]);
+});
+
+test("an EPERM with a live and an exiting member is still a typed failure", () => {
+  const { port, calls } = epermPort(["S", "?NE"]);
+  expect(() => port.groupAlive(groupChild(4249))).toThrow(/cannot signal/);
+  expect(calls).toEqual([-4249]);
+});

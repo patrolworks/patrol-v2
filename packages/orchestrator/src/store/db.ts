@@ -31,9 +31,9 @@ export type OpenOptions = {
   nowMs?: number;
 };
 
-type Migration = { version: number; name: string; sql: string };
+export type Migration = { version: number; name: string; sql: string };
 
-const MIGRATIONS: readonly Migration[] = [
+export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
     name: "0001_init",
@@ -83,6 +83,35 @@ create table counters (
   key text primary key,
   value integer not null
 );
+`,
+  },
+  {
+    version: 2,
+    name: "0002_reconcile",
+    sql: `
+alter table cards add column brief text not null default '';
+alter table cards add column base_sha text not null default '';
+alter table cards add column blocked_reason text;
+alter table rounds add column stage text not null default 'spec';
+alter table rounds add column slot text not null default 'A';
+alter table rounds add column infra_retry integer not null default 0;
+create unique index rounds_card_stage_attempt on rounds (card_id, stage, attempt);
+alter table turns add column stage text not null default 'spec';
+alter table turns add column candidate text not null default 'A';
+alter table turns add column infra_retry integer not null default 0;
+alter table turns add column result_status text;
+alter table turns add column sandbox text;
+alter table turns add column pid integer;
+alter table turns add column identity text;
+create table requests (
+  id text primary key,
+  kind text not null,
+  payload text not null,
+  result text not null,
+  applied_at_ms integer not null,
+  created_at_ms integer not null
+);
+create index events_card_seq on events (card_id, seq);
 `,
   },
 ];

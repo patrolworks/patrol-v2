@@ -146,6 +146,8 @@ export class RealProcessPort implements ProcessPort {
         if (stats === null) return false;
         const live = stats.filter((stat) => !stat.startsWith("Z") && !stat.startsWith("X"));
         if (live.length === 0) return false;
+        // macOS marks a member trying to exit with the E flag (for example `?NE`); it is present, keep polling.
+        if (live.every((stat) => stat.includes("E"))) return true;
         throw new Error(`process group ${pid} has members the process cannot signal`, {
           cause: error,
         });

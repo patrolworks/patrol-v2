@@ -24,6 +24,7 @@ export async function assertRuntimeContract(
       ],
       5_000,
     );
+    expect(runtime.workspace(spec.name).length).toBeGreaterThan(0);
     const running = await runtime.turnState(spec.name, "t1");
     expect(running.state).toBe("running");
     expect(running.started).not.toBeNull();
@@ -39,6 +40,7 @@ export async function assertRuntimeContract(
     await runtime.destroy(spec.name);
   }
   expect((await runtime.turnState(spec.name, "t1")).state).toBe("missing");
+  expect(() => runtime.workspace(spec.name)).toThrow();
   // The destroy released the name: a second sandbox with the same name is possible.
   await runtime.create(spec);
   await runtime.destroy(spec.name);
