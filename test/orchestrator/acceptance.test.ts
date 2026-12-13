@@ -398,7 +398,8 @@ test("a secret crossing the truncation boundary never survives as a fragment (au
     expect(report.ok).toBe(false);
     for (const gate of report.gates) {
       expect(gate.reason ?? "").not.toContain(SECRET);
-      expect(gate.reason ?? "").not.toContain("synthetic-secret");
+      // Even a 4-char fragment must be gone: cutting before redacting would leave "synt" behind (codex R2).
+      expect(gate.reason ?? "").not.toContain(SECRET.slice(0, 4));
       expect((gate.reason ?? "").length).toBeLessThanOrEqual(300);
     }
     if (report.evidence !== null) {
@@ -427,6 +428,22 @@ test("the script entrypoint reports a redacted cause instead of discarding it (a
     expect(stderr).toContain("cause:");
     expect(stderr).not.toContain(secretName);
     expect(stderr).not.toContain("sk-ant-oat01-");
+  } finally {
+    r.cleanup();
+  }
+}, 180_000);
+
+test("a secret inside a failing git path never reaches the report (audit #53 R2, git path)", async () => {
+  const SECRET = "synthetic-secret-value-1234567890";
+  const r = rig({ secrets: [SECRET] });
+  try {
+    const missing = join(r.root, SECRET);
+    const report = await runAcceptance({ ...r.deps, targetRepo: missing });
+    expect(report.ok).toBe(false);
+    for (const gate of report.gates) {
+      expect(gate.reason ?? "").not.toContain(SECRET);
+      expect(gate.reason ?? "").not.toContain(SECRET.slice(0, 4));
+    }
   } finally {
     r.cleanup();
   }

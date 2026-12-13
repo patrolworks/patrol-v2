@@ -55,6 +55,7 @@ const repoRoot = resolve(import.meta.dir, "..");
 const evidencePath = resolve(out);
 let tempRoot: string | null = null;
 let knownSecrets: readonly string[] = [];
+let secretsReadable = true;
 
 try {
   tempRoot = mkdtempSync(join(tmpdir(), "patrol-f1d-acceptance-"));
@@ -71,12 +72,15 @@ try {
   // opt-in there before the harness reads it. The harness itself never writes the record, and the real
   // acceptance run requires an operator-recorded opt-in and writes none.
   recordOptIn(operatorHome, checkout.topLevel, checkout.root);
-  const secretSource = new FileSecretSource(operatorHome);
-  const secretRead = await secretSource.read();
+  // One read of the secret source, shared by the logger and the catch below (codex #53): a second read
+  // could fold differently, and a failed read must close the output — fixed line only, never a cause
+  // redacted with an empty guess at the secret list.
+  const secretRead = await new FileSecretSource(operatorHome).read();
+  secretsReadable = secretRead.kind !== "failure";
   knownSecrets = secretRead.kind === "values" ? secretRead.values : [];
   const logger = await createLogger({
     home: operatorHome,
-    source: secretSource,
+    source: { read: async () => secretRead },
     sink,
     withheld: () => writeWithheld(sink),
   });
@@ -104,9 +108,11 @@ try {
 } catch (error) {
   // The fixed line stays fixed; the cause rides next to it, redacted whole before any cut (audit #53 R3).
   sink.write("stderr", "acceptance harness failed before completing its gates\n");
-  const message = error instanceof Error ? error.message : String(error);
-  const firstLine = message.split("\n")[0] ?? "";
-  sink.write("stderr", `cause: ${redact(firstLine, knownSecrets)}\n`);
+  if (secretsReadable) {
+    const message = error instanceof Error ? error.message : String(error);
+    const firstLine = message.split("\n")[0] ?? "";
+    sink.write("stderr", `cause: ${redact(firstLine, knownSecrets)}\n`);
+  }
   if (!keep && tempRoot !== null) rmSync(tempRoot, { recursive: true, force: true });
   process.exit(1);
 }
