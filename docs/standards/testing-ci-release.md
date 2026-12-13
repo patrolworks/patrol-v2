@@ -247,15 +247,17 @@ use.
 
 **Rule.** The **Lesson and retrospective** section of the pull request body is either `none` or one or more
 `- Lesson:` / `- Seen again:` lines. Each line carries its citation as a backticked text, which must appear verbatim
-inside the Lessons section of a file under `docs/standards/`, or as a `path#anchor` whose heading exists under that
-section. Free prose is not a citation.
+inside the Lessons section of a file under `docs/standards/`, or as a `path#anchor` whose heading exists in the Lessons
+section of that same file. HTML comments are dropped before the section is read, so the template's own commented
+guidance does not count as a claim. Free prose is not a citation.
 
 **Why.** PR #9 returned because its body claimed C7 (Seen again, class 17) and class 21 in
 `STANDARDS.md#lessons` while the standards had no diff. The rule already existed; it was checked by hand.
 
 **Check.** `scripts/ci/check-lesson.ts` reads the body from the environment and fails with the diagnostic that names
 the uncited Lesson. `test/ci/checks.test.ts` proves it on a temporary body against the real standards: an uncited
-Lesson, free prose and a missing section each fail, and an existing Lesson passes.
+Lesson, free prose, a missing section and an anchor that exists only in another standards file each fail, and an
+existing Lesson, a same-file anchor and the template's commented guidance above `none` pass.
 
 ### T17. The Seen red table cites lines of the head
 

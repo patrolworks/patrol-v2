@@ -154,6 +154,14 @@ const SCRIPTS: Guard[] = [
       { file: "test/ci/checks.test.ts", case: "a Lesson the body cites but nobody wrote fails" },
       { file: "test/ci/checks.test.ts", case: "a Lesson section of free prose fails" },
       { file: "test/ci/checks.test.ts", case: "a body with no Lesson section fails" },
+      {
+        file: "test/ci/checks.test.ts",
+        case: "an anchor that exists only in another standards file fails",
+      },
+      {
+        file: "test/ci/checks.test.ts",
+        case: "the template's commented guidance above none passes",
+      },
     ],
   },
   {

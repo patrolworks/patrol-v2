@@ -248,6 +248,40 @@ describe("Lesson gate", () => {
       1,
       "exactly one '## Lesson and retrospective' section",
     ));
+  test("an anchor that exists only in another standards file fails", () => {
+    const dir = join(scratch, `lesson${serial++}`);
+    mkdirSync(join(dir, "docs/standards"), { recursive: true });
+    writeFileSync(
+      join(dir, "docs/standards/a.md"),
+      "# A\n\n## Lessons\n\n### 2026-12-13: the alpha lesson\n",
+    );
+    writeFileSync(
+      join(dir, "docs/standards/b.md"),
+      "# B\n\n## Lessons\n\n### 2026-12-13: the beta lesson\n",
+    );
+    expectCheck(
+      run(c, [dir], {
+        PR_BODY: lesson("- Seen again: `docs/standards/b.md#2026-12-13-the-alpha-lesson`"),
+      }),
+      1,
+      "the anchor #2026-12-13-the-alpha-lesson is not a heading under Lessons in docs/standards/b.md",
+    );
+    expectCheck(
+      run(c, [dir], {
+        PR_BODY: lesson("- Seen again: `docs/standards/a.md#2026-12-13-the-alpha-lesson`"),
+      }),
+      0,
+      "0 errors",
+    );
+  });
+  test("the template's commented guidance above none passes", () =>
+    expectCheck(
+      run(c, [REPO], {
+        PR_BODY: `## Lesson and retrospective (if fixing a returned review)\n\n<!--\nThe Lesson or the Seen again\nline, or "none".\n-->\n\nnone\n`,
+      }),
+      0,
+      "0 errors",
+    ));
 });
 
 describe("Seen red table", () => {

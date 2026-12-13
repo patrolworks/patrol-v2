@@ -31,12 +31,15 @@ function slug(heading: string): string {
     .replaceAll(" ", "-");
 }
 
-type Lessons = { text: string; anchors: Set<string> };
+type Lessons = { text: string; anchors: Map<string, Set<string>> };
 
-/** The text and the heading anchors of every "## Lessons" section under docs/standards/. */
+/**
+ * The text and the heading anchors of every "## Lessons" section under docs/standards/, the anchors per file: an
+ * anchor exists in the file that was cited, not in any file.
+ */
 function lessons(): Lessons {
   const text: string[] = [];
-  const anchors = new Set<string>();
+  const anchors = new Map<string, Set<string>>();
   if (!existsSync(STANDARDS) || !statSync(STANDARDS).isDirectory())
     throw new Error(`${relative(root, STANDARDS)} is not a directory`);
   for (const name of readdirSync(STANDARDS).sort()) {
@@ -44,27 +47,33 @@ function lessons(): Lessons {
     let inside = false;
     let fenced = false;
     const lines: string[] = [];
+    const found = new Set<string>();
     for (const line of readFileSync(join(STANDARDS, name), "utf8").split(/\r?\n/)) {
       if (/^(```|~~~)/.test(line)) fenced = !fenced;
       if (!fenced && line.startsWith("## ")) {
         inside = line.slice(3).trim() === "Lessons";
-        if (inside) anchors.add("lessons");
+        if (inside) found.add("lessons");
         continue;
       }
       if (!inside) continue;
       lines.push(line);
       if (fenced || !line.startsWith("#")) continue;
-      const heading = line.replace(/^#+/, "").trim();
-      anchors.add(slug(heading));
+      found.add(slug(line.replace(/^#+/, "").trim()));
     }
-    if (lines.length > 0) text.push(lines.join("\n"));
+    if (lines.length === 0) continue;
+    anchors.set(join("docs/standards", name), found);
+    text.push(lines.join("\n"));
   }
   return { text: text.join("\n"), anchors };
 }
 
-/** The lines of the body's Lesson section, or null when the body has no such section or more than one. */
+/**
+ * The lines of the body's Lesson section, or null when the body has no such section or more than one. HTML comments
+ * are dropped first: the template's own commented guidance sits above the word `none`.
+ */
 function section(body: string): string[] | null {
-  const lines = body.replace(/\r\n/g, "\n").split("\n");
+  const uncommented = body.replace(/\r\n/g, "\n").replace(/<!--[\s\S]*?-->/g, "");
+  const lines = uncommented.split("\n");
   const starts = lines.flatMap((line, index) => (line.trim().startsWith(SECTION) ? [index] : []));
   if (starts.length !== 1) return null;
   const found: string[] = [];
@@ -126,18 +135,21 @@ function main(): number {
     for (const citation of citations(where, value, errors)) {
       const anchor = /^(?<path>[\w./-]+)#(?<anchor>[\w-]+)$/.exec(citation);
       if (anchor?.groups !== undefined) {
-        const path = join(root, anchor.groups.path as string);
+        const name = anchor.groups.path as string;
+        const path = join(root, name);
         if (!existsSync(path)) {
-          errors.push(`${where}: '${citation}' names ${anchor.groups.path}, which does not exist`);
+          errors.push(`${where}: '${citation}' names ${name}, which does not exist`);
           continue;
         }
-        if (!relative(root, path).startsWith("docs/standards/")) {
+        const key = relative(root, path).replaceAll("\\", "/");
+        if (!key.startsWith("docs/standards/")) {
           errors.push(`${where}: '${citation}' is outside docs/standards`);
           continue;
         }
-        if (!corpus.anchors.has(anchor.groups.anchor as string))
+        const anchors = corpus.anchors.get(key) ?? new Set<string>();
+        if (!anchors.has(anchor.groups.anchor as string))
           errors.push(
-            `${where}: the anchor #${anchor.groups.anchor} is not a heading under Lessons in ${anchor.groups.path}`,
+            `${where}: the anchor #${anchor.groups.anchor} is not a heading under Lessons in ${name}`,
           );
         continue;
       }
