@@ -1,0 +1,21 @@
+# The secret gate, ported from v0 (ADR 0001). Extends gitleaks' default rules with the shapes v0 leaked before:
+# database URLs with credentials, secret-bearing environment assignments and home paths. CI runs it on the tree
+# (gitleaks dir) and on the commit range (gitleaks git), and proves a synthetic leak fails with its rule id.
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "database-url-with-credentials"
+description = "A database URL that carries a user and a password"
+regex = '''(?i)\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis)://[^\s:/@$]+:[^\s@/$]{20,}@'''
+
+[[rules]]
+id = "secret-environment-assignment"
+description = "A secret-bearing environment assignment"
+regex = '''(?i)\b(?:BETTER_AUTH_SECRET|SESSION_SECRET|SECRET_KEY|PATROL_[A-Z0-9_]*_DATABASE_URL|DATABASE_URL)\s*=\s*[^\s"']{8,}'''
+
+[[rules]]
+id = "private-home-path"
+description = "An absolute home path from a developer machine"
+regex = '''/(?:Users|home)/[A-Za-z0-9._-]+/'''

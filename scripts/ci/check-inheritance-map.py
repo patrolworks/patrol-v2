@@ -15,6 +15,8 @@ import sys
 ROOT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 ADR = ROOT / "docs/adr/0001-restart-and-inheritance-map.md"
 INTERNAL = {"kernel", "orchestrator", "platform", "contract", "testing", "apps/patrol", "apps/shell", "content/personas"}
+# Repository files outside the packages: documentation, workflows and templates, and root files (tooling, configs).
+REPOSITORY = {"docs", ".github", "root"}
 EXTENSIONS = {"omni", "tracepatrol", "contextpatrol"}
 HEADER = ["source", "decision", "destination", "phase", "note"]
 SOURCE = re.compile(r"^`(?P<path>[^`:\s]+):(?P<start>\d+)-(?P<end>\d+)`$")
@@ -42,7 +44,7 @@ def check_row(where: str, row: list[str], errors: list[str]) -> tuple[str, str, 
     if not note:
         errors.append(f"{where}: empty note")
     if decision in ("port", "rewrite"):
-        if dest not in INTERNAL:
+        if dest not in INTERNAL | REPOSITORY:
             errors.append(f"{where}: {decision} to '{dest}', which is not a package of this repository")
         if not PHASES.match(phase):
             errors.append(f"{where}: {decision} needs a phase F<n>[, F<n>], found '{phase}'")

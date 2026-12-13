@@ -88,6 +88,9 @@ def main() -> int:
         case("map: a duplicated source fails", m,
              [map_root(tmp, lambda t: t.replace(first_row(t), first_row(t) + "\n" + first_row(t), 1))], 1,
              "appears twice")
+        case("map: a rewrite to an invented destination fails", m,
+             [map_root(tmp, lambda t: t.replace(" | rewrite | docs | F0 | ", " | rewrite | wiki | F0 | ", 1))], 1,
+             "rewrite to 'wiki', which is not a package of this repository")
         case("map: a port to an extension fails", m,
              [map_root(tmp, lambda t: t.replace(" | port | platform | F0 | ", " | port | omni | F0 | ", 1))], 1,
              "which is not a package of this repository")

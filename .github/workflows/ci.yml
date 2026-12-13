@@ -41,7 +41,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
       - name: scan the tree
         run: |
-          "$RUNNER_TEMP/gitleaks" dir . --redact --no-banner --exit-code 1
+          "$RUNNER_TEMP/gitleaks" dir . --config .gitleaks.toml --redact --no-banner --exit-code 1
       - name: scan the commit range
         env:
           EVENT: ${{ github.event_name }}
@@ -55,7 +55,26 @@ jobs:
             range="$BASE..$HEAD"
           fi
           echo "range: $range"
-          "$RUNNER_TEMP/gitleaks" git . --log-opts="$range" --redact --no-banner --exit-code 1
+          "$RUNNER_TEMP/gitleaks" git . --config .gitleaks.toml --log-opts="$range" --redact --no-banner --exit-code 1
+      - name: the v0 rules catch a synthetic leak (exit code and rule id)
+        run: |
+          set -euo pipefail
+          scratch="$RUNNER_TEMP/leak"
+          mkdir -p "$scratch"
+          # Built at run time, so no tracked file holds the synthetic value.
+          password="$(head -c 24 /dev/zero | tr '\0' 'x')"
+          printf '%s=%s\n' "DATABASE""_URL" "postgres://user:${password}@host/db" > "$scratch/app.env"
+          set +e
+          "$RUNNER_TEMP/gitleaks" dir "$scratch" --config .gitleaks.toml --no-banner --exit-code 1 \
+            --report-format json --report-path "$RUNNER_TEMP/leak.json"
+          code=$?
+          set -e
+          test "$code" -eq 1 || { echo "gitleaks exited $code on a synthetic leak, expected 1"; exit 1; }
+          jq -e 'any(.[]; .RuleID == "secret-environment-assignment")' "$RUNNER_TEMP/leak.json" >/dev/null \
+            || { echo "the synthetic leak was not reported as secret-environment-assignment"; exit 1; }
+          jq -e 'any(.[]; .RuleID == "database-url-with-credentials")' "$RUNNER_TEMP/leak.json" >/dev/null \
+            || { echo "the synthetic leak was not reported as database-url-with-credentials"; exit 1; }
+          echo "synthetic leak: exit 1, both v0 rules reported"
 
   markdown:
     name: markdown (lint and links)
