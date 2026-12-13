@@ -264,6 +264,9 @@ lessons are added below them.
 - **Check.** A test where the probe throws ends in a named failure or the fallback action, never in success.
 - **Seen again (F1b2a, PR #40):** a missing or unreadable output became an empty string, so the plan gate passed
   with no requirements; a missing required output is a typed gate failure, and a plan without an R-id is refused.
+- **Seen again (F1b2a, PR #40, the E2E flake):** an `EPERM` from a group whose member was trying to exit (macOS
+  stat `?NE`, the `E` flag) read as an unprovable live group and refused the stop; an exiting member is present and
+  is polled, and only a non-exiting member the process cannot signal is a typed refusal.
 - **Seen again (F1b1, PR #23):** a failed `ps` or an `EPERM` on the group probe read as "gone", so a stop could
   report success with the group alive; the probe is a typed `group` refusal, and a group whose identity cannot be
   proven is never signalled.
