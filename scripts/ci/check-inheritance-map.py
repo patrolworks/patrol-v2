@@ -1,9 +1,13 @@
 """The inheritance-map gate (ADR 0001, rule A20).
 
-Fails when a map row is malformed, when a source appears twice, or when a package or app directory exists
-without a port or rewrite row (or a "New packages" row) naming it as its destination.
+Every row of every table under "## The map" is validated; a row that does not parse is an error, never skipped.
+Fails when a row is malformed, when a source appears twice in a section, when a port or rewrite row has no phase or
+an external destination, or when a package or app directory exists without a port, rewrite or New packages row
+naming it as its destination.
 Usage: python3 -I scripts/ci/check-inheritance-map.py [repository root]
 """
+from __future__ import annotations
+
 import pathlib
 import re
 import sys
@@ -12,52 +16,96 @@ ROOT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 ADR = ROOT / "docs/adr/0001-restart-and-inheritance-map.md"
 INTERNAL = {"kernel", "orchestrator", "platform", "contract", "testing", "apps/patrol", "apps/shell", "content/personas"}
 EXTENSIONS = {"omni", "tracepatrol", "contextpatrol"}
-DECISIONS = {"port", "rewrite", "do not bring"}
-ROW = re.compile(r"^\| `(?P<path>[^`:]+):(?P<start>\d+)-(?P<end>\d+)` \| (?P<decision>[^|]+?) \| (?P<dest>[^|]+?) \| (?P<phase>[^|]+?) \| (?P<note>[^|]+?) \|$")
-PHASE = re.compile(r"^(F\d(, F\d)*|-)$")
+HEADER = ["source", "decision", "destination", "phase", "note"]
+SOURCE = re.compile(r"^`(?P<path>[^`:\s]+):(?P<start>\d+)-(?P<end>\d+)`$")
+PHASES = re.compile(r"^F\d(, F\d)*$")
+
+
+def cells(line: str) -> list[str] | None:
+    """The cells of a Markdown table row, or None when the line is not a well-formed row."""
+    if not (line.startswith("|") and line.endswith("|")):
+        return None
+    return [cell.strip() for cell in line[1:-1].split("|")]
+
+
+def check_row(where: str, row: list[str], errors: list[str]) -> tuple[str, str, str] | None:
+    if len(row) != len(HEADER):
+        errors.append(f"{where}: {len(row)} cells, expected {len(HEADER)}")
+        return None
+    source, decision, dest, phase, note = row
+    match = SOURCE.match(source)
+    if match is None:
+        errors.append(f"{where}: source must be `path:start-end` in backticks")
+        return None
+    if int(match["start"]) < 1 or int(match["end"]) < int(match["start"]):
+        errors.append(f"{where}: bad line range")
+    if not note:
+        errors.append(f"{where}: empty note")
+    if decision in ("port", "rewrite"):
+        if dest not in INTERNAL:
+            errors.append(f"{where}: {decision} to '{dest}', which is not a package of this repository")
+        if not PHASES.match(phase):
+            errors.append(f"{where}: {decision} needs a phase F<n>[, F<n>], found '{phase}'")
+    elif decision == "do not bring":
+        if dest not in EXTENSIONS | {"-"}:
+            errors.append(f"{where}: 'do not bring' names '{dest}'; use an extension or -")
+        if not (phase == "-" or PHASES.match(phase)):
+            errors.append(f"{where}: phase '{phase}' is not F<n>[, F<n>] or -")
+    else:
+        errors.append(f"{where}: decision '{decision}' is not port, rewrite or do not bring")
+    return match["path"], decision, dest
 
 
 def main() -> int:
+    if not ADR.is_file():
+        print(f"inheritance map: {ADR} is missing")
+        return 1
     errors: list[str] = []
-    text = ADR.read_text(encoding="utf-8")
     destinations: set[str] = set()
-    seen: set[str] = set()
-    section = ""
+    lines = ADR.read_text(encoding="utf-8").splitlines()
     rows = 0
-    for number, line in enumerate(text.splitlines(), 1):
+    part = ""
+    section = ""
+    seen: set[tuple[str, str]] = set()
+    expect_header = False
+    for number, line in enumerate(lines, 1):
+        where = f"line {number}"
+        if line.startswith("## "):
+            part, section = line[3:].strip(), ""
+            continue
         if line.startswith("### "):
             section = line[4:].strip()
-        if line.startswith("| `"):
-            match = ROW.match(line)
-            if match is None:
-                errors.append(f"line {number}: malformed map row")
-                continue
-            rows += 1
-            key = f"{section}:{match['path']}"
-            if key in seen:
-                errors.append(f"line {number}: {match['path']} appears twice in {section}")
-            seen.add(key)
-            decision, dest, phase = match["decision"], match["dest"], match["phase"]
-            if int(match["start"]) < 1 or int(match["end"]) < int(match["start"]):
-                errors.append(f"line {number}: bad line range")
-            if decision not in DECISIONS:
-                errors.append(f"line {number}: decision '{decision}' is not port, rewrite or do not bring")
-            if not PHASE.match(phase):
-                errors.append(f"line {number}: phase '{phase}' is not F<n>[, F<n>] or -")
-            if decision in ("port", "rewrite"):
-                if dest not in INTERNAL:
-                    errors.append(f"line {number}: {decision} to '{dest}', which is not a package of this repository")
-                destinations.add(dest)
-            elif dest not in EXTENSIONS | {"-"}:
-                errors.append(f"line {number}: 'do not bring' names '{dest}'; use an extension or -")
-    new_section = text.split("## New packages", 1)
-    if len(new_section) == 2:
-        for line in new_section[1].split("\n## ", 1)[0].splitlines():
-            cell = line.split("|")[1].strip() if line.startswith("| ") else ""
-            if cell and cell not in ("package", "---"):
-                if cell not in INTERNAL:
-                    errors.append(f"New packages: '{cell}' is not a known package")
-                destinations.add(cell)
+            expect_header = part == "The map"
+            continue
+        row = cells(line)
+        if part == "New packages" and row is not None and row[0] not in ("package", "---"):
+            if row[0] not in INTERNAL:
+                errors.append(f"{where}: New packages names '{row[0]}', not a known package")
+            destinations.add(row[0])
+        if part != "The map" or section == "":
+            continue
+        if line.strip() == "" or not line.lstrip().startswith("|"):
+            continue
+        if row is None:
+            errors.append(f"{where}: a table line that is not a row")
+            continue
+        if expect_header:
+            if row != HEADER:
+                errors.append(f"{where}: the table header must be {' | '.join(HEADER)}")
+            expect_header = False
+            continue
+        if all(set(cell) <= {"-", ":"} and cell for cell in row):
+            continue
+        rows += 1
+        checked = check_row(where, row, errors)
+        if checked is None:
+            continue
+        path, decision, dest = checked
+        if (section, path) in seen:
+            errors.append(f"{where}: {path} appears twice in '{section}'")
+        seen.add((section, path))
+        if decision in ("port", "rewrite"):
+            destinations.add(dest)
     if rows == 0:
         errors.append("the map has no rows")
     present: set[str] = set()
