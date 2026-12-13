@@ -175,6 +175,10 @@ lessons are added below them.
 - **Context.** The supervisor stored only a PID and used `kill(-pgid, 0)` as proof of ownership.
 - **Rule.** A11.
 - **Check.** A fake group whose recorded identity changes after spawn is never signalled.
+- **Seen again (F1b1, PR #23):** the leader exit was read as group teardown, so a child in the group survived a
+  stop; the stop checks the owned group after the leader exits and proves it gone. The harness/spec env could also
+  override the temporary HOME; the reserved variables are composed last, and the test reads the child's effective
+  HOME.
 
 ### 2026-12-12: a test shared state the real command does not (v0 PR #3)
 
