@@ -55,7 +55,16 @@ jobs:
             range="$BASE..$HEAD"
           fi
           echo "range: $range"
-          "$RUNNER_TEMP/gitleaks" git . --config .gitleaks.toml --log-opts="$range" --redact --no-banner --exit-code 1
+          set +e
+          "$RUNNER_TEMP/gitleaks" git . --config .gitleaks.toml --log-opts="$range" --redact --no-banner --exit-code 1 \
+            --report-format json --report-path "$RUNNER_TEMP/range.json"
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            # Where, never what: the rule, the commit, the file and the line of each finding.
+            jq -r '.[] | "finding: \(.RuleID) \(.Commit) \(.File):\(.StartLine)"' "$RUNNER_TEMP/range.json" || true
+            exit "$code"
+          fi
       - name: the v0 rules catch a synthetic leak (exit code and rule id)
         run: |
           set -euo pipefail
