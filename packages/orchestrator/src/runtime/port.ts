@@ -70,7 +70,8 @@ export class RuntimeRefusal extends Error {
  * implementation; the fake is in `packages/testing`.
  */
 export interface AgentRuntime {
-  readonly mode: "local-trusted";
+  /** The isolation the runtime declares. The F1 runtime is `local-trusted`; the off switch is `disabled`. */
+  readonly mode: "local-trusted" | "disabled";
   create(spec: SandboxSpec): Promise<void>;
   putFile(name: string, path: string, data: Uint8Array): Promise<void>;
   getFile(name: string, path: string, maxBytes: number): Promise<Uint8Array>;

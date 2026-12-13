@@ -20,6 +20,9 @@ const PATTERNS: [string, RegExp][] = [
   ["a Windows home path", /[A-Za-z]:\\\\?Users\\\\?[A-Za-z0-9._-]+/],
   ["a macOS temporary path", new RegExp(["/", "private/tmp/"].join(""))],
   ["a macOS per-user temporary folder", new RegExp(["/", "var/folders/"].join(""))],
+  // A shared temporary directory: that path belongs to the machine, not to the repository, and another process owns
+  // it. The leading class keeps a repository path such as `test/tmp/` from matching.
+  ["a shared temporary directory", new RegExp(["([^A-Za-z0-9._-]|^)", "/", "tmp/"].join(""))],
   ["a folder of the operator's home", /~\/(Development|Backups|Desktop|Documents|Downloads)\b/],
   ["the operator's Patrol data path", new RegExp(["~/", "\\.local/share/patrol"].join(""))],
 ];

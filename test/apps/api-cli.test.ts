@@ -15,6 +15,7 @@ function rig() {
     home,
     cwd: home,
     version: "0.0.0",
+    mode: "local-trusted" as "local-trusted" | "disabled",
     sink: {
       write(stream: "stdout" | "stderr", text: string) {
         lines.push({ stream, text });

@@ -1,14 +1,17 @@
 import { join, resolve } from "node:path";
-import type { CardSummary } from "@patrolworks/orchestrator";
+import type { AgentRuntime, CardSummary } from "@patrolworks/orchestrator";
 import {
   type Check,
+  checkoutOf,
   createLogger,
   doctorExit,
   FileSecretSource,
   type LogSink,
+  optInFor,
   parseConfig,
   patrolConfigDir,
   readConfig,
+  readTrust,
   renderDoctor,
   writeInvalidArguments,
   writeUsage,
@@ -16,10 +19,20 @@ import {
 } from "@patrolworks/platform";
 import { loadApiToken } from "./api-token.ts";
 
+/** What the doctor needs: the operator's home, the checkout the command runs in, and the runtime the root composed. */
+export type DoctorDeps = {
+  home: string;
+  cwd: string;
+  version: string;
+  mode: AgentRuntime["mode"];
+};
+
 export type CliDeps = {
   home: string;
   cwd: string;
   version: string;
+  /** The mode of the runtime the composition root would run a card with; the doctor reports it, never a literal. */
+  mode: AgentRuntime["mode"];
   sink: LogSink;
   /** The loopback API port, supplied by the composition root from `PATROL_API_PORT`; board/show require it. */
   apiPort?: string | undefined;
@@ -93,8 +106,47 @@ async function configProbe(home: string): Promise<Check> {
 }
 
 /** The typed doctor checks, shared by the local `doctor` command and the API doctor route. */
-export async function doctorChecks(home: string, version: string): Promise<Check[]> {
-  return [await configProbe(home), { name: "version", status: "yes", detail: version }];
+export async function doctorChecks(deps: DoctorDeps): Promise<Check[]> {
+  return [
+    await configProbe(deps.home),
+    modeProbe(deps.mode),
+    await trustProbe(deps.home, deps.cwd),
+    { name: "version", status: "yes", detail: deps.version },
+  ];
+}
+
+/**
+ * The runtime mode, taken from the composition root's runtime rather than written here: a mode this function chose
+ * itself could never fail. The only mode that can run a card in F1 is `local-trusted`; the off switch reports `no`
+ * and says which switch it is (issue #38, R1).
+ */
+function modeProbe(mode: AgentRuntime["mode"]): Check {
+  return mode === "local-trusted"
+    ? { name: "runtime", status: "yes", detail: mode }
+    : { name: "runtime", status: "no", detail: `${mode}: no runtime is wired` };
+}
+
+/**
+ * The operator's opt-in for the checkout the command runs in, matched by canonical path *and* the root commit the
+ * record names: a record for another repository, or for this path at another root, is `no`, never `yes`. Tri-state:
+ * an unreadable or malformed trust file is `unknown`, never an empty list, and a directory that is not a git
+ * repository is `unknown` too. The diagnostic never prints a path (T14).
+ */
+async function trustProbe(home: string, cwd: string): Promise<Check> {
+  const trust = await readTrust(home);
+  if (trust.kind === "invalid") return { name: "trust", status: "unknown", detail: trust.reason };
+  if (trust.kind === "absent")
+    return { name: "trust", status: "no", detail: "no repository opted in" };
+  const checkout = checkoutOf(cwd, home);
+  if (checkout === null)
+    return {
+      name: "trust",
+      status: "unknown",
+      detail: "the working directory is not a git repository",
+    };
+  return optInFor(trust.records, checkout.topLevel, checkout.root) === null
+    ? { name: "trust", status: "no", detail: "this checkout is not opted in" }
+    : { name: "trust", status: "yes", detail: "this checkout is opted in" };
 }
 
 async function doctor(args: readonly string[], deps: CliDeps): Promise<number> {
@@ -104,7 +156,12 @@ async function doctor(args: readonly string[], deps: CliDeps): Promise<number> {
   }
   const logger = await output(deps);
   if (logger.state === "closed") return 1;
-  const checks = await doctorChecks(deps.home, deps.version);
+  const checks = await doctorChecks({
+    home: deps.home,
+    cwd: deps.cwd,
+    version: deps.version,
+    mode: deps.mode,
+  });
   for (const line of renderDoctor(checks)) logger.write("stdout", `${line}\n`);
   return doctorExit(checks);
 }

@@ -112,3 +112,37 @@ test("a missing bundle directory is a typed failure, never an empty ok", async (
     "failure",
   );
 });
+
+test("a bundle with no manifest, or one that is not a manifest, is invalid-bundle (#33)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "patrol-persona-bundle-"));
+  try {
+    const write = (name: string, text: string): void => {
+      const dir = join(root, name);
+      mkdirSync(join(dir, "agents"), { recursive: true });
+      writeFileSync(join(dir, "agents", "developer.md"), "# developer\n");
+      if (text !== "") writeFileSync(join(dir, "plugin.json"), text);
+      return;
+    };
+
+    // No plugin.json at all: a bundle is the manifest plus its content, never content alone.
+    write("absent", "");
+    expect((await verifyPersonaBundle(join(root, "absent"))).kind).toBe("invalid-bundle");
+
+    // A plugin.json that does not parse, and one that parses into the wrong shape.
+    write("unparsable", "{not json");
+    expect((await verifyPersonaBundle(join(root, "unparsable"))).kind).toBe("invalid-bundle");
+    write("wrong-shape", JSON.stringify({ name: "Bad Name", version: "1", digest: "nope" }));
+    expect((await verifyPersonaBundle(join(root, "wrong-shape"))).kind).toBe("invalid-bundle");
+
+    // The control: the same tree with a well-formed manifest reaches the digest, so the cases above are about it.
+    const ok = JSON.stringify({
+      name: "developer",
+      version: "0.0.0",
+      digest: `sha256:${"a".repeat(64)}`,
+    });
+    write("well-formed", ok);
+    expect((await verifyPersonaBundle(join(root, "well-formed"))).kind).toBe("digest-mismatch");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -325,7 +325,7 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/config/src/repos.test.ts:1-49` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
 | `packages/config/src/versions.test.ts:1-49` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
 | `packages/config/src/versions.ts:1-49` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
-| `packages/config/src/workflows.ts:1-323` | port | orchestrator | F1 | stage and round configuration |
+| `packages/config/src/workflows.ts:1-323` | do not bring | - | - | the stage and round keys are not configuration in v1: the flow is fixed by ADR 0003, the handoff and the review attempt limit are the kernel's `Rules` argument (`packages/kernel/src/workflow.ts`, row 530), and the only configuration is `patrol.yaml` (row 108) |
 | `packages/host/package.json:1-20` | do not bring | - | - | package manifests are written new with the first code |
 | `packages/host/src/cli-board.ts:1-102` | rewrite | apps/patrol | F1 | the CLI over the API |
 | `packages/host/src/cli-doctor.ts:1-224` | rewrite | apps/patrol | F1 | the CLI over the API |

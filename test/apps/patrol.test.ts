@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "@patrolworks/patrol";
@@ -18,6 +18,7 @@ function rig() {
     home,
     cwd: home,
     version: "0.0.0",
+    mode: "local-trusted" as "local-trusted" | "disabled",
     sink: {
       write(stream: "stdout" | "stderr", text: string) {
         lines.push({ stream, text });
@@ -81,13 +82,111 @@ test("doctor is tri-state: a missing config is `no` and an unreadable one is `un
     expect(await run(["doctor"], r.deps)).toBe(1);
     expect(r.out("stdout")).toContain("no config");
     r.write(VALID);
-    expect(await run(["doctor"], r.deps)).toBe(0);
-    expect(r.out("stdout")).toContain("yes config");
     rmSync(r.config);
     mkdirSync(r.config);
     expect(await run(["doctor"], r.deps)).toBe(1);
     expect(r.out("stdout")).toContain("unknown config");
   } finally {
+    r.cleanup();
+  }
+});
+
+/** A real git checkout, so the doctor can match an opt-in by path and root commit. */
+function checkout(): { dir: string; root: string } {
+  const dir = mkdtempSync(join(tmpdir(), "patrol-doctor-repo-"));
+  const git = (args: readonly string[]): string => {
+    const done = Bun.spawnSync(["git", "-C", dir, ...args], {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { PATH: process.env.PATH ?? "", HOME: dir },
+    });
+    if (done.exitCode !== 0) throw new Error(done.stderr.toString());
+    return done.stdout.toString().trim();
+  };
+  git(["init", "-b", "main"]);
+  git(["config", "user.email", "test@example.test"]);
+  git(["config", "user.name", "test"]);
+  writeFileSync(join(dir, "a.txt"), "a\n");
+  git(["add", "a.txt"]);
+  git(["commit", "-m", "base"]);
+  mkdirSync(join(dir, "nested"), { recursive: true });
+  // The record stores the canonical path, which is what the runtime compares against.
+  return { dir: realpathSync(dir), root: git(["rev-list", "--max-parents=0", "HEAD"]) };
+}
+
+test("doctor reports the runtime mode the root composes, and `disabled` is `no`", async () => {
+  const r = rig();
+  try {
+    r.write(VALID);
+    expect(await run(["doctor"], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain("yes runtime: local-trusted");
+
+    // The off switch is the root's choice, and the doctor says so instead of printing a mode it chose itself.
+    r.deps.mode = "disabled";
+    expect(await run(["doctor"], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain("no runtime: disabled: no runtime is wired");
+  } finally {
+    r.cleanup();
+  }
+});
+
+test("doctor trusts the checkout it runs in, by path and root commit, and no other record", async () => {
+  const r = rig();
+  const mine = checkout();
+  const other = checkout();
+  const trust = join(r.home, ".config/patrol/trust.json");
+  const record = (path: string, root: string): void => {
+    mkdirSync(join(r.home, ".config/patrol"), { recursive: true });
+    writeFileSync(
+      trust,
+      `${JSON.stringify({ version: 1, records: [{ path, root }] }, null, 2)}\n`,
+      { mode: 0o600 },
+    );
+  };
+  try {
+    r.write(VALID);
+    r.deps.cwd = mine.dir;
+
+    // No opt-in at all.
+    expect(await run(["doctor"], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain("yes config");
+    expect(r.out("stdout")).toContain("no trust: no repository opted in");
+
+    // A record for another repository never gives `yes` for this one.
+    record(other.dir, other.root);
+    expect(await run(["doctor"], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain("no trust: this checkout is not opted in");
+
+    // The same path at another root is not this checkout either.
+    record(mine.dir, "a".repeat(40));
+    expect(await run(["doctor"], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain("no trust: this checkout is not opted in");
+
+    // This checkout, at its own root: opted in, and the report names no path.
+    record(mine.dir, mine.root);
+    expect(await run(["doctor"], r.deps)).toBe(0);
+    expect(r.out("stdout")).toContain("yes trust: this checkout is opted in");
+    expect(r.out("stdout")).not.toContain(mine.dir);
+
+    // A subdirectory is the same checkout, not a different one.
+    r.deps.cwd = join(mine.dir, "nested");
+    expect(await run(["doctor"], r.deps)).toBe(0);
+    expect(r.out("stdout")).toContain("yes trust: this checkout is opted in");
+    r.deps.cwd = mine.dir;
+
+    // A malformed file is unknown, never an empty list, and so is a directory that is not a checkout.
+    writeFileSync(trust, "{not json", { mode: 0o600 });
+    expect(await run(["doctor"], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain("unknown trust: trust.json is not JSON");
+    record(mine.dir, mine.root);
+    r.deps.cwd = r.home;
+    expect(await run(["doctor"], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain(
+      "unknown trust: the working directory is not a git repository",
+    );
+  } finally {
+    rmSync(mine.dir, { recursive: true, force: true });
+    rmSync(other.dir, { recursive: true, force: true });
     r.cleanup();
   }
 });
