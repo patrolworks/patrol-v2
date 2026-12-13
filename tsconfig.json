@@ -1,0 +1,29 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2022"],
+    "types": ["bun"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@patrolworks/kernel": ["packages/kernel/src/index.ts"],
+      "@patrolworks/orchestrator": ["packages/orchestrator/src/index.ts"],
+      "@patrolworks/platform": ["packages/platform/src/index.ts"],
+      "@patrolworks/testing": ["packages/testing/src/index.ts"],
+      "@patrolworks/patrol": ["apps/patrol/src/index.ts"]
+    }
+  },
+  "include": ["packages", "apps", "test", "scripts"]
+}

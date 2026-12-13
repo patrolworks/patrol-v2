@@ -1,0 +1,13 @@
+node_modules/
+.DS_Store
+coverage/
+dist/
+*.log
+.env
+.env.*
+!.env.example
+.vscode/
+.idea/
+*.tsbuildinfo
+evidence.json
+test/tmp/
