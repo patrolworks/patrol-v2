@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { lstat, mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { link, lstat, mkdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { absentAfterAncestors } from "@patrolworks/platform";
 
 /**
@@ -54,9 +54,11 @@ export async function loadApiToken(path: string): Promise<ApiTokenLoad> {
 }
 
 /**
- * Returns the existing token, or creates it exactly once: `O_EXCL` with `0600` under a parent chain whose first
- * existing ancestor is proven a directory. A malformed existing file is never overwritten. A lost create race
- * re-reads the winner's token, so concurrent first starts converge on one value.
+ * Returns the existing token, or creates it exactly once. The create is atomic (audit #44): the full token is
+ * written to a unique temporary file in the same directory, then `link(2)` publishes it — the target appears
+ * complete in one syscall or not at all, so a concurrent loser can never re-read a created-but-empty file as
+ * malformed. `link` failing with `EEXIST` means a concurrent first start won; the loser re-reads the winner's
+ * (complete) token. A malformed existing file is never overwritten.
  */
 export async function ensureApiToken(path: string): Promise<ApiTokenEnsure> {
   const loaded = await loadApiToken(path);
@@ -68,8 +70,14 @@ export async function ensureApiToken(path: string): Promise<ApiTokenEnsure> {
     return { kind: "failure" };
   }
   const token = randomBytes(32).toString("hex");
+  const tempPath = join(dirname(path), `.api-token.create-${randomBytes(16).toString("hex")}`);
   try {
-    await writeFile(path, `${token}\n`, { flag: "wx", mode: 0o600 });
+    await writeFile(tempPath, `${token}\n`, { flag: "wx", mode: 0o600 });
+  } catch {
+    return { kind: "failure" };
+  }
+  try {
+    await link(tempPath, path);
     return { kind: "ok", token, created: true };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") return { kind: "failure" };
@@ -77,6 +85,8 @@ export async function ensureApiToken(path: string): Promise<ApiTokenEnsure> {
     if (winner.kind === "ok") return { kind: "ok", token: winner.token, created: false };
     // "missing" here means the winner vanished between the race and the re-read: a failure to converge, not an absence to act on.
     return { kind: winner.kind === "missing" ? "failure" : winner.kind };
+  } finally {
+    await unlink(tempPath).catch(() => undefined);
   }
 }
 
