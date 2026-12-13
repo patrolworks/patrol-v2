@@ -2,24 +2,6 @@ import { UNIT_PATH, type Unit } from "./unit.ts";
 
 export type TerminationSignal = "SIGTERM" | "SIGKILL";
 
-/** The members of a process group; macOS can refuse `kill(-pgid, 0)` with EPERM once the leader has exited. */
-const groupMembers = (pgid: number): number[] => {
-  const done = Bun.spawnSync(["ps", "-A", "-o", "pid=,pgid="], {
-    env: { PATH: UNIT_PATH },
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (done.exitCode !== 0)
-    throw new Error(`ps could not list the process groups: ${done.stderr.toString()}`);
-  return done.stdout
-    .toString()
-    .split("\n")
-    .flatMap((line) => {
-      const [pid, group] = line.trim().split(/\s+/);
-      return Number(group) === pgid && Number(pid) > 0 ? [Number(pid)] : [];
-    });
-};
-
 export type Child = {
   pid: number;
   /**
@@ -68,7 +50,20 @@ export function probeProcess(pid: number): Probe {
   };
 }
 
+/** The two platform calls the port makes; the adapter boundary takes a backend so a test can refuse one of them. */
+export type ProcessOps = {
+  kill(pid: number, signal: TerminationSignal | 0): void;
+  probe(pid: number): Probe;
+};
+
+const realOps: ProcessOps = {
+  kill: (pid, signal) => process.kill(pid, signal),
+  probe: probeProcess,
+};
+
 export class RealProcessPort implements ProcessPort {
+  constructor(private readonly ops: ProcessOps = realOps) {}
+
   spawn(unit: Unit, env: Readonly<Record<string, string>>): Child {
     const options = {
       cwd: unit.cwd,
@@ -80,10 +75,10 @@ export class RealProcessPort implements ProcessPort {
     } as Parameters<typeof Bun.spawn>[1] & { detached: boolean };
     const child = Bun.spawn([...unit.argv], options);
     if (child.pid <= 0) throw new Error(`unit ${unit.name} has no process group`);
-    const identity = probeProcess(child.pid);
+    const identity = this.ops.probe(child.pid);
     if (identity.kind === "failure") {
       try {
-        process.kill(-child.pid, "SIGKILL");
+        this.ops.kill(-child.pid, "SIGKILL");
       } catch (killError) {
         throw new AggregateError(
           [identity.error, killError],
@@ -102,7 +97,7 @@ export class RealProcessPort implements ProcessPort {
 
   private identityMatches(child: Child): boolean {
     if (child.identity === null) return true;
-    const current = probeProcess(child.pid);
+    const current = this.ops.probe(child.pid);
     if (current.kind === "failure") throw current.error;
     // A gone leader is not a gone group: this handle still owns the non-empty group (A11, live handle).
     if (current.kind === "gone") return true;
@@ -112,18 +107,24 @@ export class RealProcessPort implements ProcessPort {
   }
 
   /**
-   * A live handle is the identity (A11): the pgid cannot be reused while the group is non-empty, so a member found
-   * after the leader exited is ours. macOS can refuse `kill(-pgid, 0)` with EPERM once the leader exited, so the
-   * process table answers that case; an unreadable table or any other error is a typed failure, never "gone".
+   * A live handle is the identity (A11); the pgid cannot be reused while the group is non-empty. `EPERM` is neither
+   * "gone" nor a licence to signal PIDs read from a snapshot: it is a typed failure.
    */
   private groupPresent(pid: number): boolean {
     try {
-      process.kill(-pid, 0);
+      this.ops.kill(-pid, 0);
       return true;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === "ESRCH") return false;
-      if (code === "EPERM") return groupMembers(pid).length > 0;
+      if (code === "EPERM") {
+        // macOS refuses signal 0 when the group holds only a zombie leader. A live member of our own group
+        // would have accepted it, so EPERM plus a dead leader is "nothing live": answer gone, signal nothing.
+        const leader = this.ops.probe(pid);
+        if (leader.kind === "gone") return false;
+        if (leader.kind === "failure")
+          throw new Error(`process group ${pid} cannot be probed`, { cause: leader.error });
+      }
       throw new Error(`process group ${pid} cannot be proven`, { cause: error });
     }
   }
@@ -131,19 +132,12 @@ export class RealProcessPort implements ProcessPort {
   signalGroup(child: Child, signal: TerminationSignal): void {
     this.identityMatches(child);
     try {
-      process.kill(-child.pid, signal);
+      this.ops.kill(-child.pid, signal);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === "ESRCH") return;
-      if (code !== "EPERM") throw error;
-      // The group is ours (the handle above) but the group signal was refused: signal each proven member.
-      for (const member of groupMembers(child.pid)) {
-        try {
-          process.kill(member, signal);
-        } catch (memberError) {
-          if ((memberError as NodeJS.ErrnoException).code !== "ESRCH") throw memberError;
-        }
-      }
+      // The group signal is the only proof of membership; a refused group is never replaced by a PID snapshot.
+      throw new Error(`process group ${child.pid} refused ${signal}`, { cause: error });
     }
   }
 
