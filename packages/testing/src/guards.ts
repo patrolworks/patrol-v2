@@ -115,15 +115,91 @@ export function assertProcessReads(root: string): string[] {
   return codeErrors(root);
 }
 
-/** A4: no product code spreads the operator environment into a child. */
+/**
+ * A4: no product code inherits the operator environment into a child (audit #49). Three shapes fail:
+ * spreading `process.env` (any spacing), assigning it whole (`env: process.env`, `Object.assign(…,
+ * process.env)`), and — the omission the literal check missed — a spawn call whose options carry no
+ * explicit `env:` at all, which inherits by default. A spawn whose options are a bare variable passes:
+ * its construction site is held to the same literal rules (and to the process-read guard) in that file.
+ */
+const ENV_SOURCE =
+  "(?:process\\s*\\.\\s*env|Bun\\s*\\.\\s*env|import\\s*\\.\\s*meta\\s*\\.\\s*env)(?![\\w.])";
+const INHERITED_ENV = new RegExp(
+  `\\.\\.\\.\\s*${ENV_SOURCE}|[:=]\\s*${ENV_SOURCE}|Object\\.assign\\s*\\([^)]*${ENV_SOURCE}`,
+);
+const SPAWN_CALL =
+  /(?<![\w.])(?:execFile|execFileSync|exec|execSync|spawn|spawnSync|fork)\s*\(|Bun\.(?:spawn|spawnSync)\s*\(|Bun\.\$\s*`/g;
+
+/** The text of one call, from its opening paren to the matching close, strings and comments skipped. */
+function callRegion(text: string, openAt: number): string {
+  let depth = 0;
+  let quote: string | null = null;
+  let templateExpr = 0;
+  for (let i = openAt; i < text.length; i += 1) {
+    const ch = text[i] ?? "";
+    const next = text[i + 1] ?? "";
+    if (quote === "`" && templateExpr === 0) {
+      if (ch === "\\") i += 1;
+      else if (ch === "`") quote = null;
+      else if (ch === "$" && next === "{") {
+        templateExpr = 1;
+        i += 1;
+      }
+      continue;
+    }
+    if (quote !== null) {
+      if (ch === "\\") i += 1;
+      else if (ch === quote) quote = null;
+      else if (quote === "`" && ch === "}" && templateExpr > 0) templateExpr = 0;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      while (i < text.length && text[i] !== "\n") i += 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i += 1;
+      i += 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch;
+      continue;
+    }
+    if (ch === "(" || ch === "{" || ch === "[") depth += 1;
+    else if (ch === ")" || ch === "}" || ch === "]") {
+      depth -= 1;
+      if (depth === 0) return text.slice(openAt, i + 1);
+    }
+  }
+  return text.slice(openAt);
+}
+
+function spawnWithoutEnv(text: string): boolean {
+  for (const match of text.matchAll(SPAWN_CALL)) {
+    // `Bun.$` inherits by construction and has no options slot to declare an env in: always a violation.
+    if (match[0].includes("Bun.$")) return true;
+    const openAt = (match.index ?? 0) + match[0].length - 1;
+    const region = callRegion(text, openAt);
+    if (/[{,]\s*env\s*[:,}]/.test(region)) continue;
+    const inner = region.endsWith(")") ? region.slice(0, -1).trimEnd() : region;
+    if (/,\s*[A-Za-z_$][\w$]*$/.test(inner)) continue;
+    if (/,\s*[A-Za-z_$][\w$.]*\([^)]*\)$/.test(inner)) continue;
+    return true;
+  }
+  return false;
+}
+
+/** A4: no product code spreads the operator environment into a child, and no spawn omits its env. */
 export function assertNoSpread(root: string): string[] {
   const { files, errors } = productFiles(root);
-  return [
-    ...errors,
-    ...files
-      .filter(({ text }) => text.includes("...process.env"))
-      .map(({ path }) => `${path}: ...process.env`),
-  ];
+  const out = [...errors];
+  for (const { path, text } of files) {
+    if (INHERITED_ENV.test(text)) out.push(`${path}: inherited environment`);
+    else if (spawnWithoutEnv(text)) out.push(`${path}: spawn without env`);
+  }
+  return out;
 }
 
 const DIRECT_OUTPUT =

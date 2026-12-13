@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { initLocalForge, publishToLocalForge, readLocalForgeRef } from "@patrolworks/orchestrator";
@@ -192,6 +192,60 @@ test("a missing work directory is a typed failure, and the forge ref stays absen
     });
     expect(await initLocalForge("")).toEqual({ kind: "failure" });
   } finally {
+    r.cleanup();
+  }
+});
+
+test("forge git runs under the explicit env only: a poisoned operator environment cannot steer it (audit #49)", async () => {
+  const r = rig();
+  const decoy = join(r.home, "decoy.git");
+  const poisonHome = join(r.home, "poison-home");
+  const poisonKeys = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "HOME",
+  ] as const;
+  const saved = new Map(poisonKeys.map((key) => [key, process.env[key]]));
+  try {
+    expect(await initLocalForge(decoy)).toEqual({ kind: "ok", path: decoy });
+    expect(await initLocalForge(r.forge)).toEqual({ kind: "ok", path: r.forge });
+    const sha = r.commit("poison\n");
+
+    // Poison the operator environment: redirection, config steering, and a hostile HOME .gitconfig.
+    process.env.GIT_DIR = decoy;
+    process.env.GIT_WORK_TREE = r.work;
+    process.env.GIT_CONFIG_PARAMETERS = "'core.bare=false'";
+    process.env.GIT_CONFIG_COUNT = "1";
+    process.env.GIT_CONFIG_KEY_0 = "core.bare";
+    process.env.GIT_CONFIG_VALUE_0 = "false";
+    process.env.HOME = poisonHome;
+    const { mkdirSync } = await import("node:fs");
+    mkdirSync(poisonHome, { recursive: true });
+    writeFileSync(join(poisonHome, ".gitconfig"), "[core]\n\tbare = false\n");
+
+    expect(
+      await publishToLocalForge({
+        forgeDir: r.forge,
+        workDir: r.work,
+        sha,
+        branch: "topic",
+        expectedSha: null,
+      }),
+    ).toEqual({ kind: "published", sha });
+    expect(await readLocalForgeRef(r.forge, "topic")).toEqual({ kind: "present", sha });
+    // The decoy the poison pointed at stayed empty: nothing leaked through the inherited environment.
+    expect(await readLocalForgeRef(decoy, "topic")).toEqual({ kind: "absent" });
+    expect(existsSync(join(r.forge, "refs/heads/topic"))).toBe(true);
+  } finally {
+    for (const key of [...poisonKeys, "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"] as const) {
+      const value = saved.get(key as (typeof poisonKeys)[number]);
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    delete process.env.GIT_CONFIG_KEY_0;
+    delete process.env.GIT_CONFIG_VALUE_0;
     r.cleanup();
   }
 });
