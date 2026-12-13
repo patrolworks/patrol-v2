@@ -282,7 +282,10 @@ lessons are added below them.
 - **Seen again (PR #38):** the new `doctor` check answered `yes local-trusted` from a literal in its own body, so it
   could not fail, and its trust check answered `yes` on any trust file that parsed — a record for another repository,
   or an empty list, passed. A probe reads the state it reports (the mode from the composition root, the opt-in
-  through `optInFor` by canonical path and root commit) and no record of a different subject ever answers `yes`.
+  through `optInFor` by canonical path and root commit) and no record of a different subject ever answers `yes`. The
+  lookup it relies on then ran git with `HOME` set to the inspected checkout, so a `.gitconfig` committed there was
+  the global configuration: a probe runs under its own declared environment (no global or system config, the
+  operator's home), never under the subject's.
 - **Seen again (failure class 13):** v0 PR #4 (a negative login probe counted any error as a rejection) and v0 PR #8
   (a tree-only secret scan passed a leak still in the range). This is the same class in this repository's own CI.
 - **Seen again (F1a1, PR #16):** the kernel's crypto exception allowed the whole module and `contract_valid` was
