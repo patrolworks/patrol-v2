@@ -290,6 +290,14 @@ lessons are added below them.
   disposable PostgreSQL. An audit of every F1 row for later-phase markers then moved the store's quota, deploy,
   review, context and console-view files to their phases. Check each backend inside a suite and the real engine of
   each helper, not only the file's purpose.
+- **Seen again (PR #1, the round after):** two whole ports were still wrong: an inherited live harness test that
+  instantiates the OpenShell runtime sat in F1, and the fake-world builder that imports PostgreSQL, the GitHub fake
+  and memory sat in F1 as a port. The fix was mechanical, not another reading: every port's imports were resolved
+  against the map, and a port may only import what its phase or an earlier one brings. That audit changed 52 rows
+  and added 215 for files no row covered (omni's `contract/`, `plugins/`, `scripts/`; v0's `.gitleaks.toml`, whose
+  secret rules this repository now carries). [The audit](../adr/0001-audit.md) records the runtime and the imports
+  read for each F1 and F2 row. Check the runtime and the effective imports of the executed path, and that every
+  tracked file of the source has a row.
 
 ## Reviewer checklist
 

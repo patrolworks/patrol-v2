@@ -52,6 +52,8 @@ These are the conditions voted with the architecture.
   - `mode=local-trusted` in the envelope, the evidence and `doctor`;
   - a repository with third-party inputs refused outside OpenShell;
   - the harness's native sandbox with a temporary `HOME`;
+  - a live test: one real Claude turn in `local-worktree`, with no Docker or OpenShell module on its import path
+    (the inherited live harness test runs in OpenShell and moves to F6);
   - the SQLite single writer, proven on the store with real concurrency: 20 processes racing one conditional
     `UPDATE … RETURNING` (the primitive the F5 throttle uses) give exactly one winner and the exact count, and
     20 parallel claims of one round give one lease. The browser login proof is F5;
