@@ -109,6 +109,7 @@ function checkout(): { dir: string; root: string } {
   writeFileSync(join(dir, "a.txt"), "a\n");
   git(["add", "a.txt"]);
   git(["commit", "-m", "base"]);
+  mkdirSync(join(dir, "nested"), { recursive: true });
   // The record stores the canonical path, which is what the runtime compares against.
   return { dir: realpathSync(dir), root: git(["rev-list", "--max-parents=0", "HEAD"]) };
 }
@@ -166,6 +167,12 @@ test("doctor trusts the checkout it runs in, by path and root commit, and no oth
     expect(await run(["doctor"], r.deps)).toBe(0);
     expect(r.out("stdout")).toContain("yes trust: this checkout is opted in");
     expect(r.out("stdout")).not.toContain(mine.dir);
+
+    // A subdirectory is the same checkout, not a different one.
+    r.deps.cwd = join(mine.dir, "nested");
+    expect(await run(["doctor"], r.deps)).toBe(0);
+    expect(r.out("stdout")).toContain("yes trust: this checkout is opted in");
+    r.deps.cwd = mine.dir;
 
     // A malformed file is unknown, never an empty list, and so is a directory that is not a checkout.
     writeFileSync(trust, "{not json", { mode: 0o600 });

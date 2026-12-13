@@ -2,6 +2,7 @@ import { join, resolve } from "node:path";
 import type { AgentRuntime, CardSummary } from "@patrolworks/orchestrator";
 import {
   type Check,
+  checkoutOf,
   createLogger,
   doctorExit,
   FileSecretSource,
@@ -12,7 +13,6 @@ import {
   readConfig,
   readTrust,
   renderDoctor,
-  rootCommit,
   writeInvalidArguments,
   writeUsage,
   writeWithheld,
@@ -137,14 +137,14 @@ async function trustProbe(home: string, cwd: string): Promise<Check> {
   if (trust.kind === "invalid") return { name: "trust", status: "unknown", detail: trust.reason };
   if (trust.kind === "absent")
     return { name: "trust", status: "no", detail: "no repository opted in" };
-  const root = rootCommit(cwd);
-  if (root === null)
+  const checkout = checkoutOf(cwd, home);
+  if (checkout === null)
     return {
       name: "trust",
       status: "unknown",
       detail: "the working directory is not a git repository",
     };
-  return optInFor(trust.records, cwd, root) === null
+  return optInFor(trust.records, checkout.topLevel, checkout.root) === null
     ? { name: "trust", status: "no", detail: "this checkout is not opted in" }
     : { name: "trust", status: "yes", detail: "this checkout is opted in" };
 }

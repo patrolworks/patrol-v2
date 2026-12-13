@@ -3,6 +3,7 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -12,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   canonicalRepo,
+  checkoutOf,
   optInFor,
   readTrust,
   recordOptIn,
@@ -83,5 +85,58 @@ test("a malformed, open, extended or relative file is invalid", async () => {
     expect((await readTrust(home)).kind).toBe("invalid");
   } finally {
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+/** A checkout at `dir` with one commit, plus a subdirectory, for the checkout lookups. */
+function checkout(dir: string): { root: string; sub: string } {
+  const git = (at: string, args: readonly string[]): string => {
+    const done = Bun.spawnSync(["git", "-C", at, ...args], {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { PATH: process.env.PATH ?? "", HOME: dir },
+    });
+    if (done.exitCode !== 0) throw new Error(done.stderr.toString());
+    return done.stdout.toString().trim();
+  };
+  mkdirSync(join(dir, "nested"), { recursive: true });
+  git(dir, ["init", "-b", "main"]);
+  git(dir, ["config", "user.email", "test@example.test"]);
+  git(dir, ["config", "user.name", "test"]);
+  writeFileSync(join(dir, "a.txt"), "a\n");
+  git(dir, ["add", "a.txt"]);
+  git(dir, ["commit", "-m", "base"]);
+  return { root: git(dir, ["rev-list", "--max-parents=0", "HEAD"]), sub: join(dir, "nested") };
+}
+
+test("a checkout is found from a subdirectory, and its own .gitconfig is never the global one", () => {
+  const dir = mkdtempSync(join(tmpdir(), "patrol-checkout-"));
+  const operator = mkdtempSync(join(tmpdir(), "patrol-operator-home-"));
+  try {
+    const { root, sub } = checkout(dir);
+    // The top level, so a subdirectory is the same checkout and not "not opted in".
+    expect(checkoutOf(sub, operator)).toEqual({ topLevel: realpathSync(dir), root });
+
+    // A .gitconfig committed at the checkout root is the *global* config when HOME is the checkout: git refuses to
+    // run at all. The lookup must use the operator's home and ignore the system config, so it still resolves.
+    writeFileSync(join(dir, ".gitconfig"), "this is not a config line\n");
+    const withHome = (home: string) =>
+      Bun.spawnSync(["git", "-C", sub, "rev-parse", "--show-toplevel"], {
+        stdout: "pipe",
+        stderr: "pipe",
+        env: { PATH: process.env.PATH ?? "", HOME: home, GIT_CONFIG_NOSYSTEM: "1" },
+      });
+    // The proof the case can fail: reading the checkout as the home makes git fatal.
+    expect(withHome(dir).exitCode).not.toBe(0);
+    expect(withHome(operator).exitCode).toBe(0);
+    expect(checkoutOf(sub, operator)).toEqual({ topLevel: realpathSync(dir), root });
+    // The same lookup from the checkout root, which is the path a HOME would be set to: still the operator's home.
+    expect(checkoutOf(dir, operator)).toEqual({ topLevel: realpathSync(dir), root });
+
+    // A directory that is not a checkout is null, never a guess.
+    expect(checkoutOf(operator, operator)).toBeNull();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(operator, { recursive: true, force: true });
   }
 });
