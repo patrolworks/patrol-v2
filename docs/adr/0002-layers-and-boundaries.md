@@ -11,8 +11,8 @@ Two earlier shapes failed to give a clear boundary:
 - In v0, the host was separated from the modules, but the product had no home for orchestration. A later proposal
   made the orchestrator an installable module of its own host.
 
-The v2 premise is that Patrol is the orchestration product, and that the other projects improve it as independent
-extensions.
+The premise of this repository is that Patrol is the orchestration product, and that the other projects improve it
+as independent extensions.
 
 ## Decision
 

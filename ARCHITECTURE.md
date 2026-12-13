@@ -2,7 +2,7 @@
 
 Patrol orchestrates software development flows with personas and agents. Work runs in parallel and goes through
 reviews and decisions, with evidence and a continuous-improvement loop. This document is the architecture approved
-for v2 on 2026-12-13. The decisions behind it live in [docs/adr/](docs/adr/), and the phases that build it in
+for v1 on 2026-12-13. The decisions behind it live in [docs/adr/](docs/adr/), and the phases that build it in
 [PHASES.md](PHASES.md).
 
 ## What Patrol is, and what it is not

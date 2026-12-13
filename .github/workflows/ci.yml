@@ -97,7 +97,7 @@ jobs:
           persist-credentials: false
       - name: lint
         run: npx --yes "markdownlint-cli2@${MARKDOWNLINT_VERSION}"
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # release 2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: relative links and anchors
@@ -112,7 +112,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # release 2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: machine paths
@@ -132,7 +132,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # release 2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: title and evidence SHA
