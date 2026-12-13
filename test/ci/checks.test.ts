@@ -6,7 +6,15 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { execPath } from "node:process";
@@ -32,6 +40,22 @@ function run(
     env: { ...process.env, ...env },
   });
   return { code: result.status ?? -1, output: `${result.stdout}${result.stderr}` };
+}
+
+function streams(
+  script: string,
+  args: string[],
+  env: Record<string, string> = {},
+): { code: number; stdout: string; stderr: string } {
+  const result = spawnSync(execPath, [join(CHECKS, script), ...args], {
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+  });
+  return {
+    code: result.status ?? -1,
+    stdout: result.stdout ?? "",
+    stderr: result.stderr ?? "",
+  };
 }
 
 function expectCheck(
@@ -207,6 +231,217 @@ describe("pull request", () => {
     ));
   test("a bad title fails", () =>
     expectCheck(run(c, [], prEnv("update docs", good)), 1, "the title does not follow"));
+});
+
+describe("Lesson gate", () => {
+  const c = "check-lesson.ts";
+  const lesson = (lines: string): string => `## Lesson and retrospective\n\n${lines}\n`;
+  test("a body that claims no Lesson passes", () =>
+    expectCheck(run(c, [REPO], { PR_BODY: lesson("none") }), 0, "0 errors"));
+  test("an existing Lesson passes", () =>
+    expectCheck(
+      run(c, [REPO], {
+        PR_BODY: `${lesson(`- Seen again: \`2026-12-13: a login throttle that concurrent requests bypass (v0 PR #24)\``)}`,
+      }),
+      0,
+      "0 errors",
+    ));
+  test("a Lesson the body cites but nobody wrote fails", () =>
+    expectCheck(
+      run(c, [REPO], { PR_BODY: lesson("- Lesson: `a lesson that was never written`") }),
+      1,
+      "the cited Lesson 'a lesson that was never written' is not in the Lessons of docs/standards",
+    ));
+  test("a Lesson section of free prose fails", () =>
+    expectCheck(
+      run(c, [REPO], { PR_BODY: lesson("Seen again in STANDARDS.md, class 17.") }),
+      1,
+      "is not '- Lesson:' or '- Seen again:'",
+    ));
+  test("a body with no Lesson section fails", () =>
+    expectCheck(
+      run(c, [REPO], { PR_BODY: "## Summary\n\nnone\n" }),
+      1,
+      "exactly one '## Lesson and retrospective' section",
+    ));
+  test("an anchor that exists only in another standards file fails", () => {
+    const dir = join(scratch, `lesson${serial++}`);
+    mkdirSync(join(dir, "docs/standards"), { recursive: true });
+    writeFileSync(
+      join(dir, "docs/standards/a.md"),
+      "# A\n\n## Lessons\n\n### 2026-12-13: the alpha lesson\n",
+    );
+    writeFileSync(
+      join(dir, "docs/standards/b.md"),
+      "# B\n\n## Lessons\n\n### 2026-12-13: the beta lesson\n",
+    );
+    expectCheck(
+      run(c, [dir], {
+        PR_BODY: lesson("- Seen again: `docs/standards/b.md#2026-12-13-the-alpha-lesson`"),
+      }),
+      1,
+      "the anchor #2026-12-13-the-alpha-lesson is not a heading under Lessons in docs/standards/b.md",
+    );
+    expectCheck(
+      run(c, [dir], {
+        PR_BODY: lesson("- Seen again: `docs/standards/a.md#2026-12-13-the-alpha-lesson`"),
+      }),
+      0,
+      "0 errors",
+    );
+  });
+  test("the template's commented guidance above none passes", () =>
+    expectCheck(
+      run(c, [REPO], {
+        PR_BODY: `## Lesson and retrospective (if fixing a returned review)\n\n<!--\nThe Lesson or the Seen again\nline, or "none".\n-->\n\nnone\n`,
+      }),
+      0,
+      "0 errors",
+    ));
+});
+
+describe("Seen red table", () => {
+  const c = "check-seen-red.ts";
+  const table = (rows: string): string =>
+    `## Seen red\n\n| line or injected failure | test | red result |\n| --- | --- | --- |\n${rows}\n`;
+  test("a cited line of the head passes", () =>
+    expectCheck(
+      run(c, [REPO], {
+        PR_BODY: table(
+          "| prove `scripts/ci/check-pr.ts:30` | test/ci/checks.test.ts | red: 1 error |",
+        ),
+      }),
+      0,
+      "0 errors",
+    ));
+  test("a cited line past the end of the file fails", () =>
+    expectCheck(
+      run(c, [REPO], {
+        PR_BODY: table("| prove `scripts/ci/check-pr.ts:9999` | test/ci/checks.test.ts | red |"),
+      }),
+      1,
+      "scripts/ci/check-pr.ts:9999 is past the end of the file",
+    ));
+  test("a cited file that is not in the tree fails", () =>
+    expectCheck(
+      run(c, [REPO], {
+        PR_BODY: table("| prove `scripts/ci/gone.ts:3` | test/ci/checks.test.ts | red |"),
+      }),
+      1,
+      "scripts/ci/gone.ts:3 is not a file of the head",
+    ));
+  test("an empty Seen red table fails", () =>
+    expectCheck(run(c, [REPO], { PR_BODY: table("") }), 1, "the table has no row"));
+  test("a table with an empty red result fails", () =>
+    expectCheck(
+      run(c, [REPO], {
+        PR_BODY: table("| prove `scripts/ci/check-pr.ts:30` | test/ci/checks.test.ts | |"),
+      }),
+      1,
+      "a cell is empty",
+    ));
+});
+
+describe("guard reds", () => {
+  const c = "check-guard-reds.ts";
+  /** A product tree holding the real guard module, the real CI checks and the given test files. */
+  function guardsTree(tests: Record<string, string>, extra = ""): string {
+    const root = join(scratch, `guards${serial++}`);
+    mkdirSync(join(root, "packages/testing/src"), { recursive: true });
+    mkdirSync(join(root, "scripts/ci"), { recursive: true });
+    const module = "packages/testing/src/guards.ts";
+    const original = readFileSync(join(REPO, module), "utf8");
+    writeFileSync(join(root, module), extra === "" ? original : `${original}\n${extra}\n`);
+    for (const name of [
+      "check-guard-reds.ts",
+      "check-inheritance-map.ts",
+      "check-lesson.ts",
+      "check-links.ts",
+      "check-machine-paths.ts",
+      "check-pr.ts",
+      "check-seen-red.ts",
+    ])
+      copyFileSync(join(CHECKS, name), join(root, "scripts/ci", name));
+    for (const [name, text] of Object.entries(tests)) {
+      mkdirSync(dirname(join(root, name)), { recursive: true });
+      writeFileSync(join(root, name), text);
+    }
+    return root;
+  }
+  const all: Record<string, string> = {};
+  for (const name of [
+    "test/ci/checks.test.ts",
+    "test/platform/log.test.ts",
+    "test/testing/catch.test.ts",
+    "test/testing/fitness.test.ts",
+    "test/testing/guards.test.ts",
+    "test/testing/imports.test.ts",
+  ])
+    all[name] = readFileSync(join(REPO, name), "utf8");
+  test("the real tree passes", () => expectCheck(run(c, [REPO]), 0, "0 errors"));
+  test("a guard of the tree with no entry fails", () =>
+    expectCheck(
+      run(c, [
+        guardsTree(
+          all,
+          "export function assertNoTodoComments(at: string): string[] {\n  return [at];\n}",
+        ),
+      ]),
+      1,
+      "'assertNoTodoComments' has no red case",
+    ));
+  test("an entry with a red case the test file does not hold fails", () => {
+    const root = guardsTree({ ...all });
+    writeFileSync(join(root, "test/testing/guards.test.ts"), 'test("a renamed case", () => {});\n');
+    expectCheck(
+      run(c, [root]),
+      1,
+      "names the case 'a process read and a machine path in product code fail the guard', absent from test/testing/guards.test.ts",
+    );
+  });
+});
+
+describe("summary smoke", () => {
+  const s = "summary.ts";
+  /** A directory whose `bun` prints the given text, on stdout or on stderr only. */
+  function stub(script: string): string {
+    const directory = join(scratch, `stub${serial++}`);
+    mkdirSync(directory, { recursive: true });
+    const file = join(directory, "bun");
+    writeFileSync(file, `#!/bin/sh\n${script}\n`);
+    spawnSync("chmod", ["755", file]);
+    return directory;
+  }
+  test("the summary of this run carries the Bun version", () => {
+    const result = run(s, [], { COMMIT: HEAD, PASS: "1", FAIL: "0" });
+    expect(result.code).toBe(0);
+    expect(result.output).toMatch(/- Bun: `[0-9][^`]*`/);
+  });
+  test("a capture that discards stdout fails the smoke", () =>
+    expectCheck(
+      run(s, [], {
+        COMMIT: HEAD,
+        PATH: `${stub("echo 1.4.0 >&2")}:${process.env.PATH ?? ""}`,
+      }),
+      1,
+      "bun -v printed nothing on stdout",
+    ));
+  test("a version read with stderr discarded passes", () => {
+    const result = run(s, [], {
+      COMMIT: HEAD,
+      PATH: `${stub("echo 1.4.0 2>/dev/null")}:${process.env.PATH ?? ""}`,
+    });
+    expect(result.code).toBe(0);
+    expect(result.output).toContain("- Bun: `1.4.0`");
+  });
+  test("a failed summary keeps its diagnostic out of the summary", () => {
+    const result = streams(s, [], {
+      COMMIT: HEAD,
+      PATH: `${stub("echo 1.4.0 >&2")}:${process.env.PATH ?? ""}`,
+    });
+    expect({ code: result.code, stdout: result.stdout }).toEqual({ code: 1, stdout: "" });
+    expect(result.stderr).toContain("bun -v printed nothing on stdout");
+  });
 });
 
 describe("links", () => {
