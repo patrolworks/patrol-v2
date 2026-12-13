@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   canonicalRepo,
+  checkoutGitEnv,
   checkoutOf,
   optInFor,
   readTrust,
@@ -128,10 +129,20 @@ test("a checkout is found from a subdirectory, and its own .gitconfig is never t
       });
     // The proof the case can fail: reading the checkout as the home makes git fatal.
     expect(withHome(dir).exitCode).not.toBe(0);
-    expect(withHome(operator).exitCode).toBe(0);
     expect(checkoutOf(sub, operator)).toEqual({ topLevel: realpathSync(dir), root });
-    // The same lookup from the checkout root, which is the path a HOME would be set to: still the operator's home.
+    // The same lookup from the checkout root, which is the path a HOME would be set to.
     expect(checkoutOf(dir, operator)).toEqual({ topLevel: realpathSync(dir), root });
+
+    // The operator's own global config is not read either, so a broken one cannot take the doctor down.
+    writeFileSync(join(operator, ".gitconfig"), "this is not a config line\n");
+    expect(checkoutOf(sub, operator)).toEqual({ topLevel: realpathSync(dir), root });
+
+    // The declaration the two cases lean on: no global config, no system config, and the operator's home.
+    expect(checkoutGitEnv(operator)).toMatchObject({
+      HOME: operator,
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_NOSYSTEM: "1",
+    });
 
     // A directory that is not a checkout is null, never a guess.
     expect(checkoutOf(operator, operator)).toBeNull();

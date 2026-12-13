@@ -147,24 +147,31 @@ export function optInFor(
 export type Checkout = { topLevel: string; root: string };
 
 /**
+ * The environment every checkout lookup runs under: the operator's `HOME` (never the inspected path, whose committed
+ * `.gitconfig` would otherwise be read as the global one), no global config at all, and no system config. A
+ * repository being inspected cannot steer the command that inspects it (A7, T14).
+ */
+export function checkoutGitEnv(home: string): Record<string, string> {
+  return {
+    PATH: UNIT_PATH,
+    HOME: home,
+    GIT_TERMINAL_PROMPT: "0",
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
+}
+
+/**
  * The checkout containing `path` — its top level, so a subdirectory is the same checkout — and its root commit, or
- * null when `path` is not inside a git repository or the root is ambiguous (a multi-root history).
- *
- * `HOME` is the operator's, never the inspected checkout: with `HOME` set to the checkout, a `.gitconfig` committed
- * there would be read as the global configuration and could rewrite what git does (A7, T14). The system
- * configuration is not read either. Both failures carry no path, so a diagnostic never prints one.
+ * null when `path` is not inside a git repository or the root is ambiguous (a multi-root history). The failure
+ * carries no path, so a diagnostic never prints one.
  */
 export function checkoutOf(path: string, home: string): Checkout | null {
   const git = (at: string, args: readonly string[]) =>
     Bun.spawnSync(["git", "-C", at, ...args], {
       stdout: "pipe",
       stderr: "pipe",
-      env: {
-        PATH: UNIT_PATH,
-        HOME: home,
-        GIT_TERMINAL_PROMPT: "0",
-        GIT_CONFIG_NOSYSTEM: "1",
-      },
+      env: checkoutGitEnv(home),
     });
   const top = git(path, ["rev-parse", "--show-toplevel"]);
   if (top.exitCode !== 0) return null;
