@@ -520,7 +520,7 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/kernel/src/rubrics.ts:1-84` | port | kernel | F3 | rubrics, intact |
 | `packages/kernel/src/scheduler.test.ts:1-23` | port | kernel | F1 | the pure flow |
 | `packages/kernel/src/scheduler.ts:1-30` | port | kernel | F1 | the pure flow |
-| `packages/kernel/src/schemas-cli.ts:1-11` | port | kernel | F1 | the pure flow |
+| `packages/kernel/src/schemas-cli.ts:1-11` | rewrite | root | F1 | the writer is root tooling (`scripts/kernel-schemas.ts`); the kernel keeps the pure JSON generator |
 | `packages/kernel/src/schemas.test.ts:1-12` | port | kernel | F1 | the pure flow |
 | `packages/kernel/src/schemas.ts:1-16` | port | kernel | F1 | the pure flow |
 | `packages/kernel/src/scoring.test.ts:1-260` | port | kernel | F3 | deterministic selection, intact |
