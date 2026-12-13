@@ -217,3 +217,8 @@ jobs:
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: bun scripts/ci/check-lesson.ts .
+      - name: the Seen red table cites lines of the head (T17)
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: bun scripts/ci/check-seen-red.ts .
+

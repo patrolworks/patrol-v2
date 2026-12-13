@@ -242,6 +242,81 @@ describe("Lesson gate", () => {
     ));
 });
 
+describe("Lesson gate", () => {
+  const c = "check-lesson.ts";
+  const lesson = (lines: string): string => `## Lesson and retrospective\n\n${lines}\n`;
+  test("a body that claims no Lesson passes", () =>
+    expectCheck(run(c, [REPO], { PR_BODY: lesson("none") }), 0, "0 errors"));
+  test("an existing Lesson passes", () =>
+    expectCheck(
+      run(c, [REPO], {
+        PR_BODY: `${lesson(`- Seen again: \`2026-12-13: a login throttle that concurrent requests bypass (v0 PR #24)\``)}`,
+      }),
+      0,
+      "0 errors",
+    ));
+  test("a Lesson the body cites but nobody wrote fails", () =>
+    expectCheck(
+      run(c, [REPO], { PR_BODY: lesson("- Lesson: `a lesson that was never written`") }),
+      1,
+      "the cited Lesson 'a lesson that was never written' is not in the Lessons of docs/standards",
+    ));
+  test("a Lesson section of free prose fails", () =>
+    expectCheck(
+      run(c, [REPO], { PR_BODY: lesson("Seen again in STANDARDS.md, class 17.") }),
+      1,
+      "is not '- Lesson:' or '- Seen again:'",
+    ));
+  test("a body with no Lesson section fails", () =>
+    expectCheck(
+      run(c, [REPO], { PR_BODY: "## Summary\n\nnone\n" }),
+      1,
+      "exactly one '## Lesson and retrospective' section",
+    ));
+});
+
+describe("Seen red table", () => {
+  const c = "check-seen-red.ts";
+  const table = (rows: string): string =>
+    `## Seen red\n\n| line or injected failure | test | red result |\n| --- | --- | --- |\n${rows}\n`;
+  test("a cited line of the head passes", () =>
+    expectCheck(
+      run(c, [REPO], {
+        PR_BODY: table(
+          "| prove `scripts/ci/check-pr.ts:30` | test/ci/checks.test.ts | red: 1 error |",
+        ),
+      }),
+      0,
+      "0 errors",
+    ));
+  test("a cited line past the end of the file fails", () =>
+    expectCheck(
+      run(c, [REPO], {
+        PR_BODY: table("| prove `scripts/ci/check-pr.ts:9999` | test/ci/checks.test.ts | red |"),
+      }),
+      1,
+      "scripts/ci/check-pr.ts:9999 is past the end of the file",
+    ));
+  test("a cited file that is not in the tree fails", () =>
+    expectCheck(
+      run(c, [REPO], {
+        PR_BODY: table("| prove `scripts/ci/gone.ts:3` | test/ci/checks.test.ts | red |"),
+      }),
+      1,
+      "scripts/ci/gone.ts:3 is not a file of the head",
+    ));
+  test("an empty Seen red table fails", () =>
+    expectCheck(run(c, [REPO], { PR_BODY: table("") }), 1, "the table has no row"));
+  test("a table with an empty red result fails", () =>
+    expectCheck(
+      run(c, [REPO], {
+        PR_BODY: table("| prove `scripts/ci/check-pr.ts:30` | test/ci/checks.test.ts | |"),
+      }),
+      1,
+      "a cell is empty",
+    ));
+});
+
 describe("links", () => {
   const l = "check-links.ts";
   test("a link to a missing file fails", () => {

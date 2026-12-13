@@ -254,3 +254,16 @@ section. Free prose is not a citation.
 **Check.** `scripts/ci/check-lesson.ts` reads the body from the environment and fails with the diagnostic that names
 the uncited Lesson. `test/ci/checks.test.ts` proves it on a temporary body against the real standards: an uncited
 Lesson, free prose and a missing section each fail, and an existing Lesson passes.
+
+### T17. The Seen red table cites lines of the head
+
+**Rule.** Every `path:line` in the **Seen red** table is a file of the head, and the line is inside that file. The
+table has the three columns of the template and at least one row, every cell filled. An injected failure names what
+was injected instead of a line.
+
+**Why.** PR #1 and PR #9 rounds cited proofs (a `file:line`) that had not landed, and the inheritance map had a gate
+while the Seen red table had none.
+
+**Check.** `scripts/ci/check-seen-red.ts` parses the table and fails per citation. `test/ci/checks.test.ts` proves a
+line past the end of its file, a file absent from the tree, an empty table and an empty cell each fail with their
+diagnostic.
