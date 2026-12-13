@@ -22,7 +22,11 @@ let serial = 0;
 
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-function run(script: string, args: string[], env: Record<string, string> = {}): { code: number; output: string } {
+function run(
+  script: string,
+  args: string[],
+  env: Record<string, string> = {},
+): { code: number; output: string } {
   const result = spawnSync(execPath, [join(CHECKS, script), ...args], {
     encoding: "utf8",
     env: { ...process.env, ...env },
@@ -30,8 +34,16 @@ function run(script: string, args: string[], env: Record<string, string> = {}): 
   return { code: result.status ?? -1, output: `${result.stdout}${result.stderr}` };
 }
 
-function expectCheck(result: { code: number; output: string }, code: number, diagnostic: string): void {
-  expect({ code: result.code, hasDiagnostic: result.output.includes(diagnostic), output: result.output }).toMatchObject({
+function expectCheck(
+  result: { code: number; output: string },
+  code: number,
+  diagnostic: string,
+): void {
+  expect({
+    code: result.code,
+    hasDiagnostic: result.output.includes(diagnostic),
+    output: result.output,
+  }).toMatchObject({
     code,
     hasDiagnostic: true,
   });
@@ -69,7 +81,11 @@ function gitRepo(files: Record<string, string | Uint8Array>, remove: string[] = 
   return root;
 }
 
-const prEnv = (title: string, body: string, head = HEAD) => ({ PR_TITLE: title, PR_BODY: body, PR_HEAD_SHA: head });
+const prEnv = (title: string, body: string, head = HEAD) => ({
+  PR_TITLE: title,
+  PR_BODY: body,
+  PR_HEAD_SHA: head,
+});
 const good = `## Evidence\n\n- Head: ${HEAD}\n- CI run: x\n`;
 // Built from two parts, so this file holds no machine path.
 const marker = `see /${"Users"}/someone/project\n`;
@@ -91,13 +107,19 @@ describe("inheritance map", () => {
     ));
   test("a row with a missing cell fails", () =>
     expectCheck(
-      run(m, [mapRoot((t) => t.replace(firstRow(t), `${firstRow(t).split(" |").slice(0, -2).join(" |")} |`))]),
+      run(m, [
+        mapRoot((t) =>
+          t.replace(firstRow(t), `${firstRow(t).split(" |").slice(0, -2).join(" |")} |`),
+        ),
+      ]),
       1,
       "cells, expected 5",
     ));
   test("a port without a phase fails", () =>
     expectCheck(
-      run(m, [mapRoot((t) => replaceOnce(t, " | port | platform | F0 | ", " | port | platform | - | "))]),
+      run(m, [
+        mapRoot((t) => replaceOnce(t, " | port | platform | F0 | ", " | port | platform | - | ")),
+      ]),
       1,
       "port needs a phase",
     ));
@@ -109,13 +131,17 @@ describe("inheritance map", () => {
     ));
   test("a rewrite to an invented destination fails", () =>
     expectCheck(
-      run(m, [mapRoot((t) => replaceOnce(t, " | rewrite | docs | F0 | ", " | rewrite | wiki | F0 | "))]),
+      run(m, [
+        mapRoot((t) => replaceOnce(t, " | rewrite | docs | F0 | ", " | rewrite | wiki | F0 | ")),
+      ]),
       1,
       "rewrite to 'wiki', which is not a package of this repository",
     ));
   test("a port to an extension fails", () =>
     expectCheck(
-      run(m, [mapRoot((t) => replaceOnce(t, " | port | platform | F0 | ", " | port | omni | F0 | "))]),
+      run(m, [
+        mapRoot((t) => replaceOnce(t, " | port | platform | F0 | ", " | port | omni | F0 | ")),
+      ]),
       1,
       "which is not a package of this repository",
     ));
@@ -123,7 +149,8 @@ describe("inheritance map", () => {
 
 describe("machine paths", () => {
   const p = "check-machine-paths.ts";
-  test("a clean repository passes", () => expectCheck(run(p, [gitRepo({ "a.md": "clean\n" })]), 0, "0 findings"));
+  test("a clean repository passes", () =>
+    expectCheck(run(p, [gitRepo({ "a.md": "clean\n" })]), 0, "0 findings"));
   test("a home path fails", () =>
     expectCheck(run(p, [gitRepo({ "a.md": marker })]), 1, "a.md:1: a macOS home path"));
   test("a home path in a UTF-8 file name fails", () =>
@@ -139,15 +166,24 @@ describe("machine paths", () => {
       "gone.md: tracked but unreadable",
     ));
   test("zero text files fails", () =>
-    expectCheck(run(p, [gitRepo({ "a.bin": new Uint8Array([0xff, 0xfe, 0x00]) })]), 1, "no text file was read"));
+    expectCheck(
+      run(p, [gitRepo({ "a.bin": new Uint8Array([0xff, 0xfe, 0x00]) })]),
+      1,
+      "no text file was read",
+    ));
 });
 
 describe("pull request", () => {
   const c = "check-pr.ts";
-  test("the right full head passes", () => expectCheck(run(c, [], prEnv("docs: x", good)), 0, "0 errors"));
+  test("the right full head passes", () =>
+    expectCheck(run(c, [], prEnv("docs: x", good)), 0, "0 errors"));
   test("a wrong full head with the right short prefix elsewhere fails", () =>
     expectCheck(
-      run(c, [], prEnv("docs: x", `## Evidence\n\n- Head: ${OTHER}\n- CI run: built ${HEAD.slice(0, 12)}\n`)),
+      run(
+        c,
+        [],
+        prEnv("docs: x", `## Evidence\n\n- Head: ${OTHER}\n- CI run: built ${HEAD.slice(0, 12)}\n`),
+      ),
       1,
       `the Head field names ${OTHER.slice(0, 12)}`,
     ));
@@ -164,8 +200,13 @@ describe("pull request", () => {
       "exactly one '- Head:' line, found 2",
     ));
   test("a missing Evidence section fails", () =>
-    expectCheck(run(c, [], prEnv("docs: x", `- Head: ${HEAD}\n`)), 1, "exactly one '## Evidence' section"));
-  test("a bad title fails", () => expectCheck(run(c, [], prEnv("update docs", good)), 1, "the title does not follow"));
+    expectCheck(
+      run(c, [], prEnv("docs: x", `- Head: ${HEAD}\n`)),
+      1,
+      "exactly one '## Evidence' section",
+    ));
+  test("a bad title fails", () =>
+    expectCheck(run(c, [], prEnv("update docs", good)), 1, "the title does not follow"));
 });
 
 describe("links", () => {

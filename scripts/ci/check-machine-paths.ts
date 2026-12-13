@@ -52,7 +52,8 @@ function main(): number {
     }
     read += 1;
     text.split(/\r?\n/).forEach((line, index) => {
-      for (const [label, pattern] of PATTERNS) if (pattern.test(line)) errors.push(`${name}:${index + 1}: ${label}`);
+      for (const [label, pattern] of PATTERNS)
+        if (pattern.test(line)) errors.push(`${name}:${index + 1}: ${label}`);
     });
   }
   for (const name of binary) console.log(`machine paths: binary, not scanned: ${name}`);

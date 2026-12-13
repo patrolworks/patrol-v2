@@ -60,10 +60,13 @@ function checkRow(where: string, row: string[], errors: string[]): Checked | nul
   if (decision === "port" || decision === "rewrite") {
     if (!INTERNAL.has(dest) && !REPOSITORY.has(dest))
       errors.push(`${where}: ${decision} to '${dest}', which is not a package of this repository`);
-    if (!PHASES.test(phase)) errors.push(`${where}: ${decision} needs a phase F<n>[, F<n>], found '${phase}'`);
+    if (!PHASES.test(phase))
+      errors.push(`${where}: ${decision} needs a phase F<n>[, F<n>], found '${phase}'`);
   } else if (decision === "do not bring") {
-    if (!EXTENSIONS.has(dest) && dest !== "-") errors.push(`${where}: 'do not bring' names '${dest}'; use an extension or -`);
-    if (phase !== "-" && !PHASES.test(phase)) errors.push(`${where}: phase '${phase}' is not F<n>[, F<n>] or -`);
+    if (!EXTENSIONS.has(dest) && dest !== "-")
+      errors.push(`${where}: 'do not bring' names '${dest}'; use an extension or -`);
+    if (phase !== "-" && !PHASES.test(phase))
+      errors.push(`${where}: phase '${phase}' is not F<n>[, F<n>] or -`);
   } else {
     errors.push(`${where}: decision '${decision}' is not port, rewrite or do not bring`);
   }
@@ -98,7 +101,8 @@ function main(): number {
     const row = cells(line);
     if (part === "New packages" && row !== null && row[0] !== "package" && row[0] !== "---") {
       const name = row[0] as string;
-      if (!INTERNAL.has(name)) errors.push(`${where}: New packages names '${name}', not a known package`);
+      if (!INTERNAL.has(name))
+        errors.push(`${where}: New packages names '${name}', not a known package`);
       destinations.add(name);
     }
     if (part !== "The map" || section === "") return;
@@ -108,7 +112,8 @@ function main(): number {
       return;
     }
     if (expectHeader) {
-      if (row.join("|") !== HEADER.join("|")) errors.push(`${where}: the table header must be ${HEADER.join(" | ")}`);
+      if (row.join("|") !== HEADER.join("|"))
+        errors.push(`${where}: the table header must be ${HEADER.join(" | ")}`);
       expectHeader = false;
       return;
     }
@@ -119,7 +124,8 @@ function main(): number {
     const key = `${section}\u0000${checked.path}`;
     if (seen.has(key)) errors.push(`${where}: ${checked.path} appears twice in '${section}'`);
     seen.add(key);
-    if (checked.decision === "port" || checked.decision === "rewrite") destinations.add(checked.dest);
+    if (checked.decision === "port" || checked.decision === "rewrite")
+      destinations.add(checked.dest);
   });
   if (rows === 0) errors.push("the map has no rows");
   const present = new Set<string>();
@@ -134,9 +140,12 @@ function main(): number {
       if (child.isDirectory()) present.add(prefix + child.name);
   }
   for (const pkg of [...present].sort())
-    if (!destinations.has(pkg)) errors.push(`${pkg} exists but no port, rewrite or New packages row names it (ADR 0001)`);
+    if (!destinations.has(pkg))
+      errors.push(`${pkg} exists but no port, rewrite or New packages row names it (ADR 0001)`);
   for (const error of errors) console.log(`inheritance map: ${error}`);
-  console.log(`inheritance map: ${rows} rows, ${present.size} package directories, ${errors.length} errors`);
+  console.log(
+    `inheritance map: ${rows} rows, ${present.size} package directories, ${errors.length} errors`,
+  );
   return errors.length > 0 ? 1 : 0;
 }
 

@@ -32,7 +32,9 @@ function main(): number {
   const head = env.PR_HEAD_SHA ?? "";
   const errors: string[] = [];
   if (!TITLE.test(title))
-    errors.push(`the title does not follow 'type(scope): summary' with type one of ${TYPES.replaceAll("|", ", ")}`);
+    errors.push(
+      `the title does not follow 'type(scope): summary' with type one of ${TYPES.replaceAll("|", ", ")}`,
+    );
   if (!SHA.test(head)) errors.push("the event carries no 40-character head SHA");
   const section = evidenceSection(body);
   if (section === null) {
@@ -44,7 +46,9 @@ function main(): number {
     });
     const [only] = heads;
     if (heads.length !== 1 || only === undefined) {
-      errors.push(`the Evidence section must have exactly one '- Head:' line, found ${heads.length}`);
+      errors.push(
+        `the Evidence section must have exactly one '- Head:' line, found ${heads.length}`,
+      );
     } else if (!SHA.test(only)) {
       errors.push("the Head field must be the full 40-character SHA");
     } else if (SHA.test(head) && only !== head) {
