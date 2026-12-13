@@ -36,7 +36,7 @@ v0 is the archived predecessor. Its record is the baseline this project measures
 - The leading cause was **not delivered**: the rule existed and did not reach the author at the point of writing.
 - Three of the six **violated** findings in 0.0.4 passed a reviewer and were caught by a second opinion.
 
-**What v2 changes because of it:**
+**What this repository changes because of it:**
 
 - every brief names its classes with where to look;
 - every pull request is read by two reviewers;

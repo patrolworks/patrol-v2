@@ -7,8 +7,8 @@
 
 The flow engine Patrol needs already worked in omni: rounds of candidates, blind review and deterministic
 selection. v0 added the review discipline it lacked: approach before code, the negative proof, evidence on the exact
-SHA, and a retrospective per return. v2 joins the two, and makes the second part executable by Patrol instead of
-being prose.
+SHA, and a retrospective per return. This repository joins the two, and makes the second part executable by Patrol
+instead of being prose.
 
 ## Decision
 

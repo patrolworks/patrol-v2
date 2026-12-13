@@ -257,7 +257,7 @@ lessons are added below them.
 - **Check.** `test/ci/checks.test.ts` asserts the exit code and the diagnostic of every case. The pull request
   runs the suite against the code before the fix and shows it red (at 77ca671, 10 of 18 cases fail).
 - **Seen again (failure class 13):** v0 PR #4 (a negative login probe counted any error as a rejection) and v0 PR #8
-  (a tree-only secret scan passed a leak still in the range). This is the same class in the v2 CI itself.
+  (a tree-only secret scan passed a leak still in the range). This is the same class in this repository's own CI.
 
 ### 2026-12-13: a voted criterion placed in a phase that cannot run it (PR #1)
 

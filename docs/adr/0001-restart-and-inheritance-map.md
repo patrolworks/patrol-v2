@@ -5,7 +5,7 @@
 
 ## Context
 
-Patrol v2 restarts in a new repository. It has two predecessors, both kept private:
+Patrol v1 restarts in this repository. It has two predecessors, both kept private:
 
 - **v0** (`patrolworks/patrol-v0-archive`): a host with a shell, PostgreSQL, a supervisor, docker and apple engine
   adapters, and the start of a module contract. It shipped tags v0.0.1 to v0.0.4, plus a reviewed 0.0.5 shell pull
@@ -14,11 +14,12 @@ Patrol v2 restarts in a new repository. It has two predecessors, both kept priva
   selection, harness adapters, a publisher, problems and improvement, and an OpenShell runtime.
 
 The v0 rewrite lost solutions its own predecessor had, and met each again as a defect
-([failure class 21](../standards/failure-classes.md)). v2 carries both predecessors over on purpose, file by file.
+([failure class 21](../standards/failure-classes.md)). This repository carries both predecessors over on purpose,
+file by file.
 
 ## Decision
 
-1. **The v2 Patrol is the orchestrator,** with the layers of [ARCHITECTURE.md](../../ARCHITECTURE.md). Most of omni
+1. **Patrol is the orchestrator,** with the layers of [ARCHITECTURE.md](../../ARCHITECTURE.md). Most of omni
    becomes Patrol. omni, as an extension, keeps only the OpenShell runtime.
 2. **Nothing comes over without a row in the map below** (rule A20). Every tracked file of v0 (the 11 shell files
    changed by PR #24 read at its head) and of omni has a row: source, tests, fixtures, content, schemas, scripts,
@@ -80,17 +81,17 @@ The v0 rewrite lost solutions its own predecessor had, and met each again as a d
 
 | source | decision | destination | phase | note |
 | --- | --- | --- | --- | --- |
-| `.github/pull_request_template.md:1-27` | rewrite | .github | F0 | the v2 template: rules, classes, Seen red, the Head field, Lesson |
-| `.github/workflows/ci.yml:1-145` | rewrite | .github | F0 | the v2 day-one CI |
+| `.github/pull_request_template.md:1-27` | rewrite | .github | F0 | this repository's template: rules, classes, Seen red, the Head field, Lesson |
+| `.github/workflows/ci.yml:1-145` | rewrite | .github | F0 | this repository's day-one CI |
 | `.gitignore:1-10` | rewrite | root | F0 | tooling, written with the first code |
 | `.gitleaks.toml:1-20` | port | root | F0 | the extra secret rules: database URLs with credentials, secret-bearing environment assignments, home paths |
-| `AGENTS.md:1-50` | rewrite | root | F0 | the v2 AGENTS.md |
+| `AGENTS.md:1-50` | rewrite | root | F0 | this repository's AGENTS.md |
 | `LICENSE:1-21` | rewrite | root | F0 | MIT, as in v0, with the holder Patrol Works (maintainer's decision, 2026-12-13) |
-| `PHASES.md:1-28` | rewrite | root | F0 | the v2 PHASES.md |
-| `README.md:1-51` | rewrite | root | F0 | the v2 README, written with the first code |
+| `PHASES.md:1-28` | rewrite | root | F0 | this repository's PHASES.md |
+| `README.md:1-51` | rewrite | root | F0 | this repository's README, written with the first code |
 | `biome.json:1-21` | rewrite | root | F0 | tooling, written with the first code |
 | `bun.lock:1-56` | rewrite | root | F0 | tooling, written with the first code |
-| `docs/adr/0001-start-from-zero.md:1-63` | do not bring | - | - | superseded by ADR 0001 of v2 |
+| `docs/adr/0001-start-from-zero.md:1-63` | do not bring | - | - | superseded by ADR 0001 of this repository |
 | `docs/mac-rehearsal.md:1-56` | rewrite | docs | F8 | the Mac rehearsal procedure |
 | `docs/parity.md:1-135` | do not bring | - | - | the v0 parity table; this map replaces it |
 | `docs/standards/STANDARDS.md:1-305` | rewrite | docs | F0 | adapted into docs/standards |
@@ -181,28 +182,28 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 
 | source | decision | destination | phase | note |
 | --- | --- | --- | --- | --- |
-| `.agents/skills/patrol-database/SKILL.md:1-134` | do not bring | - | - | omni's development skills; the v2 standards replace them |
-| `.agents/skills/patrol-gates/SKILL.md:1-79` | do not bring | - | - | omni's development skills; the v2 standards replace them |
-| `.agents/skills/patrol-module/SKILL.md:1-147` | do not bring | - | - | omni's development skills; the v2 standards replace them |
-| `.agents/skills/patrol-module/references/new-module.md:1-79` | do not bring | - | - | omni's development skills; the v2 standards replace them |
-| `.agents/skills/patrol-operation/SKILL.md:1-136` | do not bring | - | - | omni's development skills; the v2 standards replace them |
-| `.agents/skills/patrol-repository/SKILL.md:1-139` | do not bring | - | - | omni's development skills; the v2 standards replace them |
-| `.agents/skills/patrol-service/SKILL.md:1-47` | do not bring | - | - | omni's development skills; the v2 standards replace them |
-| `.agents/skills/patrol-tests/SKILL.md:1-128` | do not bring | - | - | omni's development skills; the v2 standards replace them |
+| `.agents/skills/patrol-database/SKILL.md:1-134` | do not bring | - | - | omni's development skills; this repository's standards replace them |
+| `.agents/skills/patrol-gates/SKILL.md:1-79` | do not bring | - | - | omni's development skills; this repository's standards replace them |
+| `.agents/skills/patrol-module/SKILL.md:1-147` | do not bring | - | - | omni's development skills; this repository's standards replace them |
+| `.agents/skills/patrol-module/references/new-module.md:1-79` | do not bring | - | - | omni's development skills; this repository's standards replace them |
+| `.agents/skills/patrol-operation/SKILL.md:1-136` | do not bring | - | - | omni's development skills; this repository's standards replace them |
+| `.agents/skills/patrol-repository/SKILL.md:1-139` | do not bring | - | - | omni's development skills; this repository's standards replace them |
+| `.agents/skills/patrol-service/SKILL.md:1-47` | do not bring | - | - | omni's development skills; this repository's standards replace them |
+| `.agents/skills/patrol-tests/SKILL.md:1-128` | do not bring | - | - | omni's development skills; this repository's standards replace them |
 | `.dockerignore:1-6` | do not bring | - | - | tooling; v0's tooling is the base |
-| `.github/CODEOWNERS:1-1` | do not bring | - | - | omni's workflows; the v2 CI is new (F0) |
-| `.github/pull_request_template.md:1-9` | do not bring | - | - | omni's workflows; the v2 CI is new (F0) |
-| `.github/workflows/ci.yml:1-70` | do not bring | - | - | omni's workflows; the v2 CI is new (F0) |
-| `.github/workflows/install-e2e.yml:1-18` | do not bring | - | - | omni's workflows; the v2 CI is new (F0) |
-| `.github/workflows/macos.yml:1-46` | do not bring | - | - | omni's workflows; the v2 CI is new (F0) |
-| `.github/workflows/plan-context-comparison.yml:1-63` | do not bring | - | - | omni's workflows; the v2 CI is new (F0) |
+| `.github/CODEOWNERS:1-1` | do not bring | - | - | omni's workflows; this repository's CI is new (F0) |
+| `.github/pull_request_template.md:1-9` | do not bring | - | - | omni's workflows; this repository's CI is new (F0) |
+| `.github/workflows/ci.yml:1-70` | do not bring | - | - | omni's workflows; this repository's CI is new (F0) |
+| `.github/workflows/install-e2e.yml:1-18` | do not bring | - | - | omni's workflows; this repository's CI is new (F0) |
+| `.github/workflows/macos.yml:1-46` | do not bring | - | - | omni's workflows; this repository's CI is new (F0) |
+| `.github/workflows/plan-context-comparison.yml:1-63` | do not bring | - | - | omni's workflows; this repository's CI is new (F0) |
 | `.gitignore:1-17` | do not bring | - | - | tooling; v0's tooling is the base |
-| `AGENTS.md:1-37` | do not bring | - | - | omni's agent guide; v2 has its own AGENTS.md |
+| `AGENTS.md:1-37` | do not bring | - | - | omni's agent guide; this repository has its own AGENTS.md |
 | `CHANGELOG.md:1-11` | do not bring | - | - | omni's history, kept in the archive |
-| `CLAUDE.md:1-1` | do not bring | - | - | omni's agent guide; v2 has its own AGENTS.md |
-| `CONTRIBUTING.md:1-22` | do not bring | - | - | omni's process; the v2 standards replace it |
-| `README.md:1-273` | do not bring | - | - | omni's readme; v2 writes its own |
-| `SPEC.md:1-145` | do not bring | - | - | omni's flow specification; v2 specifies the flow in ARCHITECTURE, ADR 0003 and the kernel tests |
+| `CLAUDE.md:1-1` | do not bring | - | - | omni's agent guide; this repository has its own AGENTS.md |
+| `CONTRIBUTING.md:1-22` | do not bring | - | - | omni's process; this repository's standards replace it |
+| `README.md:1-273` | do not bring | - | - | omni's readme; this repository writes its own |
+| `SPEC.md:1-145` | do not bring | - | - | omni's flow specification; this repository specifies the flow in ARCHITECTURE, ADR 0003 and the kernel tests |
 | `apps/api/package.json:1-13` | do not bring | - | - | package manifests are written new with the first code |
 | `apps/api/src/server/address.test.ts:1-21` | rewrite | apps/patrol | F1, F5 | HTTP/JSON + SSE API on loopback with token, Host allowlist and exact Origin |
 | `apps/api/src/server/address.ts:1-17` | rewrite | apps/patrol | F1, F5 | HTTP/JSON + SSE API on loopback with token, Host allowlist and exact Origin |
@@ -219,18 +220,18 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `apps/bridge/src/main.ts:1-6` | rewrite | apps/patrol | F1 | the daemon composition root |
 | `biome.json:1-47` | do not bring | - | - | tooling; v0's tooling is the base |
 | `bun.lock:1-119` | do not bring | - | - | tooling; v0's tooling is the base |
-| `contract/config/README.md:1-54` | do not bring | - | - | the v1 family install configuration; v2 configuration is the platform loader |
-| `contract/config/config.test.ts:1-155` | do not bring | - | - | the v1 family install configuration; v2 configuration is the platform loader |
-| `contract/config/config.ts:1-323` | do not bring | - | - | the v1 family install configuration; v2 configuration is the platform loader |
-| `contract/config/example.yaml:1-29` | do not bring | - | - | the v1 family install configuration; v2 configuration is the platform loader |
-| `contract/config/fixtures/contextpatrol.input.json:1-38` | do not bring | - | - | the v1 family install configuration; v2 configuration is the platform loader |
-| `contract/config/fixtures/grant.input.json:1-7` | do not bring | - | - | the v1 family install configuration; v2 configuration is the platform loader |
-| `contract/config/fixtures/omnipatrol.input.json:1-54` | do not bring | - | - | the v1 family install configuration; v2 configuration is the platform loader |
-| `contract/config/fixtures/pending.jsonl:1-2` | do not bring | - | - | the v1 family install configuration; v2 configuration is the platform loader |
-| `contract/config/fixtures/tracepatrol.input.json:1-38` | do not bring | - | - | the v1 family install configuration; v2 configuration is the platform loader |
-| `contract/config/invalid.example.yaml:1-10` | do not bring | - | - | the v1 family install configuration; v2 configuration is the platform loader |
-| `contract/config/patrol.schema.json:1-196` | do not bring | - | - | the v1 family install configuration; v2 configuration is the platform loader |
-| `contract/config/version:1-1` | do not bring | - | - | the v1 family install configuration; v2 configuration is the platform loader |
+| `contract/config/README.md:1-54` | do not bring | - | - | omni's family install configuration; this repository's configuration is the platform loader |
+| `contract/config/config.test.ts:1-155` | do not bring | - | - | omni's family install configuration; this repository's configuration is the platform loader |
+| `contract/config/config.ts:1-323` | do not bring | - | - | omni's family install configuration; this repository's configuration is the platform loader |
+| `contract/config/example.yaml:1-29` | do not bring | - | - | omni's family install configuration; this repository's configuration is the platform loader |
+| `contract/config/fixtures/contextpatrol.input.json:1-38` | do not bring | - | - | omni's family install configuration; this repository's configuration is the platform loader |
+| `contract/config/fixtures/grant.input.json:1-7` | do not bring | - | - | omni's family install configuration; this repository's configuration is the platform loader |
+| `contract/config/fixtures/omnipatrol.input.json:1-54` | do not bring | - | - | omni's family install configuration; this repository's configuration is the platform loader |
+| `contract/config/fixtures/pending.jsonl:1-2` | do not bring | - | - | omni's family install configuration; this repository's configuration is the platform loader |
+| `contract/config/fixtures/tracepatrol.input.json:1-38` | do not bring | - | - | omni's family install configuration; this repository's configuration is the platform loader |
+| `contract/config/invalid.example.yaml:1-10` | do not bring | - | - | omni's family install configuration; this repository's configuration is the platform loader |
+| `contract/config/patrol.schema.json:1-196` | do not bring | - | - | omni's family install configuration; this repository's configuration is the platform loader |
+| `contract/config/version:1-1` | do not bring | - | - | omni's family install configuration; this repository's configuration is the platform loader |
 | `contract/database/convention.md:1-13` | do not bring | - | - | the shared PostgreSQL convention; the core is SQLite and extensions keep their own databases |
 | `contract/database/convention.test.ts:1-47` | do not bring | - | - | the shared PostgreSQL convention; the core is SQLite and extensions keep their own databases |
 | `contract/database/convention.ts:1-78` | do not bring | - | - | the shared PostgreSQL convention; the core is SQLite and extensions keep their own databases |
