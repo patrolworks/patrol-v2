@@ -1,0 +1,278 @@
+# ADR 0001: Restart from v0 and omni, and the inheritance map
+
+- **Status:** accepted, 2026-12-13
+- **Deciders:** the maintainer; voted by claude, codex, agy and ds
+
+## Context
+
+Patrol v2 restarts in a new repository. It has two predecessors, both kept private:
+
+- **v0** (`patrolworks/patrol-v0-archive`): a host with a shell, PostgreSQL, a supervisor, docker and apple engine
+  adapters, and the start of a module contract. It shipped tags v0.0.1 to v0.0.4, plus a reviewed 0.0.5 shell pull
+  request (PR #24) that was never merged. Its standards, failure classes and lessons are the most tested part of it.
+- **omni** (`patrolworks/omnipatrol-v1`): the flow engine. It has rounds of candidates, blind review, deterministic
+  selection, harness adapters, a publisher, problems and improvement, and an OpenShell runtime.
+
+The v0 rewrite lost solutions its own predecessor had, and met each again as a defect
+([failure class 21](../standards/failure-classes.md)). v2 carries both predecessors over on purpose, file by file.
+
+## Decision
+
+1. **The v2 Patrol is the orchestrator,** with the layers of [ARCHITECTURE.md](../../ARCHITECTURE.md). Most of omni
+   becomes Patrol. omni, as an extension, keeps only the OpenShell runtime.
+2. **Nothing comes over without a row in the map below** (rule A20). Each row has:
+   - `path:start-end` at a pinned commit;
+   - a decision: **port** (bring the behaviour and its tests), **rewrite** (keep the behaviour, write new code) or
+     **do not bring**;
+   - the destination: a package of this repository, or an extension;
+   - the phase;
+   - a note.
+3. **The map is a merge gate.**
+   - `scripts/ci/check-inheritance-map.py` fails when a row is malformed, or when a package or app directory exists
+     without a port or rewrite row naming it as its destination.
+   - New packages with no predecessor are listed under [New packages](#new-packages).
+   - Porting a file that has no row means adding the row first, in a reviewed pull request.
+4. **A ported mechanism keeps the guarantees of its source,** or its row says which it drops. The reviewer checks
+   the port against the source (checklist 14).
+5. **No code, comment or flag keeps compatibility with v0 or omni** (A16). There is no live dependency on either.
+
+### Pinned commits
+
+| source | commit | note |
+| --- | --- | --- |
+| v0 | `e7698a9f660f2366d64cd5b87bec89711e2053e1` | `main` at the archive |
+| v0 shell | `b6efdb336364ec014993bf90628c4fa725cf0064` | the head of PR #24 (the hardened shell authentication, reviewed, not merged) |
+| omni | `e394dc017ab146f91d58cdb1e307d7250fd66415` | `main` at the restart |
+
+## Consequences
+
+- The scope of every phase is bounded by its rows. Growing it means adding rows in review, not negotiating in a
+  pull request.
+- **The store changes:** SQLite replaces PostgreSQL in the core. The v0 PostgreSQL code is not brought, and its
+  lessons stay as failure classes 15 and 22.
+- **The v0 shell authentication is ported from the PR #24 head** with its open finding fixed: the post-logout probe
+  becomes tri-state.
+
+## New packages
+
+| package | phase | note |
+| --- | --- | --- |
+| contract | F2 | the external extension interface; the v0 0.0.5 contract criteria are its starting brief |
+| content/personas | F2 | the v0 reviewer persona and the omni plugin `plugins/patrol-workflow`, as content with its own version |
+
+## The map
+
+### v0
+
+| source | decision | destination | phase | note |
+| --- | --- | --- | --- | --- |
+| `scripts/evidence.ts:1-4` | rewrite | platform | F0 | the `evidence.json` writer, with the runtime mode |
+| `scripts/generate-apple-fixtures.ts:1-230` | port | testing | F2 | fixtures by allowlist from synthetic resources (A10) |
+| `src/cli.ts:1-317` | rewrite | apps/patrol | F0 | the CLI composition root |
+| `src/config.ts:1-254` | port | platform | F0 | strict configuration: duplicate and unknown keys refused |
+| `src/doctor.ts:1-20` | port | platform | F0 | typed health and exit codes from states (A5) |
+| `src/engine/runtime.ts:1-321` | port | platform | F2 | the engine port and the docker adapter; abortable spawn with a declared environment |
+| `src/engine/factory.ts:1-8` | port | platform | F2 | engine selection in the composition root (class 19) |
+| `src/engine/apple.ts:1-237` | port | platform | F2 | the apple adapter; the parser fails closed on unknown shapes |
+| `src/evidence.ts:1-129` | port | platform | F0 | evidence schema |
+| `src/install/install.ts:1-193` | rewrite | platform | F8 | install of the daemon, with the A13 lessons |
+| `src/install/supervisor-process.ts:1-209` | port | platform | F8 | persisted supervisor identity (A11) |
+| `src/log.ts:1-78` | port | platform | F0 | the redacting logger, fail-closed (A7, A9) |
+| `src/port.ts:1-27` | port | platform | F1 | the free-port check by a real bind on 127.0.0.1 |
+| `src/postgres/image-index.ts:1-76` | port | platform | F2 | the amd64 and arm64 image index check, for any image |
+| `src/postgres/postgres.ts:1-529` | do not bring | - | - | the core store is SQLite; the lessons stay as classes 15 and 22 |
+| `src/secrets.ts:1-162` | port | platform | F0 | secret files with proven ancestors (A6) |
+| `src/shell/manager.ts:1-104` | do not bring | - | - | process management belongs to the supervisor (F8) |
+| `src/shell/nav.ts:1-31` | do not bring | - | - | the UI starts from the flow console, not the v0 pages |
+| `src/stdio.ts:1-46` | port | platform | F0 | the one output boundary (A9) |
+| `src/supervisor/clock.ts:1-24` | port | platform | F1 | the injected clock |
+| `src/supervisor/entry.ts:1-38` | port | platform | F8 | the supervisor: one teardown, stop budget (A12) |
+| `src/supervisor/process.ts:1-102` | port | platform | F8 | the supervisor: one teardown, stop budget (A12) |
+| `src/supervisor/supervisor.ts:1-191` | port | platform | F8 | the supervisor: one teardown, stop budget (A12) |
+| `src/supervisor/unit.ts:1-27` | port | platform | F8 | the supervisor: one teardown, stop budget (A12) |
+| `src/supervisor/writers.ts:1-54` | port | platform | F8 | the supervisor: one teardown, stop budget (A12) |
+
+### v0 shell, at the PR #24 head
+
+| source | decision | destination | phase | note |
+| --- | --- | --- | --- | --- |
+| `src/shell/server.ts:1-325` | port | apps/patrol | F1, F5 | Host allowlist with strict parse and exact Origin at F1; session, CSRF and the doctor-proof route at F5 |
+| `src/shell/store.ts:1-57` | port | orchestrator | F5 | the user and session store interface |
+| `src/shell/pg-store.ts:1-137` | rewrite | orchestrator | F5 | on SQLite: the atomic throttle (class 23) and session queries |
+| `src/shell/commands.ts:1-966` | rewrite | platform | F5 | the doctor login proof by challenge; the post-logout probe made tri-state (class 13) |
+| `src/shell/entry.ts:1-85` | port | apps/shell | F5 | the server entry without reusePort, and the allowed hosts |
+
+### omni
+
+Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositories: the code goes there, not here.
+
+| source | decision | destination | phase | note |
+| --- | --- | --- | --- | --- |
+| `apps/api/src/server/address.ts:1-17` | rewrite | apps/patrol | F1, F5 | HTTP/JSON + SSE API on loopback with token, Host allowlist and exact Origin |
+| `apps/api/src/server/api/commands.ts:1-106` | rewrite | apps/patrol | F1, F5 | HTTP/JSON + SSE API on loopback with token, Host allowlist and exact Origin |
+| `apps/api/src/server/api/index.ts:1-120` | rewrite | apps/patrol | F1, F5 | HTTP/JSON + SSE API on loopback with token, Host allowlist and exact Origin |
+| `apps/api/src/server/live.ts:1-154` | rewrite | apps/patrol | F1, F5 | HTTP/JSON + SSE API on loopback with token, Host allowlist and exact Origin |
+| `apps/api/src/server/main.ts:1-22` | rewrite | apps/patrol | F1, F5 | HTTP/JSON + SSE API on loopback with token, Host allowlist and exact Origin |
+| `apps/api/src/server/server.ts:1-158` | rewrite | apps/patrol | F1, F5 | HTTP/JSON + SSE API on loopback with token, Host allowlist and exact Origin |
+| `apps/api/src/server/tokens.ts:1-20` | rewrite | apps/patrol | F1, F5 | HTTP/JSON + SSE API on loopback with token, Host allowlist and exact Origin |
+| `apps/bridge/src/main.ts:1-6` | rewrite | apps/patrol | F1 | the daemon composition root |
+| `packages/config/src/config-path.ts:1-33` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
+| `packages/config/src/configure.ts:1-248` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
+| `packages/config/src/database.ts:1-28` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
+| `packages/config/src/index.ts:1-31` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
+| `packages/config/src/integrations.ts:1-39` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
+| `packages/config/src/load.ts:1-443` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
+| `packages/config/src/versions.ts:1-49` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
+| `packages/config/src/workflows.ts:1-323` | port | orchestrator | F1 | stage and round configuration |
+| `packages/host/src/cli-board.ts:1-102` | rewrite | apps/patrol | F1 | the CLI over the API |
+| `packages/host/src/cli-doctor.ts:1-224` | rewrite | apps/patrol | F1 | the CLI over the API |
+| `packages/host/src/cli-show.ts:1-86` | rewrite | apps/patrol | F1 | the CLI over the API |
+| `packages/host/src/cli-stats.ts:1-158` | rewrite | apps/patrol | F1 | the CLI over the API |
+| `packages/host/src/cli.ts:1-524` | rewrite | apps/patrol | F1 | the CLI over the API |
+| `packages/host/src/contextpatrol/client.ts:1-158` | do not bring | contextpatrol | F7 | becomes the context kind adapter in the extension's repository |
+| `packages/host/src/contextpatrol/contract/protocol.ts:1-175` | do not bring | contextpatrol | F7 | becomes the context kind adapter in the extension's repository |
+| `packages/host/src/forge/forgejo/client.ts:1-367` | do not bring | - | - | no consumer; reconsidered with a brief |
+| `packages/host/src/forge/github/client.ts:1-398` | port | orchestrator | F4 | the real forge |
+| `packages/host/src/forge/github/errors.ts:1-33` | port | orchestrator | F4 | the real forge |
+| `packages/host/src/forge/github/graphql.ts:1-38` | port | orchestrator | F4 | the real forge |
+| `packages/host/src/forge/github/http.ts:1-134` | port | orchestrator | F4 | the real forge |
+| `packages/host/src/forge/github/project.ts:1-196` | do not bring | - | - | the GitHub Project mirror; reconsidered after F5 |
+| `packages/host/src/forge/local/code.ts:1-211` | port | orchestrator | F1 | the local Git forge of the vertical slice |
+| `packages/host/src/forge/open.ts:1-213` | port | orchestrator | F1 | the forge ports |
+| `packages/host/src/forge/ports.ts:1-135` | port | orchestrator | F1 | the forge ports |
+| `packages/host/src/git/fetch-commits.ts:1-104` | port | orchestrator | F1, F4 | publisher: candidate branches and the single PR |
+| `packages/host/src/git/instructions.ts:1-32` | port | orchestrator | F1, F4 | publisher: candidate branches and the single PR |
+| `packages/host/src/git/publisher.ts:1-478` | port | orchestrator | F1, F4 | publisher: candidate branches and the single PR |
+| `packages/host/src/harness/agy/index.ts:1-155` | port | orchestrator | F1, F3 | harness adapter types, quota and the remaining CLIs at F3 |
+| `packages/host/src/harness/claude/index.ts:1-130` | port | orchestrator | F1 | first real harness adapter |
+| `packages/host/src/harness/codex/index.ts:1-136` | port | orchestrator | F1 | first real harness adapter |
+| `packages/host/src/harness/disabled.ts:1-51` | port | orchestrator | F1, F3 | harness adapter types, quota and the remaining CLIs at F3 |
+| `packages/host/src/harness/grok/index.ts:1-126` | port | orchestrator | F1, F3 | harness adapter types, quota and the remaining CLIs at F3 |
+| `packages/host/src/harness/index.ts:1-28` | port | orchestrator | F1, F3 | harness adapter types, quota and the remaining CLIs at F3 |
+| `packages/host/src/harness/opencode/index.ts:1-108` | port | orchestrator | F1, F3 | harness adapter types, quota and the remaining CLIs at F3 |
+| `packages/host/src/harness/pi/index.ts:1-131` | port | orchestrator | F1, F3 | harness adapter types, quota and the remaining CLIs at F3 |
+| `packages/host/src/harness/quota.ts:1-69` | port | orchestrator | F1, F3 | harness adapter types, quota and the remaining CLIs at F3 |
+| `packages/host/src/harness/tools.ts:1-51` | port | orchestrator | F1, F3 | harness adapter types, quota and the remaining CLIs at F3 |
+| `packages/host/src/harness/types.ts:1-90` | port | orchestrator | F1, F3 | harness adapter types, quota and the remaining CLIs at F3 |
+| `packages/host/src/improve/gate.ts:1-116` | port | orchestrator | F2, F3 | the improvement card: a stub at F2, the full loop at F3 |
+| `packages/host/src/improve/inputs.ts:1-148` | port | orchestrator | F2, F3 | the improvement card: a stub at F2, the full loop at F3 |
+| `packages/host/src/improve/publish.ts:1-86` | port | orchestrator | F2, F3 | the improvement card: a stub at F2, the full loop at F3 |
+| `packages/host/src/improve/result.ts:1-47` | port | orchestrator | F2, F3 | the improvement card: a stub at F2, the full loop at F3 |
+| `packages/host/src/improve/run.ts:1-272` | port | orchestrator | F2, F3 | the improvement card: a stub at F2, the full loop at F3 |
+| `packages/host/src/improve/runs.ts:1-121` | port | orchestrator | F2, F3 | the improvement card: a stub at F2, the full loop at F3 |
+| `packages/host/src/improve/trigger.ts:1-48` | port | orchestrator | F2, F3 | the improvement card: a stub at F2, the full loop at F3 |
+| `packages/host/src/index.ts:1-136` | rewrite | apps/patrol | F1 | composition root |
+| `packages/host/src/live/support.ts:1-31` | port | orchestrator | F1 | live read of a turn |
+| `packages/host/src/log.ts:1-124` | do not bring | - | - | replaced by the v0 redacting logger |
+| `packages/host/src/maintenance.ts:1-35` | rewrite | platform | F8 | operation |
+| `packages/host/src/observe.ts:1-79` | rewrite | orchestrator | F1 | durable operational events and the telemetry envelope |
+| `packages/host/src/openshell/follow.ts:1-52` | do not bring | omni | F6 | the OpenShell runtime moves to omni behind `runtime/v1` |
+| `packages/host/src/openshell/open.ts:1-15` | do not bring | omni | F6 | the OpenShell runtime moves to omni behind `runtime/v1` |
+| `packages/host/src/openshell/runtime.ts:1-370` | do not bring | omni | F6 | the OpenShell runtime moves to omni behind `runtime/v1` |
+| `packages/host/src/plugin/frontmatter.ts:1-10` | port | orchestrator | F2 | persona and plugin loader and validator; digest with the canonicalization rule |
+| `packages/host/src/plugin/identity.ts:1-52` | port | orchestrator | F2 | persona and plugin loader and validator; digest with the canonicalization rule |
+| `packages/host/src/plugin/index.ts:1-106` | port | orchestrator | F2 | persona and plugin loader and validator; digest with the canonicalization rule |
+| `packages/host/src/plugin/load.ts:1-121` | port | orchestrator | F2 | persona and plugin loader and validator; digest with the canonicalization rule |
+| `packages/host/src/plugin/skills-used.ts:1-17` | port | orchestrator | F2 | persona and plugin loader and validator; digest with the canonicalization rule |
+| `packages/host/src/plugin/task.ts:1-79` | port | orchestrator | F2 | persona and plugin loader and validator; digest with the canonicalization rule |
+| `packages/host/src/plugin/validate.ts:1-47` | port | orchestrator | F2 | persona and plugin loader and validator; digest with the canonicalization rule |
+| `packages/host/src/reconcile/board.ts:1-213` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/build-quota.ts:1-90` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/ci-memory.ts:1-107` | do not bring | tracepatrol | F7 | memory input belongs to the trace extension adapter |
+| `packages/host/src/reconcile/commands.ts:1-43` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/context.ts:1-330` | do not bring | contextpatrol | F7 | context input belongs to the context extension adapter |
+| `packages/host/src/reconcile/deploy.ts:1-151` | port | orchestrator | F4 | authorized deploy |
+| `packages/host/src/reconcile/discover.ts:1-134` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/events.ts:1-157` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/handoff.ts:1-84` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/loop.ts:1-215` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/memory-input.ts:1-85` | do not bring | tracepatrol | F7 | memory input belongs to the trace extension adapter |
+| `packages/host/src/reconcile/mirror.ts:1-93` | do not bring | - | - | the GitHub Project mirror; reconsidered after F5 |
+| `packages/host/src/reconcile/operator.ts:1-224` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/outbox.ts:1-412` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/ports.ts:1-66` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/repo-instructions.ts:1-38` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/requests.ts:1-103` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/round.ts:1-402` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/selection.ts:1-351` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/step-context.ts:1-132` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/timing.ts:1-50` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/reconcile/trace.ts:1-145` | do not bring | tracepatrol | F7 | telemetry export belongs to the trace extension adapter |
+| `packages/host/src/reconcile/turn.ts:1-538` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
+| `packages/host/src/review/codex-github.ts:1-67` | port | orchestrator | F4 | pull request review and fix |
+| `packages/host/src/review/fix.ts:1-104` | port | orchestrator | F4 | pull request review and fix |
+| `packages/host/src/review/ocr-render.ts:1-186` | do not bring | - | - | open-code-review integration; reconsidered at F4 with a brief |
+| `packages/host/src/review/ocr-run.ts:1-231` | do not bring | - | - | open-code-review integration; reconsidered at F4 with a brief |
+| `packages/host/src/review/open-code-review.ts:1-206` | do not bring | - | - | open-code-review integration; reconsidered at F4 with a brief |
+| `packages/host/src/review/port.ts:1-31` | port | orchestrator | F4 | pull request review and fix |
+| `packages/host/src/review/pull-reviews.ts:1-89` | port | orchestrator | F4 | pull request review and fix |
+| `packages/host/src/runtime/disabled.ts:1-68` | port | orchestrator | F1 | the runtime port |
+| `packages/host/src/runtime/types.ts:1-76` | port | orchestrator | F1 | the runtime port |
+| `packages/host/src/setup/github-app.ts:1-234` | port | platform | F4 | GitHub App setup |
+| `packages/host/src/stats-memory.ts:1-130` | port | orchestrator | F5 | metrics for the UI |
+| `packages/host/src/stats-skills.ts:1-68` | port | orchestrator | F5 | metrics for the UI |
+| `packages/host/src/stats.ts:1-255` | port | orchestrator | F5 | metrics for the UI |
+| `packages/host/src/store/board.ts:1-326` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/build-quota.ts:1-104` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/columns.ts:1-42` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/context.ts:1-17` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/db.ts:1-86` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/deploys.ts:1-96` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/fields.ts:1-31` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/flow.ts:1-430` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/improve.ts:1-146` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/lock.ts:1-25` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/mappers.ts:1-30` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/meta.ts:1-29` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/migrate-cli.ts:1-21` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/migrate.ts:1-19` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/native-issues.ts:1-136` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/plan-context.ts:1-69` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/pull-reviews.ts:1-115` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/readonly.ts:1-42` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/request-writer.ts:1-44` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/requests.ts:1-26` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/rows.ts:1-435` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/sql.ts:1-17` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/store.ts:1-600` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/store/view-queries.ts:1-160` | rewrite | orchestrator | F1 | SQLite single writer, schema restarted at migration 0001 |
+| `packages/host/src/tracepatrol/destinations.ts:1-83` | do not bring | tracepatrol | F7 | becomes the trace kind adapter in the extension's repository |
+| `packages/host/src/tracepatrol/evaluations.ts:1-70` | do not bring | tracepatrol | F7 | becomes the trace kind adapter in the extension's repository |
+| `packages/host/src/tracepatrol/exporter.ts:1-335` | do not bring | tracepatrol | F7 | becomes the trace kind adapter in the extension's repository |
+| `packages/host/src/tracepatrol/mcp.ts:1-270` | do not bring | tracepatrol | F7 | becomes the trace kind adapter in the extension's repository |
+| `packages/host/src/tracepatrol/memory-records.ts:1-95` | do not bring | tracepatrol | F7 | becomes the trace kind adapter in the extension's repository |
+| `packages/host/src/tracepatrol/metrics.ts:1-216` | do not bring | tracepatrol | F7 | becomes the trace kind adapter in the extension's repository |
+| `packages/host/src/tracepatrol/open.ts:1-79` | do not bring | tracepatrol | F7 | becomes the trace kind adapter in the extension's repository |
+| `packages/host/src/tracepatrol/otlp.ts:1-85` | do not bring | tracepatrol | F7 | becomes the trace kind adapter in the extension's repository |
+| `packages/host/src/tracepatrol/provider.ts:1-19` | do not bring | tracepatrol | F7 | becomes the trace kind adapter in the extension's repository |
+| `packages/host/src/tracepatrol/redact.ts:1-5` | do not bring | tracepatrol | F7 | becomes the trace kind adapter in the extension's repository |
+| `packages/host/src/tracepatrol/scope.ts:1-19` | do not bring | tracepatrol | F7 | becomes the trace kind adapter in the extension's repository |
+| `packages/host/src/tracepatrol/session.ts:1-8` | do not bring | tracepatrol | F7 | becomes the trace kind adapter in the extension's repository |
+| `packages/host/src/tracepatrol/traces.ts:1-404` | do not bring | tracepatrol | F7 | becomes the trace kind adapter in the extension's repository |
+| `packages/host/src/tracepatrol/types.ts:1-112` | do not bring | tracepatrol | F7 | becomes the trace kind adapter in the extension's repository |
+| `packages/host/src/view/card.ts:1-272` | rewrite | apps/shell | F5 | the UI projections |
+| `packages/host/src/view/deploy.ts:1-21` | rewrite | apps/shell | F5 | the UI projections |
+| `packages/host/src/view/proposals.ts:1-30` | rewrite | apps/shell | F5 | the UI projections |
+| `packages/host/src/view/types.ts:1-135` | rewrite | apps/shell | F5 | the UI projections |
+| `packages/host/src/view/verdict.ts:1-97` | rewrite | apps/shell | F5 | the UI projections |
+| `packages/kernel/src/commands.ts:1-117` | port | kernel | F1 | the pure flow |
+| `packages/kernel/src/contracts.ts:1-462` | port | kernel | F1 | the pure flow |
+| `packages/kernel/src/gates.ts:1-124` | port | kernel | F1 | the pure flow |
+| `packages/kernel/src/index.ts:1-89` | port | kernel | F1 | the pure flow |
+| `packages/kernel/src/problems.ts:1-69` | port | kernel | F2 | problems with a structured class and cause |
+| `packages/kernel/src/rounds.ts:1-156` | port | kernel | F1 | the pure flow |
+| `packages/kernel/src/rubrics.ts:1-84` | port | kernel | F3 | rubrics, intact |
+| `packages/kernel/src/scheduler.ts:1-30` | port | kernel | F1 | the pure flow |
+| `packages/kernel/src/schemas-cli.ts:1-11` | port | kernel | F1 | the pure flow |
+| `packages/kernel/src/schemas.ts:1-16` | port | kernel | F1 | the pure flow |
+| `packages/kernel/src/scoring.ts:1-147` | port | kernel | F3 | deterministic selection, intact |
+| `packages/kernel/src/workflow.ts:1-77` | port | kernel | F1 | the pure flow |
+| `packages/testing/src/ci-plan-context.ts:1-179` | do not bring | contextpatrol | F7 | context A/B tooling |
+| `packages/testing/src/compare-plan-context.ts:1-306` | do not bring | contextpatrol | F7 | context A/B tooling |
+| `packages/testing/src/contract.ts:1-72` | port | testing | F1 | the fake world |
+| `packages/testing/src/db.ts:1-66` | port | testing | F1 | the fake world |
+| `packages/testing/src/fakes/github.ts:1-405` | port | testing | F1 | the fake world |
+| `packages/testing/src/fakes/memory.ts:1-39` | port | testing | F1 | the fake world |
+| `packages/testing/src/fakes/publisher.ts:1-99` | port | testing | F1 | the fake world |
+| `packages/testing/src/fakes/runtime.ts:1-486` | port | testing | F1 | the fake world |
+| `packages/testing/src/world.ts:1-352` | port | testing | F1 | the fake world |
