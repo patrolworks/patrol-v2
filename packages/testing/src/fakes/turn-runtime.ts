@@ -32,7 +32,14 @@ export class FakeTurnRuntime implements TurnRuntime {
   async create(spec: SandboxSpec): Promise<void> {
     this.sandboxes.set(spec.name, {
       files: new Map(),
-      state: { state: "missing", exit_code: null, timed_out: false, started: null, ended: null },
+      state: {
+        state: "missing",
+        exit_code: null,
+        timed_out: false,
+        started: null,
+        ended: null,
+        group_alive: false,
+      },
     });
   }
 
@@ -61,6 +68,7 @@ export class FakeTurnRuntime implements TurnRuntime {
       timed_out: false,
       started: 1,
       ended: null,
+      group_alive: true,
     };
   }
 
@@ -73,6 +81,7 @@ export class FakeTurnRuntime implements TurnRuntime {
         timed_out: false,
         started: null,
         ended: null,
+        group_alive: false,
       }
     );
   }
@@ -91,6 +100,7 @@ export class FakeTurnRuntime implements TurnRuntime {
       timed_out: false,
       started: sandbox.state.started,
       ended: 2,
+      group_alive: false,
     };
     return true;
   }

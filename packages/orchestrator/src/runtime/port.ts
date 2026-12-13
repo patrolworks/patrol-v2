@@ -40,6 +40,8 @@ export type TurnState = {
   timed_out: boolean;
   started: number | null;
   ended: number | null;
+  /** The leader can exit while a child in its group survives; teardown is proven by this, not by the leader. */
+  group_alive: boolean;
 };
 
 export type RefusalCode = "no-opt-in" | "invalid-trust" | "third-party" | "marker" | "base";

@@ -17,6 +17,6 @@ if (mode === "bad-result") {
 const task = JSON.parse(readFileSync(".patrol/task.json", "utf8")) as { cardId?: string } | null;
 writeFileSync(
   ".patrol/result.json",
-  `${JSON.stringify({ status: "done", card: task?.cardId ?? null })}\n`,
+  `${JSON.stringify({ status: "done", card: task?.cardId ?? null, home: process.env.HOME ?? null })}\n`,
 );
 writeFileSync("out.txt", "built\n");

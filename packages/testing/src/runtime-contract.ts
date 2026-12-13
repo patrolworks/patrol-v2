@@ -27,11 +27,13 @@ export async function assertRuntimeContract(
     const running = await runtime.turnState(spec.name, "t1");
     expect(running.state).toBe("running");
     expect(running.started).not.toBeNull();
+    expect(running.group_alive).toBe(true);
     const seen = await collect(runtime.follow(spec.name, ".patrol/turn.log", 0), options.output);
     expect(seen).toContain(options.output);
     expect(await runtime.stopTurn(spec.name, "t1")).toBe(true);
     const exited = await runtime.turnState(spec.name, "t1");
     expect(exited.state).toBe("exited");
+    expect(exited.group_alive).toBe(false);
     expect(await runtime.stopTurn(spec.name, "t1")).toBe(false);
   } finally {
     await runtime.destroy(spec.name);

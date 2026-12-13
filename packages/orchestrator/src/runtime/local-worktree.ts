@@ -46,6 +46,7 @@ type Turn = {
   code: number | null;
   timedOut: boolean;
   timer: ReturnType<typeof setTimeout>;
+  stopped: boolean;
 };
 
 type Sandbox = {
@@ -185,10 +186,11 @@ export class LocalWorktree implements TurnRuntime {
       name: `${name}:${turnId}`,
       argv: [...argv],
       env: {
-        HOME: sandbox.home,
-        PATROL_TURN_LOG: log,
         ...this.options.harness.env,
         ...sandbox.spec.env,
+        // Reserved variables last: a harness or a spec cannot point the child at the operator HOME or log.
+        HOME: sandbox.home,
+        PATROL_TURN_LOG: log,
       },
       cwd: sandbox.dir,
       ports: [],
@@ -207,6 +209,7 @@ export class LocalWorktree implements TurnRuntime {
         turn.timedOut = true;
         void this.stopTurn(name, turnId);
       }, deadlineMs),
+      stopped: false,
     };
     void child.exited.then((code) => {
       turn.code = code;
@@ -220,16 +223,31 @@ export class LocalWorktree implements TurnRuntime {
   async turnState(name: string, turnId: string): Promise<TurnState> {
     const sandbox = this.sandboxes.get(name);
     if (sandbox === undefined)
-      return { state: "missing", exit_code: null, timed_out: false, started: null, ended: null };
+      return {
+        state: "missing",
+        exit_code: null,
+        timed_out: false,
+        started: null,
+        ended: null,
+        group_alive: false,
+      };
     const turn = sandbox.turns.get(turnId);
     if (turn === undefined)
-      return { state: "missing", exit_code: null, timed_out: false, started: null, ended: null };
+      return {
+        state: "missing",
+        exit_code: null,
+        timed_out: false,
+        started: null,
+        ended: null,
+        group_alive: false,
+      };
     return {
       state: turn.code === null ? "running" : "exited",
       exit_code: turn.code,
       timed_out: turn.timedOut,
       started: turn.started,
       ended: turn.ended,
+      group_alive: this.groupAlive(turn),
     };
   }
 
@@ -254,41 +272,64 @@ export class LocalWorktree implements TurnRuntime {
     }
   }
 
+  private groupAlive(turn: Turn): boolean {
+    try {
+      return this.options.process.groupAlive(turn.child);
+    } catch (error) {
+      void error;
+      return false;
+    }
+  }
+
   async stopTurn(name: string, turnId: string): Promise<boolean> {
     const sandbox = this.sandbox(name);
     const turn = sandbox.turns.get(turnId);
-    if (turn === undefined || turn.code !== null) return false;
-    const state = (): "alive" | "gone" | "foreign" => {
-      try {
-        return this.options.process.groupAlive(turn.child) ? "alive" : "gone";
-      } catch (error) {
-        void error;
-        return "foreign";
-      }
-    };
+    if (turn === undefined || turn.stopped) return false;
+    turn.stopped = true;
+    const failures: unknown[] = [];
+    if (turn.code === null && !this.groupAlive(turn)) return false;
     try {
       this.options.process.signalGroup(turn.child, "SIGTERM");
     } catch (error) {
-      // A leader whose identity changed is not ours to signal; the group is treated as stopped below.
       void error;
     }
     const until = this.options.clock.now() + turn.unit.stopBudgetMs;
     while (this.options.clock.now() < until) {
-      if (state() !== "alive") break;
+      if (!this.groupAlive(turn)) break;
       await this.options.clock.sleep(10);
     }
-    if (state() === "alive") this.options.process.signalGroup(turn.child, "SIGKILL");
-    const code = await turn.child.exited;
-    turn.code = code;
+    if (this.groupAlive(turn)) {
+      try {
+        this.options.process.signalGroup(turn.child, "SIGKILL");
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    const hardUntil = this.options.clock.now() + turn.unit.stopBudgetMs;
+    while (this.options.clock.now() < hardUntil) {
+      if (!this.groupAlive(turn)) break;
+      await this.options.clock.sleep(10);
+    }
+    try {
+      await turn.child.exited;
+    } catch (error) {
+      failures.push(error);
+    }
     turn.ended = this.options.clock.now();
     clearTimeout(turn.timer);
+    if (this.groupAlive(turn))
+      failures.push(new Error(`the process group of ${name}:${turnId} survived the stop`));
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures, "the turn teardown failed");
     return true;
   }
 
   async destroy(name: string): Promise<void> {
     const sandbox = this.sandbox(name);
     const failures: unknown[] = [];
-    const running = [...sandbox.turns.values()].filter((turn) => turn.code === null);
+    const running = [...sandbox.turns.values()].filter(
+      (turn) => !turn.stopped && (turn.code === null || this.groupAlive(turn)),
+    );
     for (const turn of running) {
       try {
         await this.stopTurn(name, turn.id);
