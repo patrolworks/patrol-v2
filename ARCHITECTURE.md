@@ -93,11 +93,11 @@ One port with three implementations. The port is the omni turn port: create the 
 detached exec, live read, cancel and destroy. The rules are in
 [ADR 0004](docs/adr/0004-runtimes-and-isolation.md).
 
-| runtime | use | isolation |
-| --- | --- | --- |
-| `process` | CI only, with the deterministic fake harness | none; **refuses a real harness by construction** |
-| `local-worktree` | the minimal local stack and local tests | a disposable `git worktree` at the base SHA; its own process group; a minimal environment allowlist; a temporary `HOME` with only the harness's own auth; the harness's strictest native sandbox; no forge token; timeout and kill-group. Declared as **`mode=local-trusted`** |
-| `openshell` (omni) | real use | VM, Landlock, network policy, credential markers |
+| runtime            | use                                          | isolation                                                                                                                                                                                                                                                                      |
+| ------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `process`          | CI only, with the deterministic fake harness | none; **refuses a real harness by construction**                                                                                                                                                                                                                               |
+| `local-worktree`   | the minimal local stack and local tests      | a disposable `git worktree` at the base SHA; its own process group; a minimal environment allowlist; a temporary `HOME` with only the harness's own auth; the harness's strictest native sandbox; no forge token; timeout and kill-group. Declared as **`mode=local-trusted`** |
+| `openshell` (omni) | real use                                     | VM, Landlock, network policy, credential markers                                                                                                                                                                                                                               |
 
 - **`local-trusted` needs an explicit opt-in** by the operator for a trusted checkout, recorded; without it
   `local-worktree` refuses to run. A worktree, a temporary `HOME` and a process group give lifecycle control, not
@@ -161,20 +161,20 @@ The contract and the selection rules are in [ADR 0005](docs/adr/0005-contract-an
 
 ## Non-functional requirements
 
-| area | requirement |
-| --- | --- |
-| CI | A fast check under 5 minutes against fakes. F1 runs without Docker. The real Docker engine job starts when the engine code lands, path-filtered on engine, install and release changes. The Apple suite is isolated, authorized and starts at F2. Hosted runners only: **no self-hosted runner runs a public pull request**. |
-| Evidence | The pull request body is generated, and CI checks that its SHA is the head. Merge needs CI green on the exact SHA and the approval on that SHA. The merge is a squash with a summary message; the chain runs head → commit on `main` with its own CI → tag. |
-| Proof | Every behavioural fix and every changed acceptance criterion carries a negative proof. `prove <file:line>` reverts the line and requires red; when reverting one line does not reproduce the defect, an injected failure or an equivalent contract test serves. The nightly kernel mutation run is a metric, not a gate. |
-| Secrets | gitleaks on the tree and the commit range. `0600` files or the environment of the one process that needs them. Never in an argument, log, fixture or error. Redaction before persisting. |
-| Machines | Namespace and owner labels. Ownership proven before stop or remove. A port is checked by a real bind on `127.0.0.1`. No global prune, no `sudo`, never the operator's installation. |
-| Engines | Images by digest; the amd64 and arm64 index is checked; the engine suite runs against the fake, Docker and Apple. |
-| Update | Staged → health → switch, with the previous version kept and an atomic restore. Patrol owns the gate. |
-| Restart | Every phase with a daemon or runtime proves the restart and resume invariants: authentication active, loopback-only bind, zero partial state, zero orphan processes. |
-| Observability | Durable operational events in the core store. Spans are best effort, with bounded queues and visible drops. `key=value` logs per transition. `doctor` names every provider and the runtime mode. |
-| Offline | Works without trace and context. Offline means the CLI, local Git and the state stay available; the model provider is diagnosed apart. |
-| Cost | A token budget per card and round, visible. Harness quota is read from the harness, and an exhausted quota spends no attempt. |
-| Public repository | No machine paths and no records with machine data. A machine-path scan runs in CI. |
+| area              | requirement                                                                                                                                                                                                                                                                                                                  |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI                | A fast check under 5 minutes against fakes. F1 runs without Docker. The real Docker engine job starts when the engine code lands, path-filtered on engine, install and release changes. The Apple suite is isolated, authorized and starts at F2. Hosted runners only: **no self-hosted runner runs a public pull request**. |
+| Evidence          | The pull request body is generated, and CI checks that its SHA is the head. Merge needs CI green on the exact SHA and the approval on that SHA. The merge is a squash with a summary message; the chain runs head → commit on `main` with its own CI → tag.                                                                  |
+| Proof             | Every behavioural fix and every changed acceptance criterion carries a negative proof. `prove <file:line>` reverts the line and requires red; when reverting one line does not reproduce the defect, an injected failure or an equivalent contract test serves. The nightly kernel mutation run is a metric, not a gate.     |
+| Secrets           | gitleaks on the tree and the commit range. `0600` files or the environment of the one process that needs them. Never in an argument, log, fixture or error. Redaction before persisting.                                                                                                                                     |
+| Machines          | Namespace and owner labels. Ownership proven before stop or remove. A port is checked by a real bind on `127.0.0.1`. No global prune, no `sudo`, never the operator's installation.                                                                                                                                          |
+| Engines           | Images by digest; the amd64 and arm64 index is checked; the engine suite runs against the fake, Docker and Apple.                                                                                                                                                                                                            |
+| Update            | Staged → health → switch, with the previous version kept and an atomic restore. Patrol owns the gate.                                                                                                                                                                                                                        |
+| Restart           | Every phase with a daemon or runtime proves the restart and resume invariants: authentication active, loopback-only bind, zero partial state, zero orphan processes.                                                                                                                                                         |
+| Observability     | Durable operational events in the core store. Spans are best effort, with bounded queues and visible drops. `key=value` logs per transition. `doctor` names every provider and the runtime mode.                                                                                                                             |
+| Offline           | Works without trace and context. Offline means the CLI, local Git and the state stay available; the model provider is diagnosed apart.                                                                                                                                                                                       |
+| Cost              | A token budget per card and round, visible. Harness quota is read from the harness, and an exhausted quota spends no attempt.                                                                                                                                                                                                |
+| Public repository | No machine paths and no records with machine data. A machine-path scan runs in CI.                                                                                                                                                                                                                                           |
 
 ## Repositories and versioning
 
