@@ -340,6 +340,19 @@ lessons are added below them.
 - **Check.** `test/ci/checks.test.ts` reads the two streams apart for the summary ("a failed summary keeps its
   diagnostic out of the summary"), and proves the same-file anchor and the commented `none` of the Lesson gate.
 
+### 2026-12-13: a probe snapshot does not authorize a later signal (PR #23)
+
+- **Context.** A group signal refused with `EPERM` was replaced by signals to every PID read from one `ps` snapshot;
+  a member that exited between the snapshot and the signal could have its PID reused, and the signal would reach a
+  neighbouring process. In the same teardown every wait took a fresh stop budget, so a leader that exited late
+  restarted the TERM grace and a stop could take several budgets.
+- **Rule.** A11: a live handle or a live group is the only proof for a signal; a snapshot read earlier proves
+  nothing at signal time, and a refusal is a typed failure, never a list of targets. A12: one stop starts one clock;
+  the TERM grace and the hard limit are absolute, and the total stays inside one stop budget.
+- **Check.** A backend at the adapter boundary refuses the group signal with `EPERM` and receives no positive-PID
+  signal; a fake-clock test with a late leader and a surviving child proves one SIGKILL at the absolute TERM
+  deadline and a total inside one budget.
+
 ## Reviewer checklist
 
 1. **Scope and layers.** Does the diff stay inside the phase's scope, follow the import direction, and keep
