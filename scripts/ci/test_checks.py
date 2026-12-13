@@ -93,7 +93,7 @@ def main() -> int:
              "which is not a package of this repository")
 
         p = "check-machine-paths.py"
-        marker = b"see /Users/someone/project\n"
+        marker = b"see /" + b"Users/someone/project\n"  # split so this file does not match itself
         case("paths: a clean repository passes", p, [git_repo(tmp, {"a.md": b"clean\n"})], 0, "0 findings")
         case("paths: a home path fails", p, [git_repo(tmp, {"a.md": marker})], 1, "a.md:1: matches /Users/")
         case("paths: a home path in a UTF-8 file name fails", p,
