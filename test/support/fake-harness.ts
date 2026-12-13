@@ -9,6 +9,11 @@ if (mode === "ignore-term") process.on("SIGTERM", () => {});
 if (mode === "slow" || mode === "ignore-term") {
   for (;;) await Bun.sleep(1000);
 }
+if (mode === "no-result") process.exit(0);
+if (mode === "bad-result") {
+  writeFileSync(".patrol/result.json", "{not json");
+  process.exit(0);
+}
 const task = JSON.parse(readFileSync(".patrol/task.json", "utf8")) as { cardId?: string } | null;
 writeFileSync(
   ".patrol/result.json",

@@ -153,3 +153,50 @@ test("run reads the fake harness result and declares local-trusted", async () =>
     rmSync(home, { recursive: true, force: true });
   }
 }, 120_000);
+
+test("a turn with no result or invalid JSON is failed, not completed (B1)", async () => {
+  const ctx = repo();
+  const home = mkdtempSync(join(tmpdir(), "patrol-lw-result-"));
+  try {
+    recordOptIn(home, ctx.repo, ctx.root);
+    const request: TurnRequest = {
+      cardId: "c1",
+      roundId: "r1",
+      stage: "build",
+      workspace: ctx.dir,
+      task: { cardId: "c1" } as never,
+      env: {},
+      deadlineMs: 5_000,
+    };
+    for (const mode of ["no-result", "bad-result"]) {
+      const real = runtime(ctx, home, mode);
+      const result = await real.run(request, new AbortController().signal);
+      expect(result.status).toBe("failed");
+      expect(result.reason).toContain("result");
+      expect(existsSync(join(ctx.dir, "worktrees", "turn-c1-r1"))).toBe(false);
+    }
+  } finally {
+    rmSync(ctx.dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 120_000);
+
+test("destroy cleans the home and the entry even when the worktree removal fails (B2)", async () => {
+  const ctx = repo();
+  const home = mkdtempSync(join(tmpdir(), "patrol-lw-destroy-"));
+  try {
+    recordOptIn(home, ctx.repo, ctx.root);
+    const real = runtime(ctx, home);
+    await real.create(spec(ctx));
+    const dir = join(ctx.dir, "worktrees", "s1");
+    const sandboxHome = `${dir}.home`;
+    rmSync(dir, { recursive: true, force: true });
+    writeFileSync(dir, "not a worktree\n");
+    await expect(real.destroy("s1")).rejects.toThrow();
+    expect(existsSync(sandboxHome)).toBe(false);
+    await expect(real.destroy("s1")).rejects.toThrow("does not exist");
+  } finally {
+    rmSync(ctx.dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 120_000);

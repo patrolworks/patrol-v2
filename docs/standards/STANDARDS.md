@@ -181,6 +181,8 @@ lessons are added below them.
 - **Context.** Install and remove ran on one in-memory supervisor, so remove stopped nothing from a new process.
 - **Rule.** T3: a test crosses the same process boundary as the real command.
 - **Check.** Remove runs from a new process; the groups are gone and the port binds again.
+- **Seen again (F1b1, PR #23):** destroy skipped the home removal and the entry deletion when the worktree removal
+  failed; the cleanup runs in a finally and every failure is aggregated.
 
 ### 2026-12-12: a fixed timer reported success (v0 PR #3)
 
@@ -190,6 +192,8 @@ lessons are added below them.
 - **Check.** Remove proves the unit groups gone before it reports success.
 - **Seen again (v0 PR #6, PR #8):** persisted proof deleted after an unproven stop; a rollback keyed on a flag set
   after the call returned instead of the engine's state.
+- **Seen again (F1b1, PR #23):** the run returned completed when the harness wrote no valid result; the result file
+  is the proof of a completed turn.
 
 ### 2026-12-13: safety set after exposure (v0 PR #4)
 

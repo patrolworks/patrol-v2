@@ -119,6 +119,8 @@ export class LocalWorktree implements TurnRuntime {
   }
 
   private async refuseUnlessTrusted(spec: SandboxSpec): Promise<void> {
+    if (!existsSync(spec.repo))
+      throw new RuntimeRefusal("the repository does not exist", "no-opt-in");
     const trust = await readTrust(this.options.home);
     if (trust.kind === "invalid") throw new RuntimeRefusal(trust.reason, "invalid-trust");
     if (trust.kind === "absent")
@@ -130,8 +132,6 @@ export class LocalWorktree implements TurnRuntime {
       throw new RuntimeRefusal("the repository carries third-party inputs", "marker");
     if (spec.thirdPartyInputs === true || this.options.thirdPartyInputs === true)
       throw new RuntimeRefusal("third-party inputs need OpenShell", "third-party");
-    if (!existsSync(spec.repo))
-      throw new RuntimeRefusal("the repository does not exist", "no-opt-in");
     const base = Bun.spawnSync(
       ["git", "-C", spec.repo, "rev-parse", "--verify", `${spec.baseSha}^{commit}`],
       {
@@ -287,13 +287,31 @@ export class LocalWorktree implements TurnRuntime {
 
   async destroy(name: string): Promise<void> {
     const sandbox = this.sandbox(name);
+    const failures: unknown[] = [];
     const running = [...sandbox.turns.values()].filter((turn) => turn.code === null);
-    for (const turn of running) await this.stopTurn(name, turn.id);
-    git(this.options.repo, ["worktree", "remove", "--force", sandbox.dir], this.options.home);
-    rmSync(sandbox.dir, { recursive: true, force: true });
-    rmSync(sandbox.home, { recursive: true, force: true });
-    this.sandboxes.delete(name);
-    if (existsSync(sandbox.dir)) throw new Error(`the worktree ${sandbox.dir} still exists`);
+    for (const turn of running) {
+      try {
+        await this.stopTurn(name, turn.id);
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+    try {
+      git(this.options.repo, ["worktree", "remove", "--force", sandbox.dir], this.options.home);
+    } catch (error) {
+      failures.push(error);
+    }
+    try {
+      rmSync(sandbox.dir, { recursive: true, force: true });
+      rmSync(sandbox.home, { recursive: true, force: true });
+      this.sandboxes.delete(name);
+    } catch (error) {
+      failures.push(error);
+    }
+    if (existsSync(sandbox.dir))
+      failures.push(new Error(`the worktree ${sandbox.dir} still exists`));
+    if (failures.length === 1) throw failures[0];
+    if (failures.length > 1) throw new AggregateError(failures, "the sandbox destroy failed");
   }
 
   async run(request: TurnRequest, signal: AbortSignal): Promise<TurnResult> {
@@ -338,6 +356,8 @@ export class LocalWorktree implements TurnRuntime {
           mode: this.mode,
           result,
         };
+      if (result === undefined)
+        return { status: "failed", reason: "the harness wrote no valid result", mode: this.mode };
       return { status: "completed", reason: "", mode: this.mode, result };
     } finally {
       signal.removeEventListener("abort", abort);
