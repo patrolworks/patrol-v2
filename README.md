@@ -44,7 +44,7 @@ The two services:
 bun run patrol --help                  # the CLI: the usage and the commands below
 bun run patrol --version
 bun run patrol config check --file patrol.yaml   # validate a configuration
-bun run patrol doctor                  # the typed status of this installation: yes, no or unknown
+bun run patrol doctor                  # typed status: config, the runtime mode, the trust record and the version
 bun run patrol board                   # the cards, read from the API: needs PATROL_API_PORT
 bun run patrol show <card>             # one card, read from the API: needs PATROL_API_PORT
 ```
@@ -74,8 +74,12 @@ curl -s -H "Authorization: Bearer $(cat "$PATROL_API_TOKEN_FILE")" \
 
 `/health` is the only route that answers without the token. `/doctor`, `/board`, `/cards/<id>` and `/events` need it,
 answer `401` without it, and `405` to anything but `GET`; `/board`, `/cards/<id>` and `/events` answer `503 board
-unavailable` until the board reader is wired in F1b, and `/doctor` answers with the checks in-process. An unknown
-path is a `404`. Each refusal is a typed status, not a silent fallback.
+unavailable` until the board reader is wired in F1b, and `/doctor` answers with the same checks the command prints. An
+unknown path is a `404`. Each refusal is a typed status, not a silent fallback.
+
+`doctor` is tri-state and only `yes` passes: the configuration, the runtime mode (`local-trusted` in F1), the trust
+record the operator made for a repository, and the version. A trust file that exists but cannot be read is `unknown`,
+never an empty list, and the report names the count of opted-in repositories, never a path.
 
 The daemon binds `127.0.0.1` only, refuses a request whose `Host` is not the exact loopback authority, refuses a
 non-GET without a matching `Origin`, and compares the bearer token in constant time. It stops on `SIGTERM` or
