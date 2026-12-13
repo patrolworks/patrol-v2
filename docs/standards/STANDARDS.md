@@ -265,6 +265,23 @@ lessons are added below them.
 - **Check.** The reviewer reads each voted condition against PHASES, the ADRs and the map, and each acceptance line
   names something that exists in its phase.
 
+### 2026-12-13: an inherited test placed by its folder, not its behaviour (PR #1)
+
+- **Context.** The inheritance map placed every file under omni's `packages/testing/src/` in F1 as "the fake world".
+  That put the fake GitHub, the publisher, the pull request review suite (`/review`, providers) and the quota
+  fallback suite in F1, while PHASES puts pull request review in F4 and quota in F3. A test of an exact-file rule
+  (`scoring.test.ts`) fell to its folder's default phase. Two sources were classified by their names:
+  `reconcile/trace.ts` (Markdown trace sanitization, used by the outbox) and `reconcile/context.ts` (the reconcile
+  loop's shared context) were marked as the trace and context extensions. The gate validated the citation, not the
+  behaviour.
+- **Rule.** A20: a row is decided by what the file does, read in the file, at the first phase where that behaviour
+  can run. A suite that proves several phases is a `rewrite`, and its note names the subset of each phase. A test
+  follows the row of the source it proves.
+- **Check.** The author reads each inherited test's titles and each source's exports before writing its row; the
+  reviewer samples rows against the pinned source. The gate checks the form; only reading checks the behaviour.
+- **Seen again (failure class 17):** v0 PR #4 (fixes claimed with no test in the diff). Here the claim was a map row
+  whose phase the file does not support.
+
 ## Reviewer checklist
 
 1. **Scope and layers.** Does the diff stay inside the phase's scope, follow the import direction, and keep

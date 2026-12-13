@@ -20,8 +20,10 @@ The v0 rewrite lost solutions its own predecessor had, and met each again as a d
 
 1. **The v2 Patrol is the orchestrator,** with the layers of [ARCHITECTURE.md](../../ARCHITECTURE.md). Most of omni
    becomes Patrol. omni, as an extension, keeps only the OpenShell runtime.
-2. **Nothing comes over without a row in the map below** (rule A20): source, test and fixture files alike. A test
-   follows the decision of the source it proves. Each row has:
+2. **Nothing comes over without a row in the map below** (rule A20): source, test and fixture files alike. A test or
+   fixture is placed by the behaviour it proves, at the first phase where that behaviour can run, not by the folder
+   it sits in. A suite that proves behaviours of several phases is a `rewrite`, and its note names the subset of
+   each phase. Each row has:
    - `path:start-end` at a pinned commit;
    - a decision: **port** (bring the behaviour and its tests), **rewrite** (keep the behaviour, write new code) or
      **do not bring**;
@@ -163,11 +165,11 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/config/src/config-path.test.ts:1-44` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
 | `packages/config/src/config-path.ts:1-33` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
 | `packages/config/src/configure.ts:1-248` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
-| `packages/config/src/contexts.test.ts:1-48` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
-| `packages/config/src/database.test.ts:1-35` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
+| `packages/config/src/contexts.test.ts:1-48` | rewrite | platform | F7 | context types per candidate and reviewer |
+| `packages/config/src/database.test.ts:1-35` | do not bring | - | - | PostgreSQL URL validation; the core store is SQLite |
 | `packages/config/src/database.ts:1-28` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
 | `packages/config/src/index.ts:1-31` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
-| `packages/config/src/integrations.test.ts:1-93` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
+| `packages/config/src/integrations.test.ts:1-93` | rewrite | platform | F1, F7 | subset at F1: unknown integration keys refused and a configuration with none; the trace and context sections at F7 |
 | `packages/config/src/integrations.ts:1-39` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
 | `packages/config/src/load.test.ts:1-302` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
 | `packages/config/src/load.ts:1-443` | rewrite | platform | F1 | strict configuration on the v0 loader (duplicate and unknown keys refused) |
@@ -229,9 +231,9 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/host/src/improve/runs.ts:1-121` | port | orchestrator | F2, F3 | the improvement card: a stub at F2, the full loop at F3 |
 | `packages/host/src/improve/trigger.ts:1-48` | port | orchestrator | F2, F3 | the improvement card: a stub at F2, the full loop at F3 |
 | `packages/host/src/index.ts:1-136` | rewrite | apps/patrol | F1 | composition root |
-| `packages/host/src/live/github.live.test.ts:1-125` | port | orchestrator | F1 | live read of a turn |
+| `packages/host/src/live/github.live.test.ts:1-125` | port | orchestrator | F4 | live GitHub round trip: comments, columns, labels |
 | `packages/host/src/live/harness.live.test.ts:1-71` | port | orchestrator | F1 | live read of a turn |
-| `packages/host/src/live/openshell.live.test.ts:1-88` | port | orchestrator | F1 | live read of a turn |
+| `packages/host/src/live/openshell.live.test.ts:1-88` | port | orchestrator | F6 | live OpenShell turn |
 | `packages/host/src/live/support.ts:1-31` | port | orchestrator | F1 | live read of a turn |
 | `packages/host/src/log.test.ts:1-142` | do not bring | - | - | replaced by the v0 redacting logger |
 | `packages/host/src/log.ts:1-124` | do not bring | - | - | replaced by the v0 redacting logger |
@@ -254,8 +256,8 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/host/src/reconcile/build-quota.ts:1-90` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
 | `packages/host/src/reconcile/ci-memory.ts:1-107` | do not bring | tracepatrol | F7 | memory input belongs to the trace extension adapter |
 | `packages/host/src/reconcile/commands.ts:1-43` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
-| `packages/host/src/reconcile/context.test.ts:1-35` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
-| `packages/host/src/reconcile/context.ts:1-330` | do not bring | contextpatrol | F7 | context input belongs to the context extension adapter |
+| `packages/host/src/reconcile/context.test.ts:1-35` | port | orchestrator | F1 | the reconcile loop's shared context: the bridge type, size limits, work and the execution log (not the context kind) |
+| `packages/host/src/reconcile/context.ts:1-330` | port | orchestrator | F1 | the reconcile loop's shared context: the bridge type, size limits, work and the execution log (not the context kind) |
 | `packages/host/src/reconcile/deploy.ts:1-151` | port | orchestrator | F4 | authorized deploy |
 | `packages/host/src/reconcile/discover.ts:1-134` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
 | `packages/host/src/reconcile/events.ts:1-157` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
@@ -272,7 +274,7 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/host/src/reconcile/selection.ts:1-351` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
 | `packages/host/src/reconcile/step-context.ts:1-132` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
 | `packages/host/src/reconcile/timing.ts:1-50` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
-| `packages/host/src/reconcile/trace.ts:1-145` | do not bring | tracepatrol | F7 | telemetry export belongs to the trace extension adapter |
+| `packages/host/src/reconcile/trace.ts:1-145` | port | orchestrator | F1 | Markdown traces of rounds and decisions; worker text sanitized so it cannot forge markers (not telemetry) |
 | `packages/host/src/reconcile/turn.ts:1-538` | port | orchestrator | F1, F3 | the reconcile loop: rounds, turns, selection, outbox, handoff |
 | `packages/host/src/review/codex-github.test.ts:1-109` | port | orchestrator | F4 | pull request review and fix |
 | `packages/host/src/review/codex-github.ts:1-67` | port | orchestrator | F4 | pull request review and fix |
@@ -356,7 +358,7 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/kernel/src/fitness.test.ts:1-23` | port | kernel | F1 | the pure flow |
 | `packages/kernel/src/gates.ts:1-124` | port | kernel | F1 | the pure flow |
 | `packages/kernel/src/index.ts:1-89` | port | kernel | F1 | the pure flow |
-| `packages/kernel/src/problems.test.ts:1-34` | port | kernel | F1 | the pure flow |
+| `packages/kernel/src/problems.test.ts:1-34` | port | kernel | F2 | problems with a structured class and cause |
 | `packages/kernel/src/problems.ts:1-69` | port | kernel | F2 | problems with a structured class and cause |
 | `packages/kernel/src/rounds.test.ts:1-129` | port | kernel | F1 | the pure flow |
 | `packages/kernel/src/rounds.ts:1-156` | port | kernel | F1 | the pure flow |
@@ -366,77 +368,77 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/kernel/src/schemas-cli.ts:1-11` | port | kernel | F1 | the pure flow |
 | `packages/kernel/src/schemas.test.ts:1-12` | port | kernel | F1 | the pure flow |
 | `packages/kernel/src/schemas.ts:1-16` | port | kernel | F1 | the pure flow |
-| `packages/kernel/src/scoring.test.ts:1-260` | port | kernel | F1 | the pure flow |
+| `packages/kernel/src/scoring.test.ts:1-260` | port | kernel | F3 | deterministic selection, intact |
 | `packages/kernel/src/scoring.ts:1-147` | port | kernel | F3 | deterministic selection, intact |
 | `packages/kernel/src/workflow.test.ts:1-93` | port | kernel | F1 | the pure flow |
 | `packages/kernel/src/workflow.ts:1-77` | port | kernel | F1 | the pure flow |
-| `packages/testing/fixtures/suite/java-lib/src/main/java/lib/Counter.java:1-9` | port | testing | F1 | the sample repositories of the suite |
-| `packages/testing/fixtures/suite/java-lib/src/main/java/lib/Report.java:1-9` | port | testing | F1 | the sample repositories of the suite |
-| `packages/testing/fixtures/suite/py-api/app/handler.py:1-6` | port | testing | F1 | the sample repositories of the suite |
-| `packages/testing/fixtures/suite/py-api/app/store.py:1-5` | port | testing | F1 | the sample repositories of the suite |
-| `packages/testing/fixtures/suite/ts-web/package.json:1-5` | port | testing | F1 | the sample repositories of the suite |
-| `packages/testing/fixtures/suite/ts-web/src/page.ts:1-6` | port | testing | F1 | the sample repositories of the suite |
-| `packages/testing/fixtures/suite/ts-web/src/store.ts:1-4` | port | testing | F1 | the sample repositories of the suite |
-| `packages/testing/src/accounts.test.ts:1-38` | port | testing | F1 | the fake world |
-| `packages/testing/src/build-quota.test.ts:1-305` | port | testing | F1 | the fake world |
-| `packages/testing/src/build.test.ts:1-260` | port | testing | F1 | the fake world |
-| `packages/testing/src/candidates.test.ts:1-381` | port | testing | F1 | the fake world |
+| `packages/testing/fixtures/suite/java-lib/src/main/java/lib/Counter.java:1-9` | port | testing | F7 | the sample repositories of the context suite |
+| `packages/testing/fixtures/suite/java-lib/src/main/java/lib/Report.java:1-9` | port | testing | F7 | the sample repositories of the context suite |
+| `packages/testing/fixtures/suite/py-api/app/handler.py:1-6` | port | testing | F7 | the sample repositories of the context suite |
+| `packages/testing/fixtures/suite/py-api/app/store.py:1-5` | port | testing | F7 | the sample repositories of the context suite |
+| `packages/testing/fixtures/suite/ts-web/package.json:1-5` | port | testing | F7 | the sample repositories of the context suite |
+| `packages/testing/fixtures/suite/ts-web/src/page.ts:1-6` | port | testing | F7 | the sample repositories of the context suite |
+| `packages/testing/fixtures/suite/ts-web/src/store.ts:1-4` | port | testing | F7 | the sample repositories of the context suite |
+| `packages/testing/src/accounts.test.ts:1-38` | port | testing | F4 | GitHub App accounts per owner and their secrets |
+| `packages/testing/src/build-quota.test.ts:1-305` | port | testing | F3 | quota closing one slot while a sibling continues |
+| `packages/testing/src/build.test.ts:1-260` | port | testing | F4 | pull request checks: pending, green, red rework, timeout |
+| `packages/testing/src/candidates.test.ts:1-381` | port | testing | F3 | candidate scoring and tie-breaks |
 | `packages/testing/src/ci-plan-context.ts:1-179` | do not bring | contextpatrol | F7 | context A/B tooling |
-| `packages/testing/src/ci-runners.test.ts:1-26` | port | testing | F1 | the fake world |
-| `packages/testing/src/cli-show.test.ts:1-338` | port | testing | F1 | the fake world |
-| `packages/testing/src/cli.test.ts:1-865` | port | testing | F1 | the fake world |
+| `packages/testing/src/ci-runners.test.ts:1-26` | do not bring | - | - | guards omni's own self-hosted runner workflows |
+| `packages/testing/src/cli-show.test.ts:1-338` | port | testing | F1 | the CLI show of a card, control characters neutralized |
+| `packages/testing/src/cli.test.ts:1-865` | port | testing | F1 | the CLI: one pass, bad configuration and the lock exit codes |
 | `packages/testing/src/compare-plan-context.ts:1-306` | do not bring | contextpatrol | F7 | context A/B tooling |
-| `packages/testing/src/context-client.test.ts:1-101` | port | testing | F1 | the fake world |
-| `packages/testing/src/contract.test.ts:1-30` | port | testing | F1 | the fake world |
-| `packages/testing/src/contract.ts:1-72` | port | testing | F1 | the fake world |
-| `packages/testing/src/crash.test.ts:1-141` | port | testing | F1 | the fake world |
-| `packages/testing/src/db.ts:1-66` | port | testing | F1 | the fake world |
-| `packages/testing/src/deploy.test.ts:1-287` | port | testing | F1 | the fake world |
-| `packages/testing/src/deployment.test.ts:1-417` | port | testing | F1 | the fake world |
-| `packages/testing/src/deploys-store.test.ts:1-79` | port | testing | F1 | the fake world |
-| `packages/testing/src/discover.test.ts:1-96` | port | testing | F1 | the fake world |
-| `packages/testing/src/fakes/github.ts:1-405` | port | testing | F1 | the fake world |
-| `packages/testing/src/fakes/memory.ts:1-39` | port | testing | F1 | the fake world |
-| `packages/testing/src/fakes/publisher.ts:1-99` | port | testing | F1 | the fake world |
-| `packages/testing/src/fakes/runtime.ts:1-486` | port | testing | F1 | the fake world |
-| `packages/testing/src/family.test.ts:1-133` | port | testing | F1 | the fake world |
-| `packages/testing/src/fitness.test.ts:1-89` | port | testing | F1 | the fake world |
-| `packages/testing/src/fix.test.ts:1-263` | port | testing | F1 | the fake world |
-| `packages/testing/src/flow.test.ts:1-623` | port | testing | F1 | the fake world |
-| `packages/testing/src/forge-contract.test.ts:1-262` | port | testing | F1 | the fake world |
-| `packages/testing/src/handoff.test.ts:1-140` | port | testing | F1 | the fake world |
-| `packages/testing/src/impact.test.ts:1-231` | port | testing | F1 | the fake world |
-| `packages/testing/src/improve-discard.test.ts:1-192` | port | testing | F1 | the fake world |
-| `packages/testing/src/improve-gate.test.ts:1-412` | port | testing | F1 | the fake world |
-| `packages/testing/src/improve-run.test.ts:1-247` | port | testing | F1 | the fake world |
-| `packages/testing/src/improve-runs.test.ts:1-164` | port | testing | F1 | the fake world |
-| `packages/testing/src/intervention.test.ts:1-345` | port | testing | F1 | the fake world |
-| `packages/testing/src/keys.test.ts:1-17` | port | testing | F1 | the fake world |
-| `packages/testing/src/lessons.test.ts:1-143` | port | testing | F1 | the fake world |
-| `packages/testing/src/manifest.test.ts:1-93` | port | testing | F1 | the fake world |
-| `packages/testing/src/memory-input.test.ts:1-178` | port | testing | F1 | the fake world |
-| `packages/testing/src/memory.test.ts:1-157` | port | testing | F1 | the fake world |
-| `packages/testing/src/mirror.test.ts:1-163` | port | testing | F1 | the fake world |
-| `packages/testing/src/native-issues.test.ts:1-193` | port | testing | F1 | the fake world |
-| `packages/testing/src/neutral.test.ts:1-36` | port | testing | F1 | the fake world |
-| `packages/testing/src/no-integrations.test.ts:1-46` | port | testing | F1 | the fake world |
-| `packages/testing/src/no-legacy.test.ts:1-71` | port | testing | F1 | the fake world |
-| `packages/testing/src/one-candidate.test.ts:1-126` | port | testing | F1 | the fake world |
-| `packages/testing/src/operator.test.ts:1-102` | port | testing | F1 | the fake world |
-| `packages/testing/src/plan-context.test.ts:1-468` | port | testing | F1 | the fake world |
-| `packages/testing/src/plugin-task.test.ts:1-112` | port | testing | F1 | the fake world |
-| `packages/testing/src/plugin.test.ts:1-234` | port | testing | F1 | the fake world |
-| `packages/testing/src/proposals-view.test.ts:1-35` | port | testing | F1 | the fake world |
-| `packages/testing/src/publish.test.ts:1-303` | port | testing | F1 | the fake world |
-| `packages/testing/src/pull-review.test.ts:1-367` | port | testing | F1 | the fake world |
-| `packages/testing/src/quota.test.ts:1-227` | port | testing | F1 | the fake world |
-| `packages/testing/src/repo-instructions.test.ts:1-143` | port | testing | F1 | the fake world |
-| `packages/testing/src/repos.test.ts:1-13` | port | testing | F1 | the fake world |
-| `packages/testing/src/requests.test.ts:1-82` | port | testing | F1 | the fake world |
-| `packages/testing/src/skills.test.ts:1-23` | port | testing | F1 | the fake world |
-| `packages/testing/src/stats.test.ts:1-145` | port | testing | F1 | the fake world |
-| `packages/testing/src/suite.integration.test.ts:1-121` | port | testing | F1 | the fake world |
-| `packages/testing/src/telemetry.test.ts:1-250` | port | testing | F1 | the fake world |
-| `packages/testing/src/typed-context.test.ts:1-247` | port | testing | F1 | the fake world |
-| `packages/testing/src/workflows.test.ts:1-337` | port | testing | F1 | the fake world |
-| `packages/testing/src/world.ts:1-352` | port | testing | F1 | the fake world |
+| `packages/testing/src/context-client.test.ts:1-101` | port | testing | F7 | the context kind client |
+| `packages/testing/src/contract.test.ts:1-30` | port | testing | F7 | the telemetry signal contract |
+| `packages/testing/src/contract.ts:1-72` | port | testing | F7 | the telemetry signal contract |
+| `packages/testing/src/crash.test.ts:1-141` | rewrite | testing | F1, F3 | subset at F1: an ambiguous create adopted and the outbox retried in order after a crash; the saved quota closure case at F3 |
+| `packages/testing/src/db.ts:1-66` | port | testing | F1 | the test database helper |
+| `packages/testing/src/deploy.test.ts:1-287` | port | testing | F4 | the authorized deploy command |
+| `packages/testing/src/deployment.test.ts:1-417` | do not bring | omni | - | the sandbox image pins belong to the runtime extension |
+| `packages/testing/src/deploys-store.test.ts:1-79` | port | testing | F4 | the deploy request store |
+| `packages/testing/src/discover.test.ts:1-96` | port | testing | F4 | commands discovered in GitHub comments |
+| `packages/testing/src/fakes/github.ts:1-405` | port | testing | F4 | the fake GitHub forge |
+| `packages/testing/src/fakes/memory.ts:1-39` | port | testing | F7 | the fake memory kind |
+| `packages/testing/src/fakes/publisher.ts:1-99` | port | testing | F4 | the fake pull request publisher |
+| `packages/testing/src/fakes/runtime.ts:1-486` | port | testing | F1 | the fake runtime |
+| `packages/testing/src/family.test.ts:1-133` | do not bring | - | - | omni's module family packaging |
+| `packages/testing/src/fitness.test.ts:1-89` | port | testing | F1 | architecture fitness: the file line limit |
+| `packages/testing/src/fix.test.ts:1-263` | port | testing | F4 | the fix command fed by pull request review comments |
+| `packages/testing/src/flow.test.ts:1-623` | rewrite | testing | F1, F4 | subset at F1: the local flow to a branch, transitions logged, sandboxes removed; the ready pull request at F4 |
+| `packages/testing/src/forge-contract.test.ts:1-262` | port | testing | F1 | the local Git forge contract |
+| `packages/testing/src/handoff.test.ts:1-140` | rewrite | testing | F1, F3 | subset at F1: the stage handoff with one candidate; every slot sharing one handoff at F3 |
+| `packages/testing/src/impact.test.ts:1-231` | port | testing | F7 | codebase impact context for reviewers |
+| `packages/testing/src/improve-discard.test.ts:1-192` | port | testing | F4 | discarding a proposal closes its remote issue |
+| `packages/testing/src/improve-gate.test.ts:1-412` | port | testing | F2 | the improvement evidence gate in a real checkout |
+| `packages/testing/src/improve-run.test.ts:1-247` | port | testing | F2 | the improvement run: persona, inputs, read-only turn |
+| `packages/testing/src/improve-runs.test.ts:1-164` | port | testing | F4 | the improve command from comments, with write permission |
+| `packages/testing/src/intervention.test.ts:1-345` | port | testing | F1 | operator intervention: handoff, retry generation, reader ignored |
+| `packages/testing/src/keys.test.ts:1-17` | port | testing | F1 | key handling |
+| `packages/testing/src/lessons.test.ts:1-143` | port | testing | F7 | memory records from findings |
+| `packages/testing/src/manifest.test.ts:1-93` | port | testing | F2 | the module manifest against the contract |
+| `packages/testing/src/memory-input.test.ts:1-178` | port | testing | F7 | memory input per attempt |
+| `packages/testing/src/memory.test.ts:1-157` | port | testing | F7 | memory for producers, never reviewers |
+| `packages/testing/src/mirror.test.ts:1-163` | do not bring | - | - | the GitHub Project mirror; reconsidered after F5 |
+| `packages/testing/src/native-issues.test.ts:1-193` | port | testing | F1 | native issues with Git and sandbox checks |
+| `packages/testing/src/neutral.test.ts:1-36` | port | testing | F2 | default rubrics and personas name no stack |
+| `packages/testing/src/no-integrations.test.ts:1-46` | port | testing | F1 | Patrol with no integration runs a card to Done |
+| `packages/testing/src/no-legacy.test.ts:1-71` | port | testing | F1 | the no-legacy guard |
+| `packages/testing/src/one-candidate.test.ts:1-126` | rewrite | testing | F1, F3 | subset at F1: slot A only, one winner, review rework and limit; the quota hold at F3 |
+| `packages/testing/src/operator.test.ts:1-102` | rewrite | testing | F1, F5 | subset at F1: one command path for comments and the CLI; the console path at F5 |
+| `packages/testing/src/plan-context.test.ts:1-468` | port | testing | F7 | plan context pinning |
+| `packages/testing/src/plugin-task.test.ts:1-112` | port | testing | F2 | persona bundles staged into the task |
+| `packages/testing/src/plugin.test.ts:1-234` | port | testing | F2 | plugin loading and persona hashes |
+| `packages/testing/src/proposals-view.test.ts:1-35` | port | testing | F5 | the proposals view |
+| `packages/testing/src/publish.test.ts:1-303` | rewrite | testing | F1, F4 | subset at F1: candidate branches pushed to the local forge, idempotent after a crash; the GitHub publisher at F4 |
+| `packages/testing/src/pull-review.test.ts:1-367` | port | testing | F4 | pull request review requests per provider and SHA |
+| `packages/testing/src/quota.test.ts:1-227` | port | testing | F3 | quota fallback across reviewer profiles |
+| `packages/testing/src/repo-instructions.test.ts:1-143` | port | testing | F1 | repository instructions in the task |
+| `packages/testing/src/repos.test.ts:1-13` | port | testing | F1 | repository resolution of a card |
+| `packages/testing/src/requests.test.ts:1-82` | port | testing | F1 | machine requests applied once, also after a bridge outage |
+| `packages/testing/src/skills.test.ts:1-23` | port | testing | F2 | persona skills |
+| `packages/testing/src/stats.test.ts:1-145` | port | testing | F5 | metrics for the UI, from pull request outcomes |
+| `packages/testing/src/suite.integration.test.ts:1-121` | port | testing | F7 | the context suite on sample repositories |
+| `packages/testing/src/telemetry.test.ts:1-250` | port | testing | F7 | telemetry spans per harness |
+| `packages/testing/src/typed-context.test.ts:1-247` | port | testing | F7 | typed contexts per stage |
+| `packages/testing/src/workflows.test.ts:1-337` | port | testing | F3 | several workflows and shared limits across cards |
+| `packages/testing/src/world.ts:1-352` | port | testing | F1 | the fake world builder |
