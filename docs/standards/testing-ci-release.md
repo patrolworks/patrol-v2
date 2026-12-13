@@ -115,7 +115,10 @@ output also created a path around redaction ([A9](architecture-and-code.md#a9-on
 **Check.** Validate the artifact against its schema. Confirm it contains the selected metadata and excludes
 stdout, stderr, environment dumps and secrets. Record manual acceptance separately with the tag, platform, steps
 and outcome. Real installation claims require the documented installation, doctor and login where the phase calls
-for them.
+for them. The summary itself is smoke-checked: `scripts/ci/summary.ts` renders it and fails the job when the Bun
+version is empty, so a capture that discards the command's stdout (`bun --version >/dev/null`) can no longer print
+an empty Bun field. A diagnostic goes to stderr, so the summary stays the summary: `test/ci/checks.test.ts` proves
+that red, the green of a captured stdout, and that a failed summary writes nothing to stdout.
 
 ### T8. Review and promote the exact candidate
 
@@ -240,3 +243,47 @@ tag. Until F8 no state is treated as persistent, and the migration is still test
 use.
 
 **Check.** A test builds a database at the previous tag's schema, migrates it, and reads it back.
+
+### T16. The Lesson a body cites exists in the standards
+
+**Rule.** The **Lesson and retrospective** section of the pull request body is either `none` or one or more
+`- Lesson:` / `- Seen again:` lines. Each line carries its citation as a backticked text, which must appear verbatim
+inside the Lessons section of a file under `docs/standards/`, or as a `path#anchor` whose heading exists in the Lessons
+section of that same file. HTML comments are dropped before the section is read, so the template's own commented
+guidance does not count as a claim. Free prose is not a citation.
+
+**Why.** PR #9 returned because its body claimed C7 (Seen again, class 17) and class 21 in
+`STANDARDS.md#lessons` while the standards had no diff. The rule already existed; it was checked by hand.
+
+**Check.** `scripts/ci/check-lesson.ts` reads the body from the environment and fails with the diagnostic that names
+the uncited Lesson. `test/ci/checks.test.ts` proves it on a temporary body against the real standards: an uncited
+Lesson, free prose, a missing section and an anchor that exists only in another standards file each fail, and an
+existing Lesson, a same-file anchor and the template's commented guidance above `none` pass.
+
+### T17. The Seen red table cites lines of the head
+
+**Rule.** Every `path:line` in the **Seen red** table is a file of the head, and the line is inside that file. The
+table has the three columns of the template and at least one row, every cell filled. An injected failure names what
+was injected instead of a line.
+
+**Why.** PR #1 and PR #9 rounds cited proofs (a `file:line`) that had not landed, and the inheritance map had a gate
+while the Seen red table had none.
+
+**Check.** `scripts/ci/check-seen-red.ts` parses the table and fails per citation. `test/ci/checks.test.ts` proves a
+line past the end of its file, a file absent from the tree, an empty table and an empty cell each fail with their
+diagnostic.
+
+### T18. One red proof per guard, and the set is enumerated in one place
+
+**Rule.** Every guard of the tree has at least one test that disables it or feeds the input it must refuse, and
+requires that failure. The set is `scripts/ci/guard-registry.ts`: each guard names its red cases, and each case is
+the exact name of a test in the file it names. A guard added without an entry, an entry whose guard no longer exists,
+an entry without a red case and a renamed case all fail the check.
+
+**Why.** Guards that ignored scan errors or skipped an unknown owner package passed, because no test failed when the
+guard was disabled (PR #9 conditions).
+
+**Check.** `scripts/ci/check-guard-reds.ts` discovers the guards — every `assert*` of
+`packages/testing/src/guards.ts` and every `scripts/ci/check-*.ts` — and compares them with the registry.
+`test/ci/checks.test.ts` proves an unregistered guard and a case the test file does not hold each fail, and that the
+real tree passes.

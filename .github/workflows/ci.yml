@@ -148,15 +148,12 @@ jobs:
           if-no-files-found: error
       - name: Summary
         if: always()
-        run: |
-          bun_version=$(bun -v 2>/dev/null || printf 'unavailable')
-          {
-            echo "### Patrol check"
-            echo ""
-            echo "- Commit: \`${{ github.event.pull_request.head.sha || github.sha }}\`"
-            echo "- Bun: \`$bun_version\`"
-            echo "- Tests: ${{ steps.check.outputs.pass }} pass, ${{ steps.check.outputs.fail }} fail"
-          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          PASS: ${{ steps.check.outputs.pass }}
+          FAIL: ${{ steps.check.outputs.fail }}
+        # The smoke of the summary itself (T7): an empty Bun version fails the job instead of printing an empty field.
+        run: bun scripts/ci/summary.ts >> "$GITHUB_STEP_SUMMARY"
 
   markdown:
     name: markdown (lint and links)
@@ -193,6 +190,8 @@ jobs:
         run: bun scripts/ci/check-inheritance-map.ts .
       - name: negative proofs of the checks (exit code and diagnostic)
         run: bun test test/ci
+      - name: every guard has its red case (T18)
+        run: bun scripts/ci/check-guard-reds.ts .
 
   pull-request:
     name: pull request (title and evidence SHA)
@@ -213,3 +212,11 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: bun scripts/ci/check-pr.ts
+      - name: the Lesson the body cites exists (T16)
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: bun scripts/ci/check-lesson.ts .
+      - name: the Seen red table cites lines of the head (T17)
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: bun scripts/ci/check-seen-red.ts .
