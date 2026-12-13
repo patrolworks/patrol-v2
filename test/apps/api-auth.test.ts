@@ -15,7 +15,7 @@ import {
 
 const SYNTHETIC = "a".repeat(64);
 const WRONG = "b".repeat(64);
-const SERVER_TS = resolve(import.meta.dir, "../../apps/patrol/src/api-server.ts");
+const MAIN_TS = resolve(import.meta.dir, "../../apps/patrol/src/main.ts");
 const REPO_ROOT = resolve(import.meta.dir, "../..");
 
 interface Reply {
@@ -304,7 +304,7 @@ interface SpawnedApi {
 }
 
 function spawnApi(tokenFile: string): SpawnedApi {
-  const child = spawn(process.execPath, [SERVER_TS], {
+  const child = spawn(process.execPath, [MAIN_TS, "serve"], {
     cwd: REPO_ROOT,
     env: { ...process.env, PATROL_API_TOKEN_FILE: tokenFile, PATROL_API_PORT: "0" },
     stdio: ["ignore", "pipe", "pipe"],

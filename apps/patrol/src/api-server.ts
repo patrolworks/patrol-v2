@@ -110,6 +110,7 @@ export async function createApiServer(options: ApiServerOptions): Promise<ApiSer
       return jsonResponse(404, { error: "not found" });
     },
   });
+  if (server.port === undefined) throw new ApiServerRefused("bind-refused");
   listenPort = server.port;
   return {
     port: server.port,
@@ -119,34 +120,31 @@ export async function createApiServer(options: ApiServerOptions): Promise<ApiSer
   };
 }
 
-if (import.meta.main) {
-  const tokenFile = process.env.PATROL_API_TOKEN_FILE;
-  const portText = process.env.PATROL_API_PORT ?? "0";
+export type ApiStart =
+  | { kind: "listening"; handle: ApiServerHandle }
+  | { kind: "refused-token"; tokenKind: "missing" | "malformed" | "failure" }
+  | { kind: "refused-environment" };
+
+/**
+ * The daemon start path behind the composition root: validates the supplied environment values, loads the
+ * token (a typed refusal, never a socket, when it is missing or malformed), and starts the loopback server.
+ * Process reads, output and signals stay in `main.ts` (A3, A9); this function decides and returns.
+ */
+export async function startApiServer(
+  tokenFile: string | undefined,
+  portText: string | undefined,
+): Promise<ApiStart> {
+  const portValue = portText ?? "0";
   if (
     tokenFile === undefined ||
     tokenFile === "" ||
-    !/^[0-9]+$/.test(portText) ||
-    Number(portText) > 65_535
+    !/^[0-9]+$/.test(portValue) ||
+    Number(portValue) > 65_535
   ) {
-    process.stderr.write("refused: invalid api server environment\n");
-    process.exit(1);
+    return { kind: "refused-environment" };
   }
   const loaded = await loadApiToken(tokenFile);
-  if (loaded.kind !== "ok") {
-    process.stderr.write(`refused: api token ${loaded.kind}\n`);
-    process.exit(1);
-  }
-  const handle = await createApiServer({ token: loaded.token, port: Number(portText) });
-  process.stdout.write(`listening 127.0.0.1:${handle.port}\n`);
-  let stopping = false;
-  const shutdown = (): void => {
-    if (stopping) return;
-    stopping = true;
-    void handle.stop().then(
-      () => process.exit(0),
-      () => process.exit(1),
-    );
-  };
-  process.on("SIGTERM", shutdown);
-  process.on("SIGINT", shutdown);
+  if (loaded.kind !== "ok") return { kind: "refused-token", tokenKind: loaded.kind };
+  const handle = await createApiServer({ token: loaded.token, port: Number(portValue) });
+  return { kind: "listening", handle };
 }
