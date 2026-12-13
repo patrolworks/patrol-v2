@@ -97,7 +97,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # setup-bun pinned
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: Install
@@ -111,13 +111,13 @@ jobs:
           start_ms=$(date +%s%3N)
           echo "started=$started" >> "$GITHUB_OUTPUT"
           set +e
-          bun run check 2>&1 | tee /tmp/check.log
+          bun run check 2>&1 | tee $RUNNER_TEMP/check.log
           code=${PIPESTATUS[0]}
           set -e
           finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           end_ms=$(date +%s%3N)
-          pass=$(sed -n 's/^ \([0-9][0-9]*\) pass$/\1/p' /tmp/check.log | tail -1)
-          fail=$(sed -n 's/^ \([0-9][0-9]*\) fail$/\1/p' /tmp/check.log | tail -1)
+          pass=$(sed -n 's/^ \([0-9][0-9]*\) pass$/\1/p' $RUNNER_TEMP/check.log | tail -1)
+          fail=$(sed -n 's/^ \([0-9][0-9]*\) fail$/\1/p' $RUNNER_TEMP/check.log | tail -1)
           {
             echo "finished=$finished"
             echo "duration_ms=$((end_ms - start_ms))"
@@ -129,7 +129,6 @@ jobs:
         if: always() && steps.check.outputs.finished != ''
         env:
           EVIDENCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-          EVIDENCE_BUN: ${{ env.BUN_VERSION }}
           EVIDENCE_NAME: check
           EVIDENCE_OS: ${{ runner.os }}
           EVIDENCE_ARCH: x64
@@ -150,7 +149,7 @@ jobs:
       - name: Summary
         if: always()
         run: |
-          bun_version=$(bun --version 2>/dev/null || printf 'unavailable')
+          bun_version=$(bun --version >/dev/null 2>&1 || printf 'unavailable')
           {
             echo "### Patrol check"
             echo ""
@@ -170,7 +169,7 @@ jobs:
           persist-credentials: false
       - name: lint
         run: npx --yes "markdownlint-cli2@${MARKDOWNLINT_VERSION}"
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # release 2.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # setup-bun pinned
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: relative links and anchors
@@ -185,7 +184,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # release 2.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # setup-bun pinned
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: machine paths
@@ -205,7 +204,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # release 2.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # setup-bun pinned
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: title and evidence SHA
