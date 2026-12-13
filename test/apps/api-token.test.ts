@@ -3,6 +3,7 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -46,6 +47,26 @@ test("ensure creates the token once with O_EXCL semantics, 0600, and converges a
     r.cleanup();
   }
 });
+
+test("concurrent first ensures never observe a partial file across repeated rounds (audit #44)", async () => {
+  // The old create (writeFile wx) exposed a created-but-empty window: a loser re-read it as malformed
+  // (observed 7/8 by the reviewer). The atomic publish must converge on every round, with no temp leftovers.
+  for (let round = 0; round < 25; round += 1) {
+    const r = rig();
+    try {
+      const results = await Promise.all(Array.from({ length: 12 }, () => ensureApiToken(r.file)));
+      const oks = results.filter((result) => result.kind === "ok");
+      expect(oks.length).toBe(12);
+      expect(new Set(oks.map((result) => (result.kind === "ok" ? result.token : ""))).size).toBe(1);
+      expect(oks.filter((result) => result.kind === "ok" && result.created).length).toBe(1);
+      expect(statSync(r.file).mode & 0o777).toBe(0o600);
+      const dir = join(r.file, "..");
+      expect(readdirSync(dir).filter((name) => name.startsWith(".api-token.create-"))).toEqual([]);
+    } finally {
+      r.cleanup();
+    }
+  }
+}, 60_000);
 
 test("concurrent first ensures converge on one token and one creation", async () => {
   const r = rig();
