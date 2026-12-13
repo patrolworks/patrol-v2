@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   assertImportDirection,
+  assertKernelEntropy,
   assertNoHistoryWords,
   assertNoLocale,
   assertNoSpread,
@@ -45,6 +46,7 @@ test("the live tree passes every code guard", () => {
   expect(assertImportDirection(root)).toEqual([]);
   expect(assertNoSwallowedCatch(root)).toEqual([]);
   expect(assertOutputBoundary(root)).toEqual([]);
+  expect(assertKernelEntropy(root)).toEqual([]);
 });
 
 test("a process read and a machine path in product code fail the guard", () => {
@@ -78,4 +80,8 @@ test("a direct secret read outside the boundary fails the guard", () => {
     'import { readFileSync } from "node:fs";\nexport const read = (at: string) => readFileSync(at + "/secret.env", "utf8");\n',
     "direct secret read",
   );
+});
+
+test("an entropy source in the kernel fails the guard", () => {
+  red(assertKernelEntropy, "export const key = Math.random();\n", "entropy in the kernel");
 });

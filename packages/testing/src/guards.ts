@@ -223,7 +223,24 @@ const targetOf = (specifier: string): Layer | null => {
 const forbiddenModule =
   /^(?:docker|dockerode|openshell|postgres|pg|pg-[a-z0-9-]+|apple-container|containerization)(?:\/|$)|^@apple\/|^@patrolworks\/(?:omni|tracepatrol|contextpatrol)(?:\/|$)/i;
 
-const IO = /^(?:node:|bun:)/;
+/** A1: the kernel may use `node:crypto` for deterministic hashing and nothing else from node:/bun:. */
+const KERNEL_CRYPTO = "node:crypto";
+const isForbiddenKernelModule = (specifier: string): boolean =>
+  (specifier.startsWith("node:") || specifier.startsWith("bun:")) && specifier !== KERNEL_CRYPTO;
+
+const CRYPTO_IMPORT =
+  /import\s+(?<clause>[^;]*?)\s+from\s+["']node:crypto["']|import\s*\(\s*["']node:crypto["']\s*\)|import\s+["']node:crypto["']/g;
+
+/** The kernel's only crypto form is `import { createHash } from "node:crypto"`; any other clause is refused. */
+function cryptoImportErrors(path: string, text: string): string[] {
+  const out: string[] = [];
+  for (const match of text.matchAll(CRYPTO_IMPORT)) {
+    const clause = match.groups?.clause?.trim();
+    if (clause === undefined || !/^\{\s*createHash\s*\}$/.test(clause))
+      out.push(`${path}: node:crypto is limited to '{ createHash }'`);
+  }
+  return out;
+}
 
 /**
  * O5/O5b/C1/C1b: the ADR 0002 directions, kernel purity, the contract boundary, relative cross-package imports,
@@ -235,6 +252,8 @@ export function assertImportDirection(root: string): string[] {
   for (const { path, text } of files) {
     const owner = layerOf(path);
     if (owner === null) continue;
+    if (owner.kind === "package" && owner.name === "kernel")
+      out.push(...cryptoImportErrors(path, text));
     for (const match of text.matchAll(SPECIFIER)) {
       const specifier = match[1] as string;
       if (forbiddenModule.test(specifier)) {
@@ -251,7 +270,7 @@ export function assertImportDirection(root: string): string[] {
           out.push(`${path}: relative import crosses a package (${specifier})`);
         continue;
       }
-      if (owner.kind === "package" && owner.name === "kernel" && IO.test(specifier))
+      if (owner.kind === "package" && owner.name === "kernel" && isForbiddenKernelModule(specifier))
         out.push(`${path}: kernel imports I/O (${specifier})`);
       const target = targetOf(specifier);
       if (target === null) continue;
@@ -280,6 +299,22 @@ export function assertImportDirection(root: string): string[] {
     }
   }
   return out;
+}
+
+const ENTROPY =
+  /\b(?:randomBytes|randomUUID|randomInt|randomFillSync|randomFill|getRandomValues|generateKey(?:Pair)?(?:Sync)?|createHmac|createSign|createVerify|Math\.random|crypto\.)\b/;
+
+/** A1: the kernel hashes deterministically; entropy APIs are refused (a non-reproducible run is not a flow). */
+export function assertKernelEntropy(root: string): string[] {
+  const { files, errors } = productFiles(root);
+  return [
+    ...errors,
+    ...files.flatMap(({ path, text }) =>
+      path.startsWith("packages/kernel/") && ENTROPY.test(text)
+        ? [`${path}: entropy in the kernel`]
+        : [],
+    ),
+  ];
 }
 
 /** The omni host fitness, over the product roots: a file past the limit is split, and scan errors fail. */

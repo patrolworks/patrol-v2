@@ -94,6 +94,16 @@ const FUNCTIONS: Guard[] = [
     reds: [{ file: "test/testing/guards.test.ts", case: "a history word fails the guard" }],
   },
   {
+    guard: "assertKernelEntropy",
+    what: "A5: the kernel holds no entropy or random source",
+    reds: [
+      {
+        file: "test/testing/guards.test.ts",
+        case: "an entropy source in the kernel fails the guard",
+      },
+    ],
+  },
+  {
     guard: "assertSecretBoundary",
     what: "A6, B5: a secret file is read only through the platform secret module",
     reds: [

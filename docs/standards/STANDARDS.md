@@ -266,6 +266,9 @@ lessons are added below them.
   the red case for a near-match stays with the case for the rule.
 - **Seen again (failure class 13):** v0 PR #4 (a negative login probe counted any error as a rejection) and v0 PR #8
   (a tree-only secret scan passed a leak still in the range). This is the same class in this repository's own CI.
+- **Seen again (F1a1, PR #16):** the kernel's crypto exception allowed the whole module and `contract_valid` was
+  true for empty input; the proof must challenge the property (only `createHash`; every task names its proof), not
+  enumerate cases.
 
 ### 2026-12-13: a voted criterion placed in a phase that cannot run it (PR #1)
 
