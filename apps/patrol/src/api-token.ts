@@ -4,10 +4,10 @@ import { dirname } from "node:path";
 import { absentAfterAncestors } from "@patrolworks/platform";
 
 /**
- * The API bearer token file (gate M4): created once with `O_EXCL` and `0600` under a proven parent, loaded at
- * startup, and compared in constant time over fixed-length SHA-256 digests so length never leaks. A missing or
- * malformed file is a typed refusal, never a generated-on-the-fly secret: the server factory only ever receives a
- * value a successful load returned.
+ * The API bearer token file (gate M4): at daemon startup `ensureApiToken` creates it once with `O_EXCL` and
+ * `0600` under a proven parent (or returns the existing value), and the server factory only ever receives a
+ * value that ensure returned. A malformed existing file is a typed refusal and is never overwritten; the CLI
+ * side loads strictly, where a missing file stays a typed refusal.
  */
 
 const TOKEN_FORMAT = /^[0-9a-f]{64}$/;

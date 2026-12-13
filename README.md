@@ -56,15 +56,13 @@ daemon's port in `PATROL_API_PORT`, and they fail with a typed line (`api port n
 `bun run patrol serve` starts the API daemon on loopback. One variable is required and one is optional, and it
 refuses, rather than guessing, when either is invalid:
 
-- `PATROL_API_TOKEN_FILE` — required. The file holds exactly one 64-hexadecimal token, created once with mode `0600`.
+- `PATROL_API_TOKEN_FILE` — required. It names the token file: exactly one 64-hexadecimal token. Do not create
+  the file by hand — `serve` creates it on first start with `O_EXCL` and mode `0600` (never a world-readable
+  window, never an overwrite) and reuses it after; a malformed existing file is refused, never replaced.
 - `PATROL_API_PORT` — optional, `0` by default, which binds a free port. The port in use is printed on start.
 
 ```sh
-mkdir -p "$HOME/.config/patrol"
-head -c 32 /dev/urandom | od -An -v -tx1 | tr -d ' \n' > "$HOME/.config/patrol/api-token"
-chmod 600 "$HOME/.config/patrol/api-token"
-
-export PATROL_API_TOKEN_FILE="$HOME/.config/patrol/api-token"   # the CLI reads the same file
+export PATROL_API_TOKEN_FILE="$HOME/.config/patrol/api-token"   # serve creates it on first start; the CLI reads the same file
 export PATROL_API_PORT=7717
 bun run patrol serve                          # prints the loopback port it bound
 curl -s http://127.0.0.1:7717/health          # 200, no token needed
