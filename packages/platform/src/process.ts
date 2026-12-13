@@ -50,15 +50,37 @@ export function probeProcess(pid: number): Probe {
   };
 }
 
-/** The two platform calls the port makes; the adapter boundary takes a backend so a test can refuse one of them. */
+/** The platform calls the port makes; the adapter boundary takes a backend so a test can refuse one of them. */
 export type ProcessOps = {
   kill(pid: number, signal: TerminationSignal | 0): void;
   probe(pid: number): Probe;
+  /** The state of every member of a process group, read only after `EPERM` refuses a signal 0; null means it vanished. */
+  groupStats(pgid: number): string[] | null;
 };
 
 const realOps: ProcessOps = {
   kill: (pid, signal) => process.kill(pid, signal),
   probe: probeProcess,
+  groupStats: (pgid) => {
+    const done = Bun.spawnSync(["ps", "-g", String(pgid), "-o", "stat="], {
+      env: { PATH: UNIT_PATH },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    if (done.exitCode !== 0) {
+      // ps prints nothing for a group that vanished between the refused signal and this read; anything it
+      // complains about is a table it could not read, which is a typed failure, never "gone".
+      if (done.stderr.toString().trim() === "") return null;
+      throw new Error(`ps could not list the members of process group ${pgid}`, {
+        cause: new Error(done.stderr.toString()),
+      });
+    }
+    return done.stdout
+      .toString()
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "");
+  },
 };
 
 export class RealProcessPort implements ProcessPort {
@@ -118,12 +140,15 @@ export class RealProcessPort implements ProcessPort {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === "ESRCH") return false;
       if (code === "EPERM") {
-        // macOS refuses signal 0 when the group holds only a zombie leader. A live member of our own group
-        // would have accepted it, so EPERM plus a dead leader is "nothing live": answer gone, signal nothing.
-        const leader = this.ops.probe(pid);
-        if (leader.kind === "gone") return false;
-        if (leader.kind === "failure")
-          throw new Error(`process group ${pid} cannot be probed`, { cause: leader.error });
+        // macOS refuses signal 0 for a zombie-only group. A live member with another real uid also refuses it:
+        // the group is gone only when it has no live member, read from the process table without signalling.
+        const stats = this.ops.groupStats(pid);
+        if (stats === null) return false;
+        const live = stats.filter((stat) => !stat.startsWith("Z") && !stat.startsWith("X"));
+        if (live.length === 0) return false;
+        throw new Error(`process group ${pid} has members the process cannot signal`, {
+          cause: error,
+        });
       }
       throw new Error(`process group ${pid} cannot be proven`, { cause: error });
     }
