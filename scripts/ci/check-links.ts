@@ -69,7 +69,12 @@ function main(): number {
           const dest = filePart === "" ? path : resolve(dirname(path), filePart);
           const where = `${relative(root, path)}:${index + 1}`;
           if (!existsSync(dest)) errors.push(`${where}: ${target} does not exist`);
-          else if (anchor !== "" && statSync(dest).isFile() && extname(dest) === ".md" && !anchors(dest).has(anchor))
+          else if (
+            anchor !== "" &&
+            statSync(dest).isFile() &&
+            extname(dest) === ".md" &&
+            !anchors(dest).has(anchor)
+          )
             errors.push(`${where}: #${anchor} is not a heading in ${relative(root, dest)}`);
         }
       });

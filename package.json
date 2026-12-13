@@ -1,0 +1,33 @@
+{
+  "name": "patrol",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Patrol: the orchestration core for development flows.",
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "bun@1.4.0",
+  "engines": {
+    "bun": ">=1.4.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "patrol": "bun apps/patrol/src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check packages apps test scripts package.json tsconfig.json biome.json",
+    "format": "biome check --write packages apps test scripts package.json tsconfig.json biome.json",
+    "test": "bun test",
+    "check": "bun run typecheck && bun run lint && bun run test",
+    "evidence": "bun scripts/evidence.ts"
+  },
+  "dependencies": {
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.9",
+    "@types/bun": "1.4.0",
+    "typescript": "5.9.3"
+  }
+}

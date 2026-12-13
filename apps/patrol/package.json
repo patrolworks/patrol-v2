@@ -1,0 +1,12 @@
+{
+  "name": "@patrolworks/patrol",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "patrol": "./src/main.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

@@ -86,6 +86,78 @@ jobs:
             || { echo "the synthetic leak was not reported as database-url-with-credentials"; exit 1; }
           echo "synthetic leak: exit 1, both v0 rules reported"
 
+  check:
+    name: check (types, lint, tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # setup-bun pinned
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: Install
+        run: bun install --frozen-lockfile
+      - name: Check
+        id: check
+        shell: bash
+        run: |
+          set -o pipefail
+          started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          start_ms=$(date +%s%3N)
+          echo "started=$started" >> "$GITHUB_OUTPUT"
+          set +e
+          bun run check 2>&1 | tee $RUNNER_TEMP/check.log
+          code=${PIPESTATUS[0]}
+          set -e
+          finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          end_ms=$(date +%s%3N)
+          pass=$(sed -n 's/^ \([0-9][0-9]*\) pass$/\1/p' $RUNNER_TEMP/check.log | tail -1)
+          fail=$(sed -n 's/^ \([0-9][0-9]*\) fail$/\1/p' $RUNNER_TEMP/check.log | tail -1)
+          {
+            echo "finished=$finished"
+            echo "duration_ms=$((end_ms - start_ms))"
+            echo "pass=${pass:-0}"
+            echo "fail=${fail:-0}"
+          } >> "$GITHUB_OUTPUT"
+          exit "$code"
+      - name: Evidence
+        if: always() && steps.check.outputs.finished != ''
+        env:
+          EVIDENCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVIDENCE_NAME: check
+          EVIDENCE_OS: ${{ runner.os }}
+          EVIDENCE_ARCH: x64
+          EVIDENCE_CONCLUSION: ${{ job.status }}
+          EVIDENCE_STARTED: ${{ steps.check.outputs.started }}
+          EVIDENCE_FINISHED: ${{ steps.check.outputs.finished }}
+          EVIDENCE_DURATION_MS: ${{ steps.check.outputs.duration_ms }}
+          EVIDENCE_PASS: ${{ steps.check.outputs.pass }}
+          EVIDENCE_FAIL: ${{ steps.check.outputs.fail }}
+        run: bun scripts/evidence.ts
+      - name: Keep evidence
+        if: always() && steps.check.outputs.finished != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: evidence-check
+          path: evidence.json
+          if-no-files-found: error
+      - name: Summary
+        if: always()
+        run: |
+          bun_version=$(bun -v 2>/dev/null || printf 'unavailable')
+          {
+            echo "### Patrol check"
+            echo ""
+            echo "- Commit: \`${{ github.event.pull_request.head.sha || github.sha }}\`"
+            echo "- Bun: \`$bun_version\`"
+            echo "- Tests: ${{ steps.check.outputs.pass }} pass, ${{ steps.check.outputs.fail }} fail"
+          } >> "$GITHUB_STEP_SUMMARY"
+
   markdown:
     name: markdown (lint and links)
     runs-on: ubuntu-24.04
@@ -97,7 +169,7 @@ jobs:
           persist-credentials: false
       - name: lint
         run: npx --yes "markdownlint-cli2@${MARKDOWNLINT_VERSION}"
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # release 2.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # setup-bun pinned
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: relative links and anchors
@@ -112,7 +184,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # release 2.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # setup-bun pinned
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: machine paths
@@ -132,7 +204,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # release 2.2.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # setup-bun pinned
         with:
           bun-version: ${{ env.BUN_VERSION }}
       - name: title and evidence SHA
