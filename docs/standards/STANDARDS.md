@@ -176,9 +176,10 @@ lessons are added below them.
 - **Rule.** A11.
 - **Check.** A fake group whose recorded identity changes after spawn is never signalled.
 - **Seen again (F1b1, PR #23):** the leader exit was read as group teardown, so a child in the group survived a
-  stop; the stop checks the owned group after the leader exits and proves it gone. The harness/spec env could also
-  override the temporary HOME; the reserved variables are composed last, and the test reads the child's effective
-  HOME.
+  stop; the stop checks the owned group after the leader exits and proves it gone. A PID that now names a zombie is
+  gone, not a different process; only the start time is stable while a process exits. The harness/spec env could
+  also override the temporary HOME; the reserved variables are composed last, and the test reads the child's
+  effective HOME.
 
 ### 2026-12-12: a test shared state the real command does not (v0 PR #3)
 
@@ -198,6 +199,9 @@ lessons are added below them.
   after the call returned instead of the engine's state.
 - **Seen again (F1b1, PR #23):** the run returned completed when the harness wrote no valid result; the result file
   is the proof of a completed turn.
+- **Seen again (F1b1, PR #23):** destroy read a `stopped` flag set before the teardown finished and skipped the
+  teardown still in flight, so an abort returned with the group alive; the timer, the abort and the destroy start
+  and await one teardown promise, and the abort regression proves the group gone when the run returns.
 
 ### 2026-12-13: safety set after exposure (v0 PR #4)
 
@@ -255,6 +259,9 @@ lessons are added below them.
 - **Rule.** A5: every absence or revocation probe is tri-state (`yes | no | unknown`), and `unknown` never reads as
   the wanted answer.
 - **Check.** A test where the probe throws ends in a named failure or the fallback action, never in success.
+- **Seen again (F1b1, PR #23):** a failed `ps` or an `EPERM` on the group probe read as "gone", so a stop could
+  report success with the group alive; the probe is a typed `group` refusal, and a group whose identity cannot be
+  proven is never signalled.
 
 ### 2026-12-13: a negative gate that passed what it should refuse (PR #1)
 
