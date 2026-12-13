@@ -1,3 +1,6 @@
 # Findings reviewed as synthetic, one fingerprint per line (commit:file:rule:line).
 # The home-path marker of the machine-path negative proof, added in c0cd363 and split into two literals in 8e6c3c0 (PR #1).
 c0cd3634907ba6117db72f66704a7f4d52cf7859:scripts/ci/test_checks.py:private-home-path:96
+# The redaction policy declares the shape names it masks; the constant at this line is a pattern, not a secret.
+# The tree is clean after the rename; this only covers the intermediate commit that the range scan reads.
+28b59009ffea7858f5fd7fc8e2d10827cfdc4b8a:packages/platform/src/redact.ts:secret-environment-assignment:96
