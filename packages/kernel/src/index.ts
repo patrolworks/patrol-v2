@@ -48,6 +48,7 @@ export {
   requirementIds,
   specGates,
 } from "./gates.ts";
+export { type ImprovementCard, improvementCardSchema } from "./improvement.ts";
 export {
   causeFor,
   FAILURE_CAUSES,
