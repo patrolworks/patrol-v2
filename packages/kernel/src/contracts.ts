@@ -272,12 +272,29 @@ function assertScore(result: ScoreResult): void {
   }
 }
 
+/**
+ * The rubric's scale (brief R): a key's score is the worst finding in it — blocking caps at 1, major at 2, minor at
+ * 3, and no finding is 4. Zero is not produced here: it is the reviewer's declaration that the artifact the key needs
+ * is absent, which still carries a blocking finding and a location.
+ */
+export function scoreOfFindings(
+  findings: readonly ScoreFinding[],
+  category: string,
+): 1 | 2 | 3 | 4 {
+  let worst: 1 | 2 | 3 | 4 = 4;
+  for (const finding of findings) {
+    if (finding.category !== category) continue;
+    const score = finding.severity === "blocking" ? 1 : finding.severity === "major" ? 2 : 3;
+    if (score < worst) worst = score;
+  }
+  return worst;
+}
+
 function normalized(result: ScoreResult): ScoreResult {
-  const flagged = new Set(result.findings.map((finding) => finding.category));
   const categories = Object.fromEntries(
     Object.entries(result.categories).map(([name, category]) => [
       name,
-      category.score === 4 && flagged.has(name) ? { ...category, score: 3 } : category,
+      { ...category, score: Math.min(category.score, scoreOfFindings(result.findings, name)) },
     ]),
   );
   return { ...result, categories };

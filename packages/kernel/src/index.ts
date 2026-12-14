@@ -34,6 +34,7 @@ export {
   STAGES,
   type Stage,
   type StageResult,
+  scoreOfFindings,
   scoreResultSchema,
   sha256Hex,
   type TaskEnvelope,

@@ -2,6 +2,7 @@ import { type Clock, type ProcessPort, RealProcessPort } from "@patrolworks/plat
 import type { HarnessAdapter } from "../harness/port.ts";
 import { harnessFor } from "../harness/registry.ts";
 import { loadPersonaBundle } from "../persona.ts";
+import { type LoadedRubric, loadRubric } from "../rubric.ts";
 import { DisabledRuntime } from "../runtime/disabled.ts";
 import { LocalWorktree } from "../runtime/local-worktree.ts";
 import type { AgentRuntime } from "../runtime/port.ts";
@@ -13,13 +14,21 @@ export type WiringEnv = {
 };
 
 export type RunWiring =
-  | { kind: "ready"; harness: HarnessAdapter; runtime: AgentRuntime; mode: AgentRuntime["mode"] }
+  | {
+      kind: "ready";
+      harness: HarnessAdapter;
+      runtime: AgentRuntime;
+      mode: AgentRuntime["mode"];
+      rubric: LoadedRubric;
+    }
   | { kind: "refused"; reason: string };
 
 export type WiringInput = {
   home: string;
   repo: string;
   personaDir: string;
+  /** The review rubric directory (`rubric.json` inside); verified before any mode is reported. */
+  rubricDir: string;
   clock: Clock;
   env: WiringEnv;
   /** The parent of the worktrees; the F1 runtime creates it. */
@@ -35,6 +44,9 @@ export type WiringInput = {
  * half-configured pair is a typed refusal, never a silent fallback to the off switch.
  */
 export async function buildRunWiring(input: WiringInput): Promise<RunWiring> {
+  // The rubric is refused before any turn (the A1a pattern): a digest mismatch or a malformed document is zero effect.
+  const rubric = await loadRubric(input.rubricDir);
+  if (rubric.kind !== "ok") return { kind: "refused", reason: `rubric ${rubric.kind}` };
   const binary = input.env.claudeBinary?.trim() ?? "";
   const tokenFile = input.env.claudeTokenFile?.trim() ?? "";
   if (binary === "" && tokenFile === "") {
@@ -43,6 +55,7 @@ export async function buildRunWiring(input: WiringInput): Promise<RunWiring> {
       harness: harnessFor("disabled", {}),
       runtime: new DisabledRuntime(),
       mode: "disabled",
+      rubric: rubric.rubric,
     };
   }
   if (binary === "" || tokenFile === "")
@@ -79,5 +92,5 @@ export async function buildRunWiring(input: WiringInput): Promise<RunWiring> {
     rootDir: input.workRootDir,
     ...(input.stopBudgetMs === undefined ? {} : { stopBudgetMs: input.stopBudgetMs }),
   });
-  return { kind: "ready", harness, runtime, mode: runtime.mode };
+  return { kind: "ready", harness, runtime, mode: runtime.mode, rubric: rubric.rubric };
 }

@@ -74,6 +74,7 @@ file by file.
 | --- | --- | --- |
 | contract | F2 | the external extension interface; the v0 0.0.5 contract criteria are its starting brief |
 | content/personas | F1, F2 | the developer persona lands at F1 as new content (canonical digest below); the v0 reviewer persona and the omni plugin `plugins/patrol-workflow` land at F2, as content with its own version |
+| content/rubrics | F2 | the one review rubric for the three stages (brief R): the four keys, the 0-4 scale and the canonical digest |
 | orchestrator | F1, F2 | new at F1: the local Git forge helper (bare-repo publish under one conditional lease) and the persona bundle digest; the store, board port and reconcile land F1a/F1b onward |
 
 ## The map
@@ -631,9 +632,9 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `plugins/patrol-workflow/skills/spec-review/SKILL.md:1-16` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
 | `plugins/patrol-workflow/skills/specification/SKILL.md:1-17` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
 | `plugins/patrol-workflow/skills/test-strategy/SKILL.md:1-40` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
-| `rubrics/build.yaml:1-26` | port | content/personas | F3 | rubrics as content, intact |
-| `rubrics/plan.yaml:1-32` | port | content/personas | F3 | rubrics as content, intact |
-| `rubrics/spec.yaml:1-33` | port | content/personas | F3 | rubrics as content, intact |
+| `rubrics/build.yaml:1-26` | rewrite | content/rubrics | F2, F3 | F2: one review rubric for the three stages; F3: per-stage rubrics and floors |
+| `rubrics/plan.yaml:1-32` | rewrite | content/rubrics | F2, F3 | F2: one review rubric for the three stages; F3: per-stage rubrics and floors |
+| `rubrics/spec.yaml:1-33` | rewrite | content/rubrics | F2, F3 | F2: one review rubric for the three stages; F3: per-stage rubrics and floors |
 | `schemas/result.schema.json:1-314` | port | kernel | F1 | the task and result schemas of a turn |
 | `schemas/task.schema.json:1-165` | port | kernel | F1 | the task and result schemas of a turn |
 | `scripts/check-secrets.ts:1-32` | do not bring | - | - | replaced by gitleaks with the v0 rules |
@@ -688,3 +689,13 @@ SHA, a dedicated runner/user/namespace, the self-test in the first 30 s and no p
 The predecessor rows (`contract/runtime/*`, `src/engine/*`, `test/engine/*`) keep the v1.1 (namespaces, secrets by env
 file); the newer behaviour wins per case. After two review rounds or 2x the estimate, the ADR amendment moves the
 remaining real-engine hardening (the Apple suite run, the layout promotion) to F3.
+
+## The R disposition (F2)
+
+The three per-stage v0 rubrics (`rubrics/spec.yaml`, `plan.yaml`, `build.yaml`) land at F2 as **one** review rubric in
+`content/rubrics/review`: the four keys `correctness`, `tests`, `scope`, `safety`, one line per review stage and the
+same 0-4 scale, digest-pinned (bare hex, canonical JSON, `stableStringify`) and written whole into
+`.patrol/rubric.json` so the reviewer reads the criteria, not only the names. The kernel's scale is the worst finding
+in a key: blocking caps at 1, major at 2, minor at 3, none is 4, and 0 is the reviewer's declaration that the artifact
+is absent (still a blocking finding with a location). Per-stage rubrics and the rubric floors stay F3. The seeded
+candidate (`test/support/rubric/seeded.ts`) is the rubric's own sanity reference, not the A/B held-out set.

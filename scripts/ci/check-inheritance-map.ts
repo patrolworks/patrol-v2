@@ -23,6 +23,7 @@ const INTERNAL = new Set([
   "apps/patrol",
   "apps/shell",
   "content/personas",
+  "content/rubrics",
 ]);
 /** Repository files outside the packages: documentation, workflows and templates, and root files. */
 const REPOSITORY = new Set(["docs", ".github", "root"]);
