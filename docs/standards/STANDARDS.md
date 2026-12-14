@@ -319,6 +319,9 @@ lessons are added below them.
   not have and threw instead of settling the card, a revision reached the evidence validator as the literal `HEAD`,
   and the composition root's refusal surfaced as "invalid arguments". A port, a revision and a message each have one
   meaning, and a value is resolved where it is produced, not where it is written.
+- **Seen again (PR #75):** a new guard was written, given its red case and registered in `guard-registry.ts`, and never
+  run against the live tree, so a violation in product code would still have passed CI green. A guard is part of the
+  gate only when the live-tree case asserts it: the registry proves it has a red, the tree proves it runs.
 - **Seen again (failure class 13):** v0 PR #4 (a negative login probe counted any error as a rejection) and v0 PR #8
   (a tree-only secret scan passed a leak still in the range). This is the same class in this repository's own CI.
 - **Seen again (F1a1, PR #16):** the kernel's crypto exception allowed the whole module and `contract_valid` was

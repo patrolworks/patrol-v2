@@ -56,6 +56,7 @@ test("the live tree passes every code guard", () => {
   expect(assertImportDirection(root)).toEqual([]);
   expect(assertNoSwallowedCatch(root)).toEqual([]);
   expect(assertOutputBoundary(root)).toEqual([]);
+  expect(assertNoChildProcessNamespace(root)).toEqual([]);
   expect(assertKernelEntropy(root)).toEqual([]);
 });
 

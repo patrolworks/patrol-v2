@@ -191,7 +191,8 @@ function spawnWithoutEnv(text: string): boolean {
   return false;
 }
 
-const NAMESPACE_CHILD = /import\s+\*\s+as\s+[A-Za-z_$][\w$]*\s+from\s+["']node:child_process["']/;
+const NAMESPACE_CHILD =
+  /import\s+\*\s+as\s+[A-Za-z_$][\w$]*\s+from\s+["'](?:node:)?child_process["']/;
 
 /**
  * A4 (#60): `import * as cp from "node:child_process"` puts every spawn behind an alias (`cp.execFileSync(…)`), which
