@@ -91,7 +91,7 @@
             },
             "allOf": [
               {
-                "comment": "only the ci gate may be not-run in F1: there is no CI port before F4",
+                "$comment": "only the ci gate may be not-run in F1: there is no CI port before F4",
                 "if": { "properties": { "verdict": { "const": "not-run" } }, "required": ["verdict"] },
                 "then": { "properties": { "name": { "const": "ci" } } }
               }

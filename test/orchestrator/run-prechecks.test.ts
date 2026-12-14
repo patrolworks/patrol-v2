@@ -55,6 +55,21 @@ test("a run needs a checkout, a valid trust file, the opt-in for this root and n
       root: repo.root,
     });
 
+    // The precheck's git runs under the hermetic environment: a `.gitconfig` committed at the repository root is
+    // fatal to raw git with `HOME` set to the repository, and must not touch the run's own lookup.
+    writeFileSync(join(repo.dir, ".gitconfig"), "this is not a config line\n");
+    expect(await runPreChecks({ home, repo: repo.dir })).toMatchObject({
+      ok: true,
+      root: repo.root,
+    });
+    const asRepoHome = Bun.spawnSync(["git", "-C", repo.dir, "remote"], {
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { PATH: process.env.PATH ?? "", HOME: repo.dir },
+    });
+    expect(asRepoHome.exitCode).not.toBe(0);
+    rmSync(join(repo.dir, ".gitconfig"));
+
     // A remote is refused: an F1 run publishes only to the local forge.
     Bun.spawnSync(
       ["git", "-C", repo.dir, "remote", "add", "origin", "https://example.invalid/repo.git"],

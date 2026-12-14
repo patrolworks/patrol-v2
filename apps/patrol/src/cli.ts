@@ -205,6 +205,13 @@ async function trust(args: readonly string[], deps: CliDeps): Promise<number> {
     logger.write("stdout", `remaining ${result.remaining}\n`);
     return 0;
   }
+  // Grant reads the trust file first: `recordOptIn` throws on a file it cannot parse or that is not `0600`, and the
+  // command must refuse with the same typed line as `--revoke` instead of a raw exception.
+  const current = await readTrust(deps.home);
+  if (current.kind === "invalid") {
+    logger.write("stdout", `error: trust record invalid: ${current.reason}\n`);
+    return 1;
+  }
   recordOptIn(deps.home, checkout.topLevel, checkout.root);
   logger.write("stdout", `trusted ${checkout.topLevel}\n`);
   logger.write("stdout", `root ${checkout.root}\n`);

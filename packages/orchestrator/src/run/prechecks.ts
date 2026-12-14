@@ -1,4 +1,4 @@
-import { checkoutOf, optInFor, readTrust, UNIT_PATH } from "@patrolworks/platform";
+import { checkoutGitEnv, checkoutOf, optInFor, readTrust } from "@patrolworks/platform";
 
 /** What a run needs proven before it touches a card, a worktree or a forge (F1d-real, #59). */
 export type RunPrecheck =
@@ -9,17 +9,10 @@ export type RunPrecheck =
       reason: string;
     };
 
-/** The run's own git: never the operator's global or system configuration, and no prompt (A7, #38). */
-const RUN_GIT_ENV = (repo: string): Record<string, string> => ({
-  PATH: UNIT_PATH,
-  HOME: repo,
-  GIT_TERMINAL_PROMPT: "0",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_NOSYSTEM: "1",
-});
-
-function remotes(repo: string): number | null {
-  const env = RUN_GIT_ENV(repo);
+function remotes(repo: string, home: string): number | null {
+  // The same declared environment the checkout lookup uses (#38): never the inspected repository's home, no global
+  // or system configuration, no prompt.
+  const env = checkoutGitEnv(home);
   const done = Bun.spawnSync(["git", "-C", repo, "remote"], {
     stdout: "pipe",
     stderr: "pipe",
@@ -40,8 +33,9 @@ function remotes(repo: string): number | null {
  * 2. the operator's trust file is readable and valid (never an empty list);
  * 3. the opt-in names this checkout's canonical path **and** its root commit, so a moved or re-created repository does
  *    not inherit an old record;
- * 4. the repository has **no remotes**: an F1 run publishes only to the local forge, so a remote would be a second
- *    destination nobody named.
+ * 4. the repository has **no remotes**: a guard, not a sandbox — it keeps an F1 run from publishing somewhere other
+ *    than the local forge, so a remote would be a second destination nobody named. It proves nothing about what the
+ *    turn itself does inside the worktree; that is the runtime's isolation, which F1 declares as `local-trusted`.
  *
  * The reason never carries a path (T14): the operator knows which directory they named.
  */
@@ -54,7 +48,7 @@ export async function runPreChecks(input: { home: string; repo: string }): Promi
     return { ok: false, code: "invalid-trust", reason: `trust record invalid: ${trust.reason}` };
   if (trust.kind === "absent" || optInFor(trust.records, checkout.topLevel, checkout.root) === null)
     return { ok: false, code: "no-opt-in", reason: "no opt-in record for this checkout and root" };
-  const count = remotes(checkout.topLevel);
+  const count = remotes(checkout.topLevel, input.home);
   if (count === null)
     return { ok: false, code: "not-a-checkout", reason: "the repository cannot be read" };
   if (count > 0)

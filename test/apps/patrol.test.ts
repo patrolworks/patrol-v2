@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -249,11 +250,26 @@ test("trust records the checkout, and revoke takes it back with declared semanti
     expect(await run(["trust", "--revoke", repo.dir], r.deps)).toBe(1);
     expect(r.out("stdout")).toContain("error: no opt-in record for this checkout");
 
-    // An invalid trust file is refused and left byte for byte as it was.
+    // An invalid trust file is refused by both commands, and left byte for byte as it was: grant never throws.
     writeFileSync(trust, "{not json", { mode: 0o600 });
     expect(await run(["trust", "--revoke", repo.dir], r.deps)).toBe(1);
     expect(r.out("stdout")).toContain("error: trust record invalid: trust.json is not JSON");
     expect(readFileSync(trust, "utf8")).toBe("{not json");
+    expect(await run(["trust", repo.dir], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain("error: trust record invalid: trust.json is not JSON");
+    expect(readFileSync(trust, "utf8")).toBe("{not json");
+
+    // A trust file that is well formed but not `0600` is refused the same way, and grant does not rewrite it.
+    writeFileSync(trust, `${JSON.stringify({ version: 1, records: [] })}\n`, { mode: 0o644 });
+    chmodSync(trust, 0o644);
+    expect(await run(["trust", repo.dir], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain("error: trust record invalid: trust.json must be 0600");
+    expect(statSync(trust).mode & 0o777).toBe(0o644);
+
+    // With the file removed, grant works again.
+    rmSync(trust);
+    expect(await run(["trust", repo.dir], r.deps)).toBe(0);
+    expect(r.out("stdout")).toContain(`trusted ${repo.dir}`);
   } finally {
     rmSync(repo.dir, { recursive: true, force: true });
     r.cleanup();
