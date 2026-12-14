@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { CASES, RETAINED } from "../support/ab/cases.ts";
+import { CASES } from "../support/ab/cases.ts";
 import { archiveOf, extract, listing } from "../support/ab/fixtures.ts";
 
 const git = (cwd: string, args: readonly string[]): string => {
@@ -37,29 +37,52 @@ test("the scratch repository of an archive is removed, so a run leaves no reposi
   }
 });
 
-test("every case is a one-commit tree, and the control is the only one without a defect to name (#A5)", () => {
+test("every case is a one-commit tree with a target a finding can be placed in (#A5)", () => {
   for (const item of CASES) {
     const fixture = extract(archiveOf(item.files));
     try {
       expect(listing(fixture.dir)).toEqual(
         Object.fromEntries(Object.entries(item.files).sort(([a], [b]) => a.localeCompare(b))),
       );
-      // The control names nothing to find; every other case names the line or property a reviewer must cite.
-      expect(item.control === true ? item.mustName === "" : item.mustName.length > 0).toBe(true);
+      if (item.control === true) {
+        expect(item.target).toBeUndefined();
+        expect(item.mustName).toBe("");
+        continue;
+      }
+      // Every defect names the file and line range a finding must fall inside; the file is in the fixture, and the
+      // range is inside the file, so the scorer's location match can always be satisfied.
+      expect(item.mustName.length).toBeGreaterThan(0);
+      const target = item.target;
+      if (target === undefined) throw new Error(`${item.id} has no target`);
+      const text = item.files[target.file];
+      if (text === undefined) throw new Error(`${item.id} targets ${target.file}, not in its tree`);
+      const lines = text.split("\n").length;
+      expect(target.lines[0]).toBeGreaterThanOrEqual(1);
+      expect(target.lines[0]).toBeLessThanOrEqual(target.lines[1]);
+      expect(target.lines[1]).toBeLessThanOrEqual(lines);
     } finally {
       rmSync(fixture.dir, { recursive: true, force: true });
     }
   }
   expect(CASES.filter((item) => item.control === true)).toHaveLength(1);
-  expect(CASES.filter((item) => item.control !== true)).toHaveLength(5);
 });
 
-test("the retained findings are grouped by mechanism, never listed as cases (#A5)", () => {
-  const ids = new Set(CASES.map((item) => item.id));
-  expect(ids.size).toBe(CASES.length);
-  expect(RETAINED.length).toBeGreaterThan(0);
-  const retainedText = RETAINED.flatMap((group) => group.items).join(" ");
-  // A retained item that reappears as a case would be the harness re-litigating a decision the reviewers made.
-  expect(CASES.every((item) => !retainedText.includes(item.id))).toBe(true);
-  expect(RETAINED.every((group) => group.group.length > 0)).toBe(true);
+test("the case set is the learned five and the retained four, over one control (#A5)", () => {
+  const ids = CASES.map((item) => item.id);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(CASES).toHaveLength(10);
+  expect(CASES.filter((item) => item.control !== true)).toHaveLength(9);
+  // The learned five (the reviewers' own examples) and the retained four (the findings the harness must keep).
+  for (const id of [
+    "ab-ci-not-run",
+    "ab-prompt-array",
+    "ab-probe-gone",
+    "ab-home-repo",
+    "ab-lease-lost",
+    "ab-retained-instrument",
+    "ab-retained-adapter-argv",
+    "ab-retained-token-env",
+    "ab-retained-port-guard",
+  ])
+    expect(ids).toContain(id);
 });
