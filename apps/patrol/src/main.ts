@@ -7,7 +7,13 @@ import {
   type Store,
   StoreBoard,
 } from "@patrolworks/orchestrator";
-import { ConsoleSink, checkoutOf, systemClock, writeInvalidArguments } from "@patrolworks/platform";
+import {
+  ConsoleSink,
+  checkoutOf,
+  FileSecretSource,
+  systemClock,
+  writeInvalidArguments,
+} from "@patrolworks/platform";
 import { startApiServer } from "./api-server.ts";
 import { doctorChecks, run } from "./cli.ts";
 
@@ -103,6 +109,7 @@ if (argv[0] === "serve") {
     {
       doctor: () => doctorChecks(deps),
       board,
+      reasonSecrets: new FileSecretSource(home),
     },
   );
   if (started.kind === "refused-environment") {

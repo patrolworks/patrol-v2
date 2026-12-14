@@ -41,6 +41,7 @@ async function boardServer(token: string) {
     {
       id: "card-ansi",
       repo: "patrolworks/patrol",
+      blockedReason: "retry \u001b[31mnow\u001b[0m\nnext",
       title: "bad \u001b[31mred\u001b[0m title",
       state: "blocked",
       stage: "build-review",
@@ -73,13 +74,15 @@ test("board lists cards over the API with control characters neutralized, text r
     expect(stdout).not.toContain("\u001b");
     expect(stdout).toContain("\\x1b[31mred\\x1b[0m");
     expect(stdout).toContain("card-ansi blocked build-review r2");
-    expect(stdout).toContain("card-1 idle spec r0 First card");
+    expect(stdout).toContain("reason: retry \\x1b[31mnow\\x1b[0m\\x0anext");
+    expect(stdout).toContain("card-1 idle spec r0 First card\n");
     expect(stdout.indexOf("card-ansi")).toBeLessThan(stdout.indexOf("card-1"));
 
     linesReset(r);
     expect(await run(["show", "card-ansi"], r.deps)).toBe(0);
     const shown = r.out("stdout");
     expect(shown).not.toContain("\u001b");
+    expect(shown).toContain("reason: retry \\x1b[31mnow\\x1b[0m\\x0anext");
     expect(shown).toContain("repo patrolworks/patrol");
     expect(shown).toContain("updated 3000");
   } finally {

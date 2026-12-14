@@ -33,6 +33,8 @@ export type CardSummary = {
   round: number;
   /** Epoch milliseconds, explicit. */
   updatedAtMs: number;
+  /** Stored explanation for a blocked card. Redact and bound it before operator output. */
+  blockedReason?: string;
 };
 
 /** One board event: no payload in F1 (F1b widens it, the shape stays). */
