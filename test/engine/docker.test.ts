@@ -46,7 +46,17 @@ test.skipIf(!ENABLED)(
       writeFileSync(envFile, "REFERENCE_TOKEN=synthetic\n", { mode: 0o600 });
       chmodSync(envFile, 0o600);
       const engine = new DockerEngine({ binary: docker });
-      await assertEngineContract(engine, { layout, digest, envFile, healthTimeoutPolls: 120 });
+      await assertEngineContract(engine, {
+        layout,
+        digest,
+        envFile,
+        healthTimeoutPolls: 120,
+        runArgv: [
+          "bun",
+          "-e",
+          'const r = await fetch("http://127.0.0.1:8080/records"); console.log(JSON.stringify(await r.json()))',
+        ],
+      });
       const manifest = JSON.parse(
         readFileSync(join(EXTENSION, "manifest.json"), "utf8"),
       ) as Manifest;

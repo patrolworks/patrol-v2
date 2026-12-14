@@ -12,6 +12,8 @@ export type EngineContractOptions = {
   /** A `0600` env file the adapter accepts. */
   envFile: string;
   healthTimeoutPolls?: number;
+  /** The call the extension's native API accepts inside the container (adapter-specific). */
+  runArgv?: readonly string[];
 };
 
 const MISMATCH = `sha256:${"0".repeat(64)}`;
@@ -86,7 +88,7 @@ export async function assertEngineContract(
     await Bun.sleep(10);
   }
   expect(ready).toBe(true);
-  const run = await engine.run(name, namespace, ["reference", "records"]);
+  const run = await engine.run(name, namespace, options.runArgv ?? ["reference", "records"]);
   expect(run.kind).toBe("ok");
   // A foreign namespace is never touched by this namespace's remove.
   await engine.create({
