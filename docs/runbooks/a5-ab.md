@@ -44,6 +44,11 @@ spends a call:
 
 - every case carries its four producer outputs (`spec.md`, `plan.md`, `changes.patch.txt`, `build-report.md`) and the
   brief, non-empty — an empty patch gives the reviewer no change to see;
+- the review result shape the stage prompt carries (`resultShape`) shows a finding `location` as `path:line`, never
+  `null`;
+- every arm carries all six rules of the final-validation block, the block is byte-identical between the two arms, and
+  each arm's result example uses the same neutral candidate placeholder (`<candidate>`), never a literal slot
+  (`A`/`B`/`C`);
 - the leak rule does not fire on the prompts the run stages (the rubric, the two persona texts and the staged tasks);
 - the token cap is at or above the measured pass (163,414 tokens; the registered cap is 200,000).
 

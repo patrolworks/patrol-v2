@@ -33,6 +33,11 @@ const encode = (value: unknown): Uint8Array =>
 const sandboxName = (cardId: string, stage: Stage, attempt: number, retry: number): string =>
   `patrol-${cardId}-${stage}-${attempt}-${retry}`;
 
+/** The repair feedback a refused turn reads: the validator's message and the shape the stage prompt carries. */
+export function repairFeedback(error: string, stage: Stage): string {
+  return `the kernel refused the previous turn: ${error}. Expected shape: ${resultShape(stage)}`;
+}
+
 type TurnDone = { result: StageResult | null; error: string | null; head: string | null };
 type TurnTick = { acted: boolean; reason: string | null };
 
@@ -311,7 +316,7 @@ export async function runTurn(
       // Settle the previous turn's teardown before the next turn overwrites the sandbox record (A12).
       await ctx.runtime.stopTurn(sandbox, lastTurnId);
       repairs += 1;
-      const feedback = `the kernel refused the previous turn: ${evaluated.error}. Expected shape: ${resultShape(stage)}`;
+      const feedback = repairFeedback(evaluated.error, stage);
       const repairTask: TaskEnvelope = {
         ...plan.task,
         feedback: [...plan.task.feedback, feedback],

@@ -38,7 +38,7 @@ invalid result is a failed turn, whatever the exit code.
   "execution_id": "e-002",
   "stage": "build-review",
   "status": "scored",
-  "candidate": "A",
+  "candidate": "<candidate>",
   "rubric_sha256": "<64 hex>",
   "summary": "One or two sentences.",
   "observed_head_sha": "<40 hex>",
