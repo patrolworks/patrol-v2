@@ -11,6 +11,17 @@
  * Usage: bun scripts/acceptance-f2.ts [--step ID]
  * Exit: 0 when every (selected) step is green, 1 when any step is red, 2 on invalid arguments.
  */
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  buildRunWiring,
+  DisabledRuntime,
+  harnessFor,
+  loadPersonaBundle,
+  runCard,
+} from "@patrolworks/orchestrator";
+import { checkoutGitEnv, recordOptIn, systemClock } from "@patrolworks/platform";
 
 export type StepVerdict = {
   ok: boolean;
@@ -45,7 +56,117 @@ export const F2_STEPS: readonly F2Step[] = [
     negativeProof:
       "near-miss: digest ok but an unknown key, or an agent path outside the bundle — must also refuse",
     prerequisites: "A0",
-    check: () => red("red: no plugin.json loader/validator exists (A1a not implemented)"),
+    check: async () => {
+      const root = join(import.meta.dir, "..", "test", "support", "persona-a1a");
+      const fail = (reason: string): StepVerdict => ({
+        ok: false,
+        observed: "",
+        negative: "",
+        reason,
+      });
+      // The observable result: the valid fixture loads and its computed digest is the declared one.
+      const valid = await loadPersonaBundle(join(root, "valid"));
+      if (valid.kind !== "ok") return fail(`red: the valid fixture did not load (${valid.kind})`);
+      const declared = (
+        JSON.parse(readFileSync(join(root, "valid", "plugin.json"), "utf8")) as {
+          digest?: unknown;
+        }
+      ).digest;
+      if (valid.digest !== declared)
+        return fail("red: the valid fixture loaded but the digest is not the declared one");
+      // The negative proof: an unknown key, a digest-ok near-miss, and an outside-bundle
+      // agent path are all refused.
+      for (const name of ["invalid-unknown-key", "near-miss", "outside-path"]) {
+        const probed = await loadPersonaBundle(join(root, name));
+        if (probed.kind !== "invalid-bundle")
+          return fail(`red: refusal failed (${name} ${probed.kind})`);
+      }
+      // The run entry: wiring and runCard refuse an invalid bundle in a temp HOME with zero effect.
+      const tempRoot = mkdtempSync(join(tmpdir(), "patrol-a1a-acceptance-"));
+      try {
+        const homeW = join(tempRoot, "home-wiring");
+        const homeC = join(tempRoot, "home-card");
+        const tokenW = join(tempRoot, "token");
+        writeFileSync(tokenW, `${"a".repeat(64)}\n`, { mode: 0o600 });
+        const workRootDir = join(homeW, "w");
+        const wiring = await buildRunWiring({
+          home: homeW,
+          repo: homeW,
+          personaDir: join(root, "invalid-unknown-key"),
+          clock: systemClock,
+          env: { claudeBinary: process.execPath, claudeTokenFile: tokenW },
+          workRootDir,
+        });
+        if (wiring.kind !== "refused" || !wiring.reason.includes("persona"))
+          return fail("red: the wiring did not refuse the invalid bundle with a persona reason");
+        if (existsSync(workRootDir)) return fail("red: the refused wiring left a work root behind");
+        // runCard needs a checkout the operator opted into; the persona gate still fires first.
+        const repo = join(tempRoot, "repo");
+        const gitEnv = {
+          ...checkoutGitEnv(homeC),
+          GIT_AUTHOR_NAME: "acceptance",
+          GIT_AUTHOR_EMAIL: "acceptance@example.invalid",
+          GIT_COMMITTER_NAME: "acceptance",
+          GIT_COMMITTER_EMAIL: "acceptance@example.invalid",
+        };
+        const git = (...argv: string[]): string => {
+          const done = Bun.spawnSync(["git", ...argv], {
+            stdout: "pipe",
+            stderr: "pipe",
+            env: gitEnv,
+          });
+          if (done.exitCode !== 0) throw new Error(`git ${argv[0] ?? "?"} failed`);
+          return done.stdout.toString().trim();
+        };
+        git("init", repo);
+        writeFileSync(join(repo, "probe.txt"), "probe\n");
+        git("-C", repo, "add", "probe.txt");
+        git(
+          "-C",
+          repo,
+          "-c",
+          "user.name=acceptance",
+          "-c",
+          "user.email=acceptance@example.invalid",
+          "commit",
+          "-m",
+          "probe",
+        );
+        const topLevel = git("-C", repo, "rev-parse", "--show-toplevel");
+        recordOptIn(homeC, topLevel, git("-C", repo, "rev-parse", "HEAD"));
+        const storePath = join(homeC, "state.db");
+        const evidencePath = join(homeC, "evidence.json");
+        const forgeDir = join(homeC, "forge.git");
+        const report = await runCard({
+          card: { id: "a1a-probe", title: "probe", brief: "probe", baseSha: "0".repeat(40) },
+          home: homeC,
+          repo,
+          storePath,
+          forgeDir,
+          evidencePath,
+          personaDir: join(root, "invalid-unknown-key"),
+          harness: harnessFor("disabled", {}),
+          runtime: new DisabledRuntime(),
+          clock: systemClock,
+          rubric: { categories: ["correctness"], sha256: "0".repeat(64) },
+        });
+        if (!report.refusal?.includes("persona"))
+          return fail("red: runCard did not refuse the invalid bundle with a persona reason");
+        if (existsSync(storePath) || existsSync(evidencePath) || existsSync(forgeDir))
+          return fail("red: the refused run left a store, evidence or forge behind");
+      } catch (error) {
+        return fail(`red: the run-entry proof setup failed (${String(error)})`);
+      } finally {
+        rmSync(tempRoot, { recursive: true, force: true });
+      }
+      return {
+        ok: true,
+        observed:
+          "valid fixture loads pinned; wiring and runCard refuse the invalid bundle with a persona reason and leave no work root, store, evidence or forge",
+        negative: "unknown-key, digest-ok near-miss and outside-bundle path all invalid-bundle",
+        reason: "green: the run entry refuses an invalid bundle with zero effect",
+      };
+    },
   },
   {
     id: "A1b",

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { F2_STEPS, runF2Acceptance } from "../../scripts/acceptance-f2.ts";
 
-test("every F2 matrix line is a named red step today (A0)", async () => {
+test("the A1a line is green and every other F2 matrix line is red (A1a)", async () => {
   expect(F2_STEPS.map((step) => step.id)).toEqual([
     "A1a",
     "A1b",
@@ -19,8 +19,12 @@ test("every F2 matrix line is a named red step today (A0)", async () => {
   expect(report.ok).toBe(false);
   expect(report.results).toHaveLength(F2_STEPS.length);
   for (const result of report.results) {
-    expect(result.green).toBe(false);
-    expect(result.reason.startsWith("red:")).toBe(true);
+    if (result.id === "A1a") {
+      expect(result.green).toBe(true);
+    } else {
+      expect(result.green).toBe(false);
+      expect(result.reason.startsWith("red:")).toBe(true);
+    }
   }
 });
 
@@ -60,6 +64,7 @@ test("only the step with full evidence flips green (A0)", async () => {
   );
   expect(report.ok).toBe(false);
   for (const result of report.results) {
-    expect(result.green).toBe(result.id === "A2");
+    // A1a is green from its real check; the flip under test is A2's alone.
+    expect(result.green).toBe(result.id === "A1a" || result.id === "A2");
   }
 });

@@ -1,7 +1,7 @@
 import { type Clock, type ProcessPort, RealProcessPort } from "@patrolworks/platform";
 import type { HarnessAdapter } from "../harness/port.ts";
 import { harnessFor } from "../harness/registry.ts";
-import { readPersonaBundle, verifyPersonaBundle } from "../persona.ts";
+import { loadPersonaBundle } from "../persona.ts";
 import { DisabledRuntime } from "../runtime/disabled.ts";
 import { LocalWorktree } from "../runtime/local-worktree.ts";
 import type { AgentRuntime } from "../runtime/port.ts";
@@ -50,18 +50,20 @@ export async function buildRunWiring(input: WiringInput): Promise<RunWiring> {
       kind: "refused",
       reason: "the claude harness needs both its binary and its token file",
     };
-  const verified = await verifyPersonaBundle(input.personaDir);
-  if (verified.kind !== "ok") return { kind: "refused", reason: `persona ${verified.kind}` };
-  const bundle = await readPersonaBundle(input.personaDir);
-  if (bundle.kind !== "ok") return { kind: "refused", reason: "the persona bundle is unreadable" };
+  const loaded = await loadPersonaBundle(input.personaDir);
+  if (loaded.kind !== "ok") return { kind: "refused", reason: `persona ${loaded.kind}` };
+  // The bundle names its own entry role: the run loads agents[manifest.name], never a hardcoded path.
+  const text = loaded.agents.get(loaded.name);
+  if (text === undefined)
+    return { kind: "refused", reason: `persona bundle has no agent for ${loaded.name}` };
   const harness = harnessFor("claude", {
     claude: {
       binary,
       tokenFile,
       persona: {
-        name: verified.name,
-        text: bundle.files.get("agents/developer.md") ?? "",
-        digest: verified.digest,
+        name: loaded.name,
+        text,
+        digest: loaded.digest,
       },
       clock: input.clock,
     },
