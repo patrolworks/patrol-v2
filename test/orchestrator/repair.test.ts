@@ -26,7 +26,7 @@ const git = (cwd: string, args: readonly string[]): string => {
   return done.stdout.toString().trim();
 };
 
-function rig(maxRepairs: number) {
+function rig(maxRepairs: number, mode = "repair") {
   const dir = mkdtempSync(join(tmpdir(), "patrol-repair-"));
   const repo = join(dir, "repo");
   mkdirSync(repo, { recursive: true });
@@ -41,7 +41,7 @@ function rig(maxRepairs: number) {
   recordOptIn(home, repo, git(repo, ["rev-list", "--max-parents=0", "HEAD"]));
   const store = openStore(join(dir, "patrol.db"), { nowMs: 1 });
   const fake = new StaticHarness("fake", [process.execPath, harness], {
-    PATROL_FAKE_MODE: "repair",
+    PATROL_FAKE_MODE: mode,
   });
   const ctx = loopContext({
     store,
@@ -87,6 +87,32 @@ test("one kernel refusal gets one repair turn and the card advances", async () =
   try {
     await new ReconcileLoop(r.ctx).runUntilIdle();
     expect(cardRow(r.store.q, "c1")?.state).toBe("ready");
+  } finally {
+    r.store.close();
+    r.cleanup();
+  }
+}, 120_000);
+
+test("a gate refusal is repaired like a parser refusal: one turn, the card advances (#71 gate seam)", async () => {
+  // The first spec parses but carries no `## Problem`; the gate refuses it. The repair must be the gate's message.
+  const r = rig(1, "repair-gate");
+  try {
+    await new ReconcileLoop(r.ctx).runUntilIdle();
+    expect(cardRow(r.store.q, "c1")?.state).toBe("ready");
+  } finally {
+    r.store.close();
+    r.cleanup();
+  }
+}, 120_000);
+
+test("maxRepairs 0 blocks the card with the gate's message, never a second turn", async () => {
+  const r = rig(0, "repair-gate");
+  try {
+    await new ReconcileLoop(r.ctx).runUntilIdle();
+    expect(cardRow(r.store.q, "c1")?.state).toBe("blocked");
+    expect(cardRow(r.store.q, "c1")?.blocked_reason).toContain(
+      "required_sections: missing: Problem",
+    );
   } finally {
     r.store.close();
     r.cleanup();
