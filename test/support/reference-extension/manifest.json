@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "name": "@patrolworks/reference",
+  "version": "1.0.0",
+  "offers": [{ "kind": "telemetry", "name": "records", "version": "1.0.0" }],
+  "uses": []
+}

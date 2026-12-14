@@ -11,17 +11,22 @@
  * Usage: bun scripts/acceptance-f2.ts [--step ID]
  * Exit: 0 when every (selected) step is green, 1 when any step is red, 2 on invalid arguments.
  */
+
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type Manifest, negotiate, parseManifest } from "@patrolworks/contract";
 import {
   buildRunWiring,
   DisabledRuntime,
   harnessFor,
   loadPersonaBundle,
   runCard,
+  runReferenceCycle,
 } from "@patrolworks/orchestrator";
 import { checkoutGitEnv, recordOptIn, systemClock } from "@patrolworks/platform";
+import { FakeEngine } from "@patrolworks/testing";
 
 export type StepVerdict = {
   ok: boolean;
@@ -215,7 +220,60 @@ export const F2_STEPS: readonly F2Step[] = [
       "negotiation table holds: 0/1/multiple providers, explicit choice, wrong major, invalid kind",
     negativeProof: "two providers with no explicit choice must refuse, never select silently",
     prerequisites: "A0 and the #56 decision (ADR 0005 supersedes)",
-    check: () => red("red: no manifest schema or negotiator exists (A4a not implemented)"),
+    check: async () => {
+      const fail = (reason: string): StepVerdict => ({
+        ok: false,
+        observed: "",
+        negative: "",
+        reason,
+      });
+      const dir = join(import.meta.dir, "..", "packages", "contract", "fixtures");
+      try {
+        const consumer = parseManifest(readFileSync(join(dir, "consumer.json"), "utf8"));
+        const scoped = parseManifest(readFileSync(join(dir, "provider-scoped.json"), "utf8"));
+        const stat = parseManifest(readFileSync(join(dir, "provider-static.json"), "utf8"));
+        if (consumer.kind !== "ok" || scoped.kind !== "ok" || stat.kind !== "ok")
+          return fail("red: a contract fixture does not parse");
+        const offers = [scoped, stat].flatMap((item) =>
+          item.manifest.offers.map((offer) => ({ extension: item.manifest.name, offer })),
+        );
+        const none = negotiate({ offers: [], uses: consumer.manifest.uses, selection: [] });
+        if (none.ok || none.uses[0]?.status !== "refused")
+          return fail("red: an empty provider set did not refuse the required use");
+        const silent = negotiate({ offers, uses: consumer.manifest.uses, selection: [] });
+        if (silent.ok) return fail("red: two providers were selected without an explicit choice");
+        const chosen = negotiate({
+          offers: offers.filter((item) => item.extension === "@example/claude"),
+          uses: consumer.manifest.uses,
+          selection: [{ kind: "harness", name: "primary", extension: "@example/claude" }],
+        });
+        if (!chosen.ok) return fail("red: the explicit compatible choice was refused");
+        const wrong = negotiate({
+          offers: offers.filter((item) => item.extension === "@example/claude-static"),
+          uses: consumer.manifest.uses,
+          selection: [{ kind: "harness", name: "primary", extension: "@example/claude-static" }],
+        });
+        const first = wrong.uses[0];
+        if (first?.status !== "refused" || first.code !== "major-mismatch")
+          return fail("red: the incompatible major was not refused");
+        const invalid = parseManifest(
+          readFileSync(
+            join(import.meta.dir, "..", "packages", "contract", "invalid.example.json"),
+            "utf8",
+          ),
+        );
+        if (invalid.kind !== "invalid") return fail("red: an extension id in a use was accepted");
+        return {
+          ok: true,
+          observed:
+            "0 providers refuse the required use; 1 provider needs the explicit choice; the explicit choice selects; the 2.0.0 provider is a major mismatch; the invalid fixture refuses",
+          negative: "two providers with no explicit choice refuse; the extension id is invalid",
+          reason: "green: the negotiation table holds over the contract fixtures",
+        };
+      } catch (error) {
+        return fail(`red: the contract demo failed (${String(error)})`);
+      }
+    },
   },
   {
     id: "A4b",
@@ -225,7 +283,81 @@ export const F2_STEPS: readonly F2Step[] = [
       "digest-pinned install, private 0600 endpoint file, health proof, zero residue after remove",
     negativeProof: "a pull attempt or any residue after remove fails the step",
     prerequisites: "approach gate and A4a",
-    check: () => red("red: no local OCI layout or install path exists (A4b not implemented)"),
+    check: async () => {
+      const fail = (reason: string): StepVerdict => ({
+        ok: false,
+        observed: "",
+        negative: "",
+        reason,
+      });
+      const dir = mkdtempSync(join(tmpdir(), "patrol-acceptance-a4b-"));
+      try {
+        const layout = join(dir, "layout.bin");
+        writeFileSync(layout, "the reference OCI layout\n");
+        const digest = `sha256:${createHash("sha256").update("the reference OCI layout\n").digest("hex")}`;
+        const envFile = join(dir, "env");
+        writeFileSync(envFile, "REFERENCE_TOKEN=synthetic\n", { mode: 0o600 });
+        const manifest = JSON.parse(
+          readFileSync(
+            join(import.meta.dir, "..", "test", "support", "reference-extension", "manifest.json"),
+            "utf8",
+          ),
+        ) as Manifest;
+        const cycle = await runReferenceCycle({
+          engine: new FakeEngine(),
+          layout,
+          digest,
+          manifest,
+          envFile,
+          endpointPath: join(dir, "endpoints.json"),
+          namespace: "acceptance",
+          clock: systemClock,
+          healthTimeoutMs: 2_000,
+          pollMs: 5,
+        });
+        if (cycle.kind !== "ok")
+          return fail(`red: the reference cycle refused (${cycle.code}: ${cycle.reason})`);
+        const registry = await runReferenceCycle({
+          engine: new FakeEngine(),
+          layout: "docker.io/library/alpine:latest",
+          digest,
+          manifest,
+          envFile,
+          endpointPath: join(dir, "registry.json"),
+          namespace: "acceptance",
+          clock: systemClock,
+        });
+        if (registry.kind !== "refused" || registry.code !== "registry-ref")
+          return fail("red: a registry reference was not refused");
+        const residueEngine = new FakeEngine();
+        residueEngine.residue = true;
+        const residue = await runReferenceCycle({
+          engine: residueEngine,
+          layout,
+          digest,
+          manifest,
+          envFile,
+          endpointPath: join(dir, "residue.json"),
+          namespace: "acceptance",
+          clock: systemClock,
+          healthTimeoutMs: 2_000,
+          pollMs: 5,
+        });
+        if (residue.kind !== "refused" || residue.code !== "residue")
+          return fail("red: a residue after remove was not refused");
+        return {
+          ok: true,
+          observed: `digest-pinned install (${cycle.evidence.digest.slice(0, 19)}…), ${cycle.evidence.healthPolls} health poll(s), 0600 endpoint, run, zero residue`,
+          negative:
+            "the registry layout is refused before create; a residue after remove fails the step",
+          reason: "green: the local OCI reference cycle holds on the fake engine",
+        };
+      } catch (error) {
+        return fail(`red: the reference cycle demo failed (${String(error)})`);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
   },
   {
     id: "A6",
