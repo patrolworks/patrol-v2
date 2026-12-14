@@ -7,7 +7,13 @@ import {
   type Store,
   StoreBoard,
 } from "@patrolworks/orchestrator";
-import { ConsoleSink, checkoutOf, systemClock, writeInvalidArguments } from "@patrolworks/platform";
+import {
+  ConsoleSink,
+  checkoutOf,
+  resolveStorePath,
+  systemClock,
+  writeInvalidArguments,
+} from "@patrolworks/platform";
 import { startApiServer } from "./api-server.ts";
 import { doctorChecks, run } from "./cli.ts";
 
@@ -63,7 +69,8 @@ const deps: {
           harness: wiring.harness,
           runtime: wiring.runtime,
           personaDir: join(import.meta.dir, "..", "..", "..", "content/personas/developer"),
-          storePath: join(home, ".local", "share", "patrol", "state.db"),
+          // The one default store: the daemon reads this same path, so the board shows what the run wrote (C3).
+          storePath: resolveStorePath(home, process.env),
           forgeDir: join(home, ".local", "share", "patrol", "forge.git"),
           rubric: {
             categories: Object.keys(wiring.rubric.document.categories),
@@ -85,8 +92,7 @@ if (argv[0] === "serve") {
   }
   // The daemon is the store's one writer: it opens the writer (which migrates), then a read-only handle for the
   // board. Both close on shutdown; the board routes read only through the read-only handle (B5, T11).
-  const database =
-    process.env.PATROL_DB ?? join(process.env.HOME ?? "", ".local", "share", "patrol", "patrol.db");
+  const database = resolveStorePath(process.env.HOME ?? "", process.env);
   let writer: Store;
   let reader: Store;
   try {

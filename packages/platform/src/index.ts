@@ -10,5 +10,6 @@ export * from "./process.ts";
 export * from "./redact.ts";
 export * from "./secrets.ts";
 export * from "./stdio.ts";
+export * from "./store-path.ts";
 export * from "./trust.ts";
 export * from "./unit.ts";
