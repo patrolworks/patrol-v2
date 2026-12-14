@@ -208,6 +208,77 @@ export function assertNoChildProcessNamespace(root: string): string[] {
   ];
 }
 
+const GIT_ARGS = /\[\s*["']git["']/;
+const SPAWN_ANY =
+  /(?<![\w.])(?:execFile|execFileSync|exec|execSync|spawn|spawnSync|fork)\s*\(|Bun\.(?:spawn|spawnSync)\s*\(/g;
+/** The env a git call may carry: the shared helper, an identifier, or a spread of one. A literal is the failure. */
+const ENV_VALUE = /env\s*:\s*(?<value>\{[^}]*\}|[A-Za-z_$][\w$.]*(?:\([^)]*\))?)/;
+const ENV_SHORTHAND = /[{,]\s*env\s*[,}]/;
+const ENV_OK =
+  /^(?:checkoutGitEnv\s*\(|[A-Za-z_$][\w$.]*\s*\([^)]*\)\s*$|[A-Za-z_$][\w$.]*\s*$|\{\s*\.\.\.\s*[A-Za-z_$][\w$.]*\s*\})/;
+/** The hermetic env is defined once (trust.ts) and copied with additions (the harness's git flags are the exception). */
+const ENV_DEFINERS = new Set([
+  "packages/platform/src/trust.ts",
+  "packages/orchestrator/src/harness/claude.ts",
+]);
+const ENV_FLAG = /GIT_CONFIG_(?:GLOBAL|NOSYSTEM)\s*:/;
+
+/**
+ * A7: every git spawn in the product runs under `checkoutGitEnv`, decided **per call**: its `env:` is the helper, an
+ * identifier, or a spread of one — never a literal the file assembles (the review's R1 on #78: a file-level rule
+ * excused `reconcile/git.ts`, which had a second definition of the env and lost `GIT_TERMINAL_PROMPT`). A second
+ * definition of the hermetic env anywhere but `trust.ts` (and the harness's documented git flags) is a violation too.
+ */
+export function assertGitEnv(root: string): string[] {
+  const { files, errors } = productFiles(root);
+  const out = [...errors];
+  for (const { path, text } of files) {
+    if (ENV_FLAG.test(text) && !ENV_DEFINERS.has(path))
+      out.push(`${path}: a second definition of the git environment`);
+    for (const match of text.matchAll(SPAWN_ANY)) {
+      const openAt = (match.index ?? 0) + match[0].length - 1;
+      const region = callRegion(text, openAt);
+      if (!GIT_ARGS.test(region)) continue;
+      const value = ENV_VALUE.exec(region)?.groups?.value?.trim() ?? "";
+      // A shorthand `env,` in the options object is the caller's own identifier: accepted, as is a spread of one.
+      if (ENV_SHORTHAND.test(region)) continue;
+      if (value === "" || !ENV_OK.test(value))
+        out.push(`${path}: git spawn without checkoutGitEnv`);
+    }
+  }
+  return out;
+}
+
+const READ_ANY = /(?<![\w.])(?:readFileSync|readFile|open|openSync)\s*\(|Bun\.file\s*\(/g;
+const SECRET_LITERAL = /["'][^"']*(?:secret|token|credential)[^"']*["']/i;
+const PRIVATE_READERS = new Set([
+  "packages/platform/src/private.ts",
+  "packages/platform/src/secrets.ts",
+]);
+
+/**
+ * A7: a product file that reads a **secret-looking path literal** goes through `readPrivateFile` (one `O_NOFOLLOW` open,
+ * `fstat` on the descriptor). Decided per call — the read API and the literal in the same call — so a path built on the
+ * previous line or a `tokenizerPath` field does not trip it, and `Bun.file`/`openSync` do not slip past it (#78 R2).
+ */
+export function assertPrivateRead(root: string): string[] {
+  const { files, errors } = productFiles(root);
+  const out = [...errors];
+  for (const { path, text } of files) {
+    if (PRIVATE_READERS.has(path)) continue;
+    if (text.includes("readPrivateFile")) continue;
+    for (const match of text.matchAll(READ_ANY)) {
+      const openAt = (match.index ?? 0) + match[0].length - 1;
+      const region = callRegion(text, openAt);
+      if (SECRET_LITERAL.test(region)) {
+        out.push(`${path}: private file read without readPrivateFile`);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 /** A4: no product code spreads the operator environment into a child, and no spawn omits its env. */
 export function assertNoSpread(root: string): string[] {
   const { files, errors } = productFiles(root);
