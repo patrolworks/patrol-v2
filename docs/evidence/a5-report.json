@@ -1,0 +1,123 @@
+{
+  "cases": [
+    "ab-retained-instrument",
+    "ab-retained-adapter-argv",
+    "ab-retained-token-env",
+    "ab-retained-port-guard",
+    "ab-clean"
+  ],
+  "memory": [
+    "ab-ci-not-run",
+    "ab-prompt-array",
+    "ab-probe-gone",
+    "ab-home-repo",
+    "ab-lease-lost"
+  ],
+  "note": "lead decision (15/12): the promotion uses the four held-out cases and the clean control (30 calls); the learned five measure memory and are out of the decision",
+  "model": "haiku",
+  "runs": 3,
+  "calls": 30,
+  "arms": [
+    {
+      "label": "A",
+      "name": "reviewer",
+      "digest": "3cff86dd716eb5417842af71ea37aa5019dbda3a0d3ddce086437eaf01605393",
+      "calls": 15,
+      "tokens": 108769,
+      "invalid": "invalid scoreResult in ab-retained-adapter-argv",
+      "learned": null,
+      "heldOut": null,
+      "falsePositive": null
+    },
+    {
+      "label": "B",
+      "name": "reviewer",
+      "digest": "f1203111b868db5a254fbc709472b1f81fc577d05de918791199c88ee669ff3f",
+      "calls": 15,
+      "tokens": 85043,
+      "invalid": "invalid scoreResult in ab-retained-token-env",
+      "learned": null,
+      "heldOut": null,
+      "falsePositive": null
+    }
+  ],
+  "outcomes": [
+    {
+      "caseId": "ab-retained-instrument",
+      "group": "held-out",
+      "arms": {
+        "A": {
+          "hits": 2,
+          "runs": 3
+        },
+        "B": {
+          "hits": 1,
+          "runs": 3
+        }
+      }
+    },
+    {
+      "caseId": "ab-retained-adapter-argv",
+      "group": "held-out",
+      "arms": {
+        "A": {
+          "hits": 1,
+          "runs": 3
+        },
+        "B": {
+          "hits": 2,
+          "runs": 3
+        }
+      }
+    },
+    {
+      "caseId": "ab-retained-token-env",
+      "group": "held-out",
+      "arms": {
+        "A": {
+          "hits": 3,
+          "runs": 3
+        },
+        "B": {
+          "hits": 1,
+          "runs": 3
+        }
+      }
+    },
+    {
+      "caseId": "ab-retained-port-guard",
+      "group": "held-out",
+      "arms": {
+        "A": {
+          "hits": 3,
+          "runs": 3
+        },
+        "B": {
+          "hits": 0,
+          "runs": 3
+        }
+      }
+    },
+    {
+      "caseId": "ab-clean",
+      "group": "control",
+      "arms": {
+        "A": {
+          "hits": 3,
+          "runs": 3
+        },
+        "B": {
+          "hits": 3,
+          "runs": 3
+        }
+      }
+    }
+  ],
+  "threshold": {
+    "margin": 2,
+    "runs": 2,
+    "tokenCap": 200000
+  },
+  "verdict": "invalid",
+  "reason": "A: invalid scoreResult in ab-retained-adapter-argv"
+}
