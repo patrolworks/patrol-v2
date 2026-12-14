@@ -11,7 +11,7 @@
  * Usage: PATROL_CLAUDE_BIN=... PATROL_CLAUDE_TOKEN_FILE=... bun scripts/ab-report.ts --out report.json
  * It refuses with a typed line when either variable is absent; it makes no call before that.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -24,7 +24,13 @@ import {
   loadRubric,
   rubricRules,
 } from "@patrolworks/orchestrator";
-import { RealProcessPort, readPrivateFile, recordOptIn, systemClock } from "@patrolworks/platform";
+import {
+  checkoutGitEnv,
+  RealProcessPort,
+  readPrivateFile,
+  recordOptIn,
+  systemClock,
+} from "@patrolworks/platform";
 import { type AbCase, CASES } from "../test/support/ab/cases.ts";
 import {
   type AbReport,
@@ -53,7 +59,7 @@ export type AbRun = { refusal: string } | { report: AbReport; out: string };
 const git = (cwd: string, args: readonly string[], home: string): string => {
   const done = spawnSync("git", ["-C", cwd, ...args], {
     encoding: "utf8",
-    env: { PATH: process.env.PATH ?? "", HOME: home },
+    env: checkoutGitEnv(home),
   });
   if (done.status !== 0) throw new Error(`git ${args.join(" ")}: ${done.stderr}`);
   return done.stdout.trim();
@@ -120,6 +126,95 @@ const readCase = (item: AbCase): Record<string, string> => {
   };
 };
 
+export type StagedInput = readonly [kind: string, filename: string, text: string];
+
+/** The producer outputs as the loop stages them: `.patrol/inputs/<kind>/<file>`. */
+export const STAGED_INPUTS = (inputs: Record<string, string>): readonly StagedInput[] => [
+  ["brief", "brief.md", inputs.brief ?? ""],
+  ["spec", "spec.md", inputs.spec ?? ""],
+  ["plan", "plan.md", inputs.plan ?? ""],
+  ["patch", "changes.patch.txt", inputs.patch ?? ""],
+  ["build-report", "build-report.md", inputs["build-report"] ?? ""],
+];
+
+export const stage = (kind: string, filename: string): string =>
+  `.patrol/inputs/${kind}/${filename}`;
+
+/**
+ * One review task. The profile name is the persona's own ("reviewer") for both arms: the arm's identity never reaches
+ * the sandbox, so a reviewer cannot read it out of `.patrol/task.json` (the blinding rule).
+ */
+export function reviewTask(
+  call: { caseId: string; label: string; run: number },
+  arm: Arm,
+  base: string,
+  staged: readonly StagedInput[],
+): TaskEnvelope {
+  const brief = staged.find(([kind]) => kind === "brief")?.[2] ?? "";
+  return {
+    schema_version: 1,
+    execution_id: `ab-${call.caseId}-${call.label}-${call.run}`,
+    card_id: `ab-${call.caseId}`,
+    generation: 1,
+    stage: "build-review",
+    attempt: call.run,
+    candidate: "B",
+    issue: { number: 0, snapshot_sha256: sha256Hex(new TextEncoder().encode(brief)) },
+    repository: { base_sha: base, expected_head_sha: base },
+    profile: { name: "reviewer", sha256: arm.digest },
+    inputs: staged.map(([kind, filename, text]) => ({
+      kind,
+      id: filename,
+      sha256: sha256Hex(new TextEncoder().encode(text)),
+    })),
+    feedback: [],
+    limits: { deadline_seconds: Math.ceil(DEADLINE_MS / 1000) },
+  };
+}
+
+/** One child of the operator's harness: stdout captured (the usage line), its own private HOME, one group. */
+export async function spawnTurn(input: {
+  command: HarnessCommand;
+  cwd: string;
+  home: string;
+  deadlineMs: number;
+}): Promise<{ stdout: string; exitCode: number | null }> {
+  mkdirSync(input.home, { recursive: true, mode: 0o700 });
+  const [binary, ...args] = input.command.argv;
+  if (binary === undefined) throw new Error("the harness command is empty");
+  const child = spawn(binary, args, {
+    cwd: input.cwd,
+    env: { ...input.command.env, HOME: input.home, PATH: process.env.PATH ?? "" },
+    detached: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stdout = "";
+  let stderr = "";
+  child.stdout?.on("data", (chunk: Buffer) => {
+    stdout += chunk.toString();
+  });
+  child.stderr?.on("data", (chunk: Buffer) => {
+    stderr += chunk.toString();
+  });
+  const timer = setTimeout(() => {
+    if (child.pid !== undefined) {
+      try {
+        process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // The group is already gone.
+      }
+    }
+  }, input.deadlineMs);
+  const exitCode = await new Promise<number | null>((resolve) => {
+    child.once("error", () => resolve(null));
+    child.once("close", (code) => resolve(code));
+  });
+  clearTimeout(timer);
+  if (exitCode === null && stderr.trim() !== "")
+    throw new Error(`the harness did not start: ${stderr.split("\n")[0] ?? ""}`);
+  return { stdout, exitCode };
+}
+
 export async function abReport(options: AbOptions): Promise<AbRun> {
   const binary = options.binary?.trim() ?? "";
   const tokenFile = options.tokenFile?.trim() ?? "";
@@ -138,15 +233,17 @@ export async function abReport(options: AbOptions): Promise<AbRun> {
   const baseline = armText(BASELINE);
   const candidate = armText(CANDIDATE);
   const arms: readonly Arm[] = [
+    // The name is opaque on purpose: the sandbox and the adapter carry "reviewer" for both arms, never the arm's
+    // identity. Only the label (A/B) and the digest tell them apart in the harness's own report.
     {
       label: "A",
-      name: "reviewer-baseline",
+      name: "reviewer",
       digest: sha256Hex(new TextEncoder().encode(baseline)),
       text: baseline,
     },
     {
       label: "B",
-      name: "reviewer-candidate",
+      name: "reviewer",
       digest: sha256Hex(new TextEncoder().encode(candidate)),
       text: candidate,
     },
@@ -200,37 +297,8 @@ export async function abReport(options: AbOptions): Promise<AbRun> {
       if (entry === undefined || runtime === undefined || harness === undefined)
         throw new Error(`no runtime for ${call.caseId}/${arm.label}`);
       const inputs = readCase(entry.item);
-      const stage = (kind: string, filename: string): string =>
-        `.patrol/inputs/${kind}/${filename}`;
-      const staged = [
-        ["brief", "brief.md", inputs.brief],
-        ["spec", "spec.md", inputs.spec],
-        ["plan", "plan.md", inputs.plan],
-        ["patch", "changes.patch.txt", inputs.patch],
-        ["build-report", "build-report.md", inputs["build-report"]],
-      ] as const;
-      const task: TaskEnvelope = {
-        schema_version: 1,
-        execution_id: `ab-${call.caseId}-${arm.label}-${call.run}`,
-        card_id: `ab-${call.caseId}`,
-        generation: 1,
-        stage: "build-review",
-        attempt: call.run,
-        candidate: "B",
-        issue: {
-          number: 0,
-          snapshot_sha256: sha256Hex(new TextEncoder().encode(inputs.brief)),
-        },
-        repository: { base_sha: entry.base, expected_head_sha: entry.base },
-        profile: { name: arm.name, sha256: arm.digest },
-        inputs: staged.map(([kind, filename, text]) => ({
-          kind,
-          id: filename,
-          sha256: sha256Hex(new TextEncoder().encode(text)),
-        })),
-        feedback: [],
-        limits: { deadline_seconds: Math.ceil(DEADLINE_MS / 1000) },
-      };
+      const staged = STAGED_INPUTS(inputs);
+      const task = reviewTask(call, arm, entry.base, staged);
       const sandbox = `ab-${call.caseId}-${arm.label}-${call.run}`;
       await runtime.create({ name: sandbox, repo: entry.repo, baseSha: entry.base });
       try {
@@ -246,18 +314,12 @@ export async function abReport(options: AbOptions): Promise<AbRun> {
           ".patrol/rubric.json",
           new TextEncoder().encode(JSON.stringify(rubric.rubric.document)),
         );
-        const command = await harness.command(task);
-        await runtime.startTurn(sandbox, "turn", command, DEADLINE_MS);
-        const started = Date.now();
-        for (;;) {
-          const state = await runtime.turnState(sandbox, "turn");
-          if (state.state === "exited" || state.timed_out) break;
-          if (Date.now() > started + DEADLINE_MS + 5_000) {
-            await runtime.stopTurn(sandbox, "turn");
-            break;
-          }
-          await Bun.sleep(500);
-        }
+        const turn = await spawnTurn({
+          command: await harness.command(task),
+          cwd: runtime.workspace(sandbox),
+          home: join(home, `turn-${sandbox}`),
+          deadlineMs: DEADLINE_MS,
+        });
         let answer = "";
         try {
           answer = new TextDecoder().decode(
@@ -266,10 +328,7 @@ export async function abReport(options: AbOptions): Promise<AbRun> {
         } catch {
           // No result file: the call is recorded with an empty answer, and the scorer invalidates the arm.
         }
-        const log = new TextDecoder().decode(
-          await runtime.getFile(sandbox, ".patrol/turn.log", 4_000_000),
-        );
-        return { answer, task, tokens: usageOf(log) };
+        return { answer, task, tokens: usageOf(turn.stdout) };
       } finally {
         await runtime.destroy(sandbox);
       }

@@ -172,6 +172,9 @@ lessons are added below them.
 - **Seen again (F2 A5, PR #87):** the A/B scorer matched free text, so a `scoreResult`'s own `categories` key counted
   as a hit and its `candidate` key refused an arm; the unit is the parsed finding, located inside the case's file and
   line range.
+- **Seen again (F2 A5, PR #92):** the report assumed the runtime captured the CLI's output, so the first real call
+  would have thrown and a caught error would have recorded zero tokens, passing the cap vacuously; the run captures
+  the JSON line itself, and a stand-in binary proves it end to end.
 
 ### 2026-12-12: a broken ancestor read as "absent" (v0 PR #1)
 
