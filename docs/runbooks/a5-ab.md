@@ -31,10 +31,23 @@ PATROL_CLAUDE_BIN=/absolute/claude PATROL_CLAUDE_TOKEN_FILE=/absolute/token \
 - The report names both arm digests, every case outcome, the threshold and the verdict. It holds no machine path and
   no secret.
 
+## The pre-flight (before any call)
+
+`scripts/ab-report.ts` runs the pre-flight (`preflight` in `test/support/ab/runner.ts`) before it creates a sandbox or
+spends a call:
+
+- every case carries its four producer outputs (`spec.md`, `plan.md`, `changes.patch.txt`, `build-report.md`) and the
+  brief, non-empty — an empty patch gives the reviewer no change to see;
+- the leak rule does not fire on the prompts the run stages (the rubric, the two persona texts and the staged tasks);
+- the token cap is at or above the measured pass (163,414 tokens; the registered cap is 200,000).
+
+A failed pre-flight exits non-zero and makes **no call**; the reason names the failed check.
+
 ## The registered threshold (before the calls)
 
 `test/support/ab/runner.ts` (`THRESHOLD`): B pre-empts at least **2 more held-out cases** than A, each caught in
-**2 of 3 runs**, with **no more false positives** than A, inside the **token cap** and the decided calls. Anything else
+**2 of 3 runs**, with **no more false positives** than A, inside the **token cap** (200,000, above the measured pass
+of 163,414) and the decided calls. Anything else
 is `not-promote`; an invalid arm (a leak, a malformed `scoreResult`) is `invalid` and decides nothing.
 
 ## What to do with the report
