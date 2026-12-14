@@ -28,6 +28,7 @@ export async function assertRuntimeContract(
       5_000,
     );
     expect(runtime.workspace(spec.name).length).toBeGreaterThan(0);
+    expect(runtime.turnIdentity(spec.name, "t1")).not.toBeNull();
     const running = await runtime.turnState(spec.name, "t1");
     expect(running.state).toBe("running");
     expect(running.started).not.toBeNull();
@@ -44,9 +45,19 @@ export async function assertRuntimeContract(
   }
   expect((await runtime.turnState(spec.name, "t1")).state).toBe("missing");
   expect(() => runtime.workspace(spec.name)).toThrow();
-  // The destroy released the name: a second sandbox with the same name is possible.
+  // A second sandbox proves the recovery path: the record, the bounded stop and the removal.
   await runtime.create(spec);
-  await runtime.destroy(spec.name);
+  await runtime.startTurn(
+    spec.name,
+    "t2",
+    { argv: [process.execPath, "-e", "setTimeout(() => {}, 60000)"], env: {} },
+    5_000,
+  );
+  expect(await runtime.stopTurn(spec.name, "t2")).toBe(true);
+  const recovered = await runtime.recover(spec.name);
+  expect(recovered.result).toBeNull();
+  expect((await runtime.turnState(spec.name, "t1")).state).toBe("missing");
+  expect(() => runtime.workspace(spec.name)).toThrow();
 }
 
 async function collect(iterable: AsyncIterable<Uint8Array>, expected: string): Promise<string> {

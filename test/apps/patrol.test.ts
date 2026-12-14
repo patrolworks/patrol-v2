@@ -1,9 +1,22 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { run } from "@patrolworks/patrol";
+import { DisabledRuntime } from "@patrolworks/orchestrator";
+import { run, run as runCli } from "@patrolworks/patrol";
 import { INVALID_ARGUMENTS, USAGE, WITHHELD } from "@patrolworks/platform";
+import { StaticHarness } from "@patrolworks/testing";
 
 const VALID = `version: 1
 instance: example-host
@@ -198,6 +211,108 @@ test("an unreadable secret source closes the output", async () => {
     symlinkSync(join(r.home, "missing"), join(r.home, ".config/patrol/secrets.env"));
     expect(await run(["--version"], r.deps)).toBe(1);
     expect(r.out("stderr")).toContain(WITHHELD);
+  } finally {
+    r.cleanup();
+  }
+});
+
+test("trust records the checkout, and revoke takes it back with declared semantics (#59 point 9)", async () => {
+  const r = rig();
+  const repo = checkout();
+  const trust = join(r.home, ".config/patrol/trust.json");
+  try {
+    r.write(VALID);
+    // A path that is not a git checkout is refused with zero effect.
+    expect(await run(["trust", r.home], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain("error: not a git repository");
+    expect(existsSync(trust)).toBe(false);
+
+    // Grant: the top level and the root are shown, and the record is written 0600 for that path and root.
+    expect(await run(["trust", repo.dir], r.deps)).toBe(0);
+    expect(r.out("stdout")).toContain(`trusted ${repo.dir}`);
+    expect(r.out("stdout")).toContain(`root ${repo.root}`);
+    expect(statSync(trust).mode & 0o777).toBe(0o600);
+    const written = JSON.parse(readFileSync(trust, "utf8")) as {
+      version: number;
+      records: { path: string; root: string }[];
+    };
+    expect(written).toEqual({ version: 1, records: [{ path: repo.dir, root: repo.root }] });
+
+    // Grant is idempotent: the same checkout twice is one record.
+    expect(await run(["trust", join(repo.dir, "nested")], r.deps)).toBe(0);
+    expect((JSON.parse(readFileSync(trust, "utf8")) as { records: unknown[] }).records.length).toBe(
+      1,
+    );
+
+    // Revoke: the record goes, the file stays as an empty list, and a second revoke is a refusal with zero effect.
+    expect(await run(["trust", "--revoke", repo.dir], r.deps)).toBe(0);
+    expect(r.out("stdout")).toContain("revoked ");
+    expect(r.out("stdout")).toContain("remaining 0");
+    expect(JSON.parse(readFileSync(trust, "utf8"))).toEqual({ version: 1, records: [] });
+    expect(await run(["trust", "--revoke", repo.dir], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain("error: no opt-in record for this checkout");
+
+    // An invalid trust file is refused by both commands, and left byte for byte as it was: grant never throws.
+    writeFileSync(trust, "{not json", { mode: 0o600 });
+    expect(await run(["trust", "--revoke", repo.dir], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain("error: trust record invalid: trust.json is not JSON");
+    expect(readFileSync(trust, "utf8")).toBe("{not json");
+    expect(await run(["trust", repo.dir], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain("error: trust record invalid: trust.json is not JSON");
+    expect(readFileSync(trust, "utf8")).toBe("{not json");
+
+    // A trust file that is well formed but not `0600` is refused the same way, and grant does not rewrite it.
+    writeFileSync(trust, `${JSON.stringify({ version: 1, records: [] })}\n`, { mode: 0o644 });
+    chmodSync(trust, 0o644);
+    expect(await run(["trust", repo.dir], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain("error: trust record invalid: trust.json must be 0600");
+    expect(statSync(trust).mode & 0o777).toBe(0o644);
+
+    // With the file removed, grant works again.
+    rmSync(trust);
+    expect(await run(["trust", repo.dir], r.deps)).toBe(0);
+    expect(r.out("stdout")).toContain(`trusted ${repo.dir}`);
+  } finally {
+    rmSync(repo.dir, { recursive: true, force: true });
+    r.cleanup();
+  }
+});
+
+test("patrol run resolves the base and reports a wiring refusal, never 'invalid arguments' (#59 R2/R3)", async () => {
+  const r = rig();
+  const repo = checkout();
+  const brief = join(r.home, "brief.md");
+  writeFileSync(brief, "# Brief\n\nthe brief\n");
+  try {
+    const run = {
+      harness: new StaticHarness("stub", ["true"], {}, "0.0.0-test"),
+      runtime: new DisabledRuntime(),
+      personaDir: join(import.meta.dir, "../../content/personas/developer"),
+      storePath: join(r.home, "state.db"),
+      forgeDir: join(r.home, "forge.git"),
+      rubric: { categories: ["correctness"], sha256: "0".repeat(64) },
+    };
+    r.deps.cwd = repo.dir;
+    const withRun = { ...r.deps, run };
+    try {
+      // A base that is not a commit of this checkout is refused before the store exists.
+      expect(await runCli(["run", "c1", "--brief", brief, "--base", "nope"], withRun)).toBe(1);
+      expect(r.out("stdout")).toContain("error: the base is not a commit of this checkout");
+      expect(existsSync(join(r.home, "state.db"))).toBe(false);
+
+      // The composition root's refusal is reported with its reason and exit 1, not as invalid arguments.
+      const refused = {
+        ...withRun,
+        wiringRefusal: "the claude harness needs both its binary and its token file",
+      };
+      expect(await runCli(["run", "c1", "--brief", brief], refused)).toBe(1);
+      expect(r.out("stdout")).toContain(
+        "error: the claude harness needs both its binary and its token file",
+      );
+      expect(r.out("stderr")).not.toContain(INVALID_ARGUMENTS);
+    } finally {
+      rmSync(repo.dir, { recursive: true, force: true });
+    }
   } finally {
     r.cleanup();
   }

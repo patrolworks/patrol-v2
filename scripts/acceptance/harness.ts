@@ -1,15 +1,8 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type TaskEnvelope, taskEnvelopeSchema } from "@patrolworks/kernel";
 import {
+  buildRunEvidence,
   type Clock,
   checkoutGitEnv,
   checkoutOf,
@@ -20,8 +13,12 @@ import {
   type RunEvidence,
   readTrust,
   redact as redactSecrets,
-  validateEvidence,
+  writeRunEvidence,
 } from "@patrolworks/platform";
+
+// The artifact builder is the product's, so the instrument and `patrol run` write the same one (#42).
+export { buildRunEvidence, writeRunEvidence } from "@patrolworks/platform";
+
 import { StaticHarness } from "@patrolworks/testing";
 import {
   initLocalForge,
@@ -40,68 +37,6 @@ import type { TurnRequest } from "../../packages/orchestrator/src/runtime/port.t
  * the Claude adapter) swaps only the harness argv; every gate here stays. The gate named `kill-resume` is
  * reserved for that run: this preparation stops a turn orderly and never reattaches by dispatch key.
  */
-
-export type RunEvidenceInput = {
-  cardId: string;
-  baseSha: string;
-  headSha: string;
-  gates: readonly EvidenceGate[];
-  harnessName: string;
-  harnessVersion: string;
-  personaName: string;
-  personaDigest: string;
-  startedAtMs: number;
-  finishedAtMs: number;
-};
-
-export type BuildRunEvidence =
-  | { kind: "ok"; evidence: RunEvidence }
-  | { kind: "invalid"; errors: string[] };
-
-const iso = (ms: number): string => new Date(ms).toISOString();
-
-/** Builds one run-kind evidence object and proves it against the closed v1 schema before anything is written. */
-export function buildRunEvidence(input: RunEvidenceInput): BuildRunEvidence {
-  const evidence: RunEvidence = {
-    schema: 1,
-    kind: "run",
-    mode: "local-trusted",
-    runtime: "local-worktree",
-    card_id: input.cardId,
-    base_sha: input.baseSha,
-    head_sha: input.headSha,
-    gates: input.gates.map((gate) => ({ name: gate.name, verdict: gate.verdict })),
-    harness: { name: input.harnessName, version: input.harnessVersion },
-    persona: { name: input.personaName, digest: input.personaDigest },
-    started_at: iso(input.startedAtMs),
-    finished_at: iso(input.finishedAtMs),
-    duration_ms: Math.max(0, input.finishedAtMs - input.startedAtMs),
-  };
-  const errors = validateEvidence(evidence);
-  return errors.length === 0 ? { kind: "ok", evidence } : { kind: "invalid", errors };
-}
-
-export type WriteRunEvidence =
-  | { kind: "ok" }
-  | { kind: "invalid"; errors: string[] }
-  | { kind: "failure"; reason: string };
-
-/** Writes the evidence as curated JSON (0600): validated first, so an invalid object never reaches disk. */
-export async function writeRunEvidence(
-  path: string,
-  evidence: RunEvidence,
-): Promise<WriteRunEvidence> {
-  const errors = validateEvidence(evidence);
-  if (errors.length > 0) return { kind: "invalid", errors };
-  try {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    writeFileSync(path, `${JSON.stringify(evidence, null, 2)}\n`, { mode: 0o600 });
-    return { kind: "ok" };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return { kind: "failure", reason: message };
-  }
-}
 
 export interface AcceptanceDeps {
   /** Operator home holding the opt-in record. The harness only reads it; it never writes the record. */

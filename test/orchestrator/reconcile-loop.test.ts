@@ -60,10 +60,10 @@ test("a running card with no live turn is uncertain and is never re-run (C4)", a
           created_at_ms: 1,
         });
         store.q.run(
-          "insert into rounds (id, card_id, state, lease_owner, lease_until, attempt, stage, slot, infra_retry, created_at_ms) values ('r1', 'c1', 'running', null, null, 1, 'spec', 'A', 0, 1)",
+          "insert into rounds (id, card_id, state, lease_owner, lease_until, attempt, stage, slot, infra_retry, created_at_ms) values ('c1:spec:1', 'c1', 'running', null, null, 1, 'spec', 'A', 0, 1)",
         );
         store.q.run(
-          "insert into turns (id, round_id, dispatch_key, state, result_json, created_at_ms, stage, candidate, infra_retry, sandbox) values ('k1', 'r1', 'c1:spec:1:0:A', 'running', null, 1, 'spec', 'A', 0, 'patrol-c1-spec-1-0')",
+          "insert into turns (id, round_id, dispatch_key, state, result_json, created_at_ms, stage, candidate, infra_retry, sandbox) values ('k1', 'c1:spec:1', 'c1:spec:1:0:A', 'running', null, 1, 'spec', 'A', 0, null)",
         );
       });
       const loop = new ReconcileLoop(ctx);

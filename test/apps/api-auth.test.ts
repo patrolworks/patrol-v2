@@ -331,8 +331,7 @@ function spawnApi(tokenFile: string): SpawnedApi {
       clearTimeout(guard);
       rejectPort(error);
     });
-    // A case that awaits only `closed` (the malformed-token refusal) must not leave the guard armed:
-    // 15 s later it would reject unhandled and Bun would blame whatever test is running then (#64).
+    // A refusing child never announces a port: the guard must not outlive this case (issue #64).
     child.once("close", () => clearTimeout(guard));
   });
   const closed = new Promise<{ code: number | null }>((resolveClosed) => {

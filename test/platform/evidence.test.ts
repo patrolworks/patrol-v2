@@ -162,3 +162,27 @@ test("the schema file is closed at every level and has both kinds (O3)", () => {
     }
   }
 });
+
+test("a run evidence may record `ci: not-run`, and only the ci gate (#59 point 8)", () => {
+  // F1 has no CI port: the real run stops at `awaiting_ci` and must say so instead of claiming a green it never saw.
+  const awaiting = { ...run, gates: [...run.gates, { name: "ci", verdict: "not-run" }] };
+  expect(validateEvidence(awaiting)).toEqual([]);
+
+  // No other gate may use it, and the schema says the same as the validator.
+  const wrong = { ...run, gates: [{ name: "spec", verdict: "not-run" }] };
+  expect(validateEvidence(wrong).join(" ")).toContain("may be not-run only for the ci gate");
+  const schema = JSON.parse(
+    readFileSync(
+      join(import.meta.dir, "../../packages/platform/schemas/evidence.schema.json"),
+      "utf8",
+    ),
+  ) as {
+    oneOf: {
+      properties: { gates?: { items?: { properties?: { verdict?: { enum?: string[] } } } } };
+    }[];
+  };
+  const verdicts = schema.oneOf.flatMap(
+    (variant) => variant.properties.gates?.items?.properties?.verdict?.enum ?? [],
+  );
+  expect(verdicts).toContain("not-run");
+});
