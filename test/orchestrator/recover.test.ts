@@ -164,3 +164,55 @@ test("a record that is not 0600 is refused, never read", async () => {
     r.cleanup();
   }
 }, 30_000);
+
+test("a record whose leader exited with a surviving child is unproven and is never signalled (R2)", async () => {
+  const r = rig();
+  try {
+    const real = runtime(r, "slow");
+    await real.create({ name: "s1", repo: r.repo, baseSha: r.base });
+    await real.startTurn(
+      "s1",
+      "t1",
+      { argv: ["sh", "-c", `sh -c 'trap "" TERM; sleep 60' & exit 0`], env: {} },
+      5_000,
+    );
+    const identity = real.turnIdentity("s1", "t1");
+    if (identity === null) throw new Error("no identity");
+    const until = performance.now() + 10_000;
+    while ((await real.turnState("s1", "t1")).state !== "exited") {
+      if (performance.now() > until) throw new Error("the leader did not exit");
+      await Bun.sleep(10);
+    }
+    await expect(real.recover("s1")).rejects.toMatchObject({ code: "group" });
+    const members = Bun.spawnSync(["ps", "-g", String(identity.pid), "-o", "pid=,stat="], {
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+      .stdout.toString()
+      .split("\n")
+      .filter((line) => line.trim() !== "");
+    expect(members.length).toBeGreaterThan(0);
+    process.kill(-identity.pid, "SIGKILL");
+  } finally {
+    r.cleanup();
+  }
+}, 60_000);
+
+test("a record whose group is already gone recovers cleanly and removes the sandbox", async () => {
+  const r = rig();
+  try {
+    const real = runtime(r, "slow");
+    await real.create({ name: "s1", repo: r.repo, baseSha: r.base });
+    await real.startTurn("s1", "t1", { argv: ["sh", "-c", "true"], env: {} }, 5_000);
+    const until = performance.now() + 10_000;
+    while ((await real.turnState("s1", "t1")).state !== "exited") {
+      if (performance.now() > until) throw new Error("the leader did not exit");
+      await Bun.sleep(10);
+    }
+    expect(await real.recover("s1")).toEqual({ result: null });
+    expect(existsSync(join(r.rootDir, "s1"))).toBe(false);
+    expect(existsSync(join(r.rootDir, "s1.record.json"))).toBe(false);
+  } finally {
+    r.cleanup();
+  }
+}, 60_000);

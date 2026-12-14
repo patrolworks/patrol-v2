@@ -105,6 +105,13 @@ export class FakeProcessPort implements ProcessPort {
     return group.alive;
   }
 
+  probeGroup(child: Child): "alive" | "gone" | "unproven" {
+    const group = this.groups.get(child.pid);
+    if (!group) return "gone";
+    if (group.identity !== child.identity) return "unproven";
+    return group.alive ? "alive" : "gone";
+  }
+
   exit(pid: number, code: number): void {
     this.groups.get(pid)?.exit(code);
   }

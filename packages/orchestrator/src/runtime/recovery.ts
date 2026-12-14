@@ -75,6 +75,14 @@ export async function recoverSandbox(
   if (typeof record.pid !== "number" || typeof record.identity !== "string")
     throw new Refusal("the sandbox has no recorded identity", "group");
   const child = { pid: record.pid, identity: record.identity, exited: Promise.resolve(0) };
+  let proof: "alive" | "gone" | "unproven";
+  try {
+    proof = ports.process.probeGroup(child);
+  } catch (error) {
+    throw new Refusal("the recorded group cannot be proven", "group", { cause: error });
+  }
+  if (proof === "unproven")
+    throw new Refusal("the recorded group's identity cannot be proven", "group");
   const start = ports.clock.now();
   const termUntil = start + Math.floor(ports.stopBudgetMs / 2);
   const hardUntil = start + ports.stopBudgetMs;
@@ -98,8 +106,11 @@ export async function recoverSandbox(
       await ports.clock.sleep(10);
     }
   };
-  signal("SIGTERM");
-  let goneNow = await gone(termUntil);
+  let goneNow = proof === "gone";
+  if (!goneNow) {
+    signal("SIGTERM");
+    goneNow = await gone(termUntil);
+  }
   if (!goneNow) {
     signal("SIGKILL");
     goneNow = await gone(hardUntil);

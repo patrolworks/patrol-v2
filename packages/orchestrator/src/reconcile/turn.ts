@@ -102,6 +102,34 @@ export async function runTurn(
     return blockCard(ctx, card, error.message);
   }
 
+  // The lease is claimed before a recovery or a finish: an expired lease must never let a recover remove the
+  // record/worktree and then fail the decision (A13, A19).
+  const round = ctx.store.tx(() => {
+    const found = ctx.store.q.get<RoundRow>(
+      "select id, card_id, state, lease_owner, lease_until, attempt, stage, slot, infra_retry, created_at_ms from rounds where id = ?",
+      roundId,
+    );
+    if (found !== null) return found;
+    ctx.store.q.run(
+      "insert into rounds (id, card_id, state, lease_owner, lease_until, attempt, stage, slot, infra_retry, created_at_ms) values (?, ?, 'intent', null, null, ?, ?, 'A', 0, ?)",
+      roundId,
+      card.id,
+      attempt,
+      stage,
+      ctx.clock.now(),
+    );
+    const created = ctx.store.q.get<RoundRow>(
+      "select id, card_id, state, lease_owner, lease_until, attempt, stage, slot, infra_retry, created_at_ms from rounds where id = ?",
+      roundId,
+    );
+    if (created === null) throw new Error(`round ${roundId} was not stored`);
+    return created;
+  });
+  const lease = ctx.store.tx(() =>
+    ctx.store.claimRound(round.id, ctx.owner, ctx.leaseTtlMs, ctx.clock.now()),
+  );
+  if (lease === null) return { acted: false, reason: null };
+
   const existing = ctx.store.tx(() => turnByKey(ctx.store.q, key));
   if (existing !== null && existing.state !== "intent" && existing.state !== "running")
     return finish(ctx, card, existing, attempt, {
@@ -140,7 +168,7 @@ export async function runTurn(
       }
       throw error;
     }
-    if (recovered.result !== null) {
+    if (recovered.result !== null && isReview(stage)) {
       try {
         const result = parseResult(
           recovered.result,
@@ -160,36 +188,10 @@ export async function runTurn(
         });
       }
     }
+    // A producer result is not adopted: its outputs/gates/commit need the live worktree, so the turn re-runs.
     ctx.store.tx(() => setTurnState(ctx.store.q, existing.id, "intent"));
   }
   if (existing !== null && live.has(key)) return { acted: false, reason: null };
-
-  const round = ctx.store.tx(() => {
-    const found = ctx.store.q.get<RoundRow>(
-      "select id, card_id, state, lease_owner, lease_until, attempt, stage, slot, infra_retry, created_at_ms from rounds where id = ?",
-      roundId,
-    );
-    if (found !== null) return found;
-    ctx.store.q.run(
-      "insert into rounds (id, card_id, state, lease_owner, lease_until, attempt, stage, slot, infra_retry, created_at_ms) values (?, ?, 'intent', null, null, ?, ?, 'A', 0, ?)",
-      roundId,
-      card.id,
-      attempt,
-      stage,
-      ctx.clock.now(),
-    );
-    const created = ctx.store.q.get<RoundRow>(
-      "select id, card_id, state, lease_owner, lease_until, attempt, stage, slot, infra_retry, created_at_ms from rounds where id = ?",
-      roundId,
-    );
-    if (created === null) throw new Error(`round ${roundId} was not stored`);
-    return created;
-  });
-
-  const lease = ctx.store.tx(() =>
-    ctx.store.claimRound(round.id, ctx.owner, ctx.leaseTtlMs, ctx.clock.now()),
-  );
-  if (lease === null) return { acted: false, reason: null };
 
   const prepared = ctx.store.tx(() => {
     const turn = insertTurnIntent(ctx.store.q, {

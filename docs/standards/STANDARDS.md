@@ -182,6 +182,9 @@ lessons are added below them.
   gone, not a different process; only the start time is stable while a process exits. The harness/spec env could
   also override the temporary HOME; the reserved variables are composed last, and the test reads the child's
   effective HOME.
+- **Seen again (F1b2b, PR #67):** the recovery reused the live-handle identity rule, which reads a gone leader as
+  alive, so a crashed group with a surviving child would be signalled without identity; the recovered group is
+  probed strictly (alive, gone, unproven) and an unproven group is a typed refusal with no signal.
 
 ### 2026-12-12: a test shared state the real command does not (v0 PR #3)
 
@@ -261,6 +264,10 @@ lessons are added below them.
 - **Seen again (F1b2a, PR #40):** a second loop read a running card as orphaned and blocked it without checking the
   round's live lease, and the finish fence ignored the lease expiry; the fence now requires the owner and a live
   lease, the turn renews it, and a second loop does nothing while another owner holds the round.
+- **Seen again (F1b2b, PR #67):** the recovery removed the record and the worktree before the lease was claimed, so
+  an expired lease failed the decision after the removal and the next tick would re-run; the lease is claimed
+  before the recovery, and a producer result is never adopted (its outputs, gates and commit need the live
+  worktree).
 
 ### 2026-12-13: an unknown probe read as the wanted answer (v0 PR #24)
 

@@ -13,11 +13,15 @@ export type Child = {
   exited: Promise<number>;
 };
 
+export type GroupProof = "alive" | "gone" | "unproven";
+
 export interface ProcessPort {
   spawn(unit: Unit, env: Readonly<Record<string, string>>): Child;
   signalGroup(child: Child, signal: TerminationSignal): void;
   /** True while the recorded group exists and its leader still matches, or the live handle owns a group whose leader exited. */
   groupAlive(child: Child): boolean;
+  /** The strict proof for a recovered group, before any signal; `unproven` is a typed refusal. */
+  probeGroup(child: Child): GroupProof;
 }
 
 type Probe =
@@ -180,5 +184,28 @@ export class RealProcessPort implements ProcessPort {
     if (!this.groupPresent(child.pid)) return false;
     this.identityMatches(child);
     return true;
+  }
+
+  probeGroup(child: Child): GroupProof {
+    let present: boolean;
+    try {
+      present = this.groupPresent(child.pid);
+    } catch {
+      return "unproven";
+    }
+    if (!present) return "gone";
+    const current = this.ops.probe(child.pid);
+    if (current.kind === "failure") return "unproven";
+    if (current.kind === "identity")
+      return child.identity !== null && current.identity === child.identity ? "alive" : "unproven";
+    let stats: string[] | null;
+    try {
+      stats = this.ops.groupStats(child.pid);
+    } catch {
+      return "unproven";
+    }
+    if (stats === null) return "gone";
+    const live = stats.filter((stat) => !stat.startsWith("Z") && !stat.startsWith("X"));
+    return live.length === 0 || live.every((stat) => stat.includes("E")) ? "gone" : "unproven";
   }
 }
