@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ReviewRules, ScoreFinding, TaskEnvelope } from "@patrolworks/kernel";
 import { type AbCase, CASES } from "../support/ab/cases.ts";
-import { CALL_BUDGET, type CallRecord, leakedIds, score } from "../support/ab/scorer.ts";
+import { CALL_BUDGET, type CallRecord, LEAK, leakedIds, score } from "../support/ab/scorer.ts";
 
 const RULES: ReviewRules = {
   categories: new Set(["correctness", "tests", "scope", "safety"]),
@@ -218,4 +220,22 @@ test("the id grep keeps M<N>/N<N> out of the model-facing text, and the budget i
   // The control that the grep can fail: a text carrying an id is caught.
   expect(leakedIds("see M3 and N12")).toEqual(["M3", "N12"]);
   expect(CALL_BUDGET).toBe(60);
+});
+
+test("the leak rule names the arm only, never the task's own vocabulary (#A5)", () => {
+  const reviewer = readFileSync(
+    join(import.meta.dir, "../../content/personas/reviewer/agents/reviewer.md"),
+    "utf8",
+  );
+  const baseline = readFileSync(join(import.meta.dir, "../support/ab/arms/a.md"), "utf8");
+  const rubric = readFileSync(
+    join(import.meta.dir, "../../content/rubrics/review/rubric.json"),
+    "utf8",
+  );
+  for (const text of [reviewer, baseline, rubric]) expect(LEAK.test(text)).toBe(false);
+  // The words the persona and the envelope use are not a leak; the arm's identity is.
+  expect(LEAK.test("the candidate is wrong; read the rubric it was given")).toBe(false);
+  expect(LEAK.test("the baseline was better")).toBe(true);
+  expect(LEAK.test("I am the reviewer-candidate")).toBe(true);
+  expect(LEAK.test("the system message says")).toBe(true);
 });

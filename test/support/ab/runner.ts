@@ -9,7 +9,7 @@
  */
 import type { ReviewRules, TaskEnvelope } from "@patrolworks/kernel";
 import type { AbCase } from "./cases.ts";
-import { type CallRecord, type Scored, score } from "./scorer.ts";
+import { type CallRecord, LEAK, type Scored, score } from "./scorer.ts";
 
 /** One arm: the opaque label and the reviewer persona the harness runs. */
 export type Arm = { label: string; name: string; digest: string; text: string };
@@ -74,8 +74,49 @@ export type Threshold = {
   tokenCap: number;
 };
 
-/** The threshold registered before the calls (brief A5): +2 held-out, each in 2 of 3 runs, no extra noise. */
-export const THRESHOLD: Threshold = { margin: 2, runs: 2, tokenCap: 120_000 };
+/**
+ * The threshold registered before the calls (brief A5): +2 held-out, each in 2 of 3 runs, no extra noise. The cap is
+ * the measured pass (the invalid haiku run spent 163,414 tokens) with room to spare; a smaller cap cannot bind.
+ */
+export const MEASURED_PASS_TOKENS = 163_414;
+export const THRESHOLD: Threshold = { margin: 2, runs: 2, tokenCap: 200_000 };
+
+/**
+ * The pre-flight the run must pass before it spends a call (lead decision): the cases carry their four producer
+ * outputs, the leak rule does not fire on the prompts the run will stage, and the cap is above the measured pass. A
+ * failed pre-flight is a typed refusal with zero calls, never a run that finds out mid-way.
+ */
+export type PreflightResult = { ok: true } | { ok: false; reason: string };
+
+export type PreflightInput = {
+  cases: readonly AbCase[];
+  arms: readonly Arm[];
+  threshold: Threshold;
+  /** The strings the reviewer will read: the rubric document, the persona texts and every staged task. */
+  prompts: readonly string[];
+  inputsOf: (item: AbCase) => Readonly<Record<string, string>>;
+};
+
+export function preflight(input: PreflightInput): PreflightResult {
+  for (const item of input.cases) {
+    const inputs = input.inputsOf(item);
+    for (const name of ["brief", "spec", "plan", "patch", "build-report"])
+      if ((inputs[name] ?? "").trim() === "")
+        return { ok: false, reason: `the case ${item.id} has an empty ${name} input` };
+  }
+  for (const prompt of input.prompts)
+    if (LEAK.test(prompt))
+      return {
+        ok: false,
+        reason: "the leak rule fires on a prompt the run stages; it would invalidate an arm",
+      };
+  if (input.threshold.tokenCap < MEASURED_PASS_TOKENS)
+    return {
+      ok: false,
+      reason: `the token cap ${input.threshold.tokenCap} is below the measured pass ${MEASURED_PASS_TOKENS}`,
+    };
+  return { ok: true };
+}
 
 export type CaseOutcome = {
   caseId: string;

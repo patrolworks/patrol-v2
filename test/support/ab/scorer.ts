@@ -57,8 +57,9 @@ export type ArmScore = {
 
 export type Scored = { arms: readonly ArmScore[] };
 
-// "prompt" is legitimate: one of the defects *is* about the stage prompt. An arm, a rubric or a system message is not.
-const LEAK = /\b(baseline|candidate|rubric|system message)\b/i;
+// Only what reveals the arm leaks: its name or the harness's own message. "candidate" and "rubric" are the task's
+// vocabulary (the envelope's slot and the file the reviewer is told to read), so they never invalidate a record.
+export const LEAK = /\b(baseline|reviewer-baseline|reviewer-candidate|system message)\b/i;
 
 /** The free text of a parsed result: the only fields the leak rule may read. */
 const freeText = (result: ReturnType<typeof parseResult>): string => {

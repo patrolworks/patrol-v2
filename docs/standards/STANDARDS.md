@@ -175,6 +175,9 @@ lessons are added below them.
 - **Seen again (F2 A5, PR #92):** the report assumed the runtime captured the CLI's output, so the first real call
   would have thrown and a caught error would have recorded zero tokens, passing the cap vacuously; the run captures
   the JSON line itself, and a stand-in binary proves it end to end.
+- **Seen again (F2 A5, PR #94):** the A/B spent thirty calls on cases whose patch input was empty, and the leak rule
+  fired on the task's own vocabulary; a pre-flight now proves the four inputs, the prompts and the cap before the
+  first call.
 
 ### 2026-12-12: a broken ancestor read as "absent" (v0 PR #1)
 
