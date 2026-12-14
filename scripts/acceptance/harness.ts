@@ -66,6 +66,24 @@ export interface AcceptanceDeps {
   logger?: Logger;
 }
 
+/**
+ * The gate a failed teardown records, or null when the sandbox is gone anyway (#41). A second destroy of a sandbox the leg
+ * already removed is not a failure; one that leaves the directory is, and its reason is the redacted one.
+ */
+export function teardownGate(
+  root: string,
+  name: string,
+  error: unknown,
+  redact: (text: unknown) => string,
+): AcceptanceGateReport | null {
+  if (!existsSync(join(root, name))) return null;
+  return {
+    name: "group-stop-teardown",
+    verdict: "fail",
+    reason: `destroy failed: ${redact(error)}`,
+  };
+}
+
 export type AcceptanceGateReport = EvidenceGate & { reason?: string };
 
 export type AcceptanceReport = {
@@ -424,9 +442,8 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     try {
       await runtime.destroy(stopName);
     } catch (error) {
-      // A second destroy of a sandbox the leg already removed is not a failure; one that leaves the directory is.
-      if (existsSync(join(effectiveRoot, stopName)))
-        gate("group-stop-teardown", false, `destroy failed: ${errorReason(error)}`);
+      const failed = teardownGate(effectiveRoot, stopName, error, errorReason);
+      if (failed !== null) gates.push(failed);
     }
   }
 
