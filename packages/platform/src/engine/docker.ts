@@ -112,28 +112,15 @@ export class DockerEngine implements EnginePort {
     for (const port of spec.ports) args.push("--publish", `127.0.0.1:0:${port.container}`);
     args.push(spec.image);
     this.must(args);
-    const raw = this.must(["inspect", "--format", "{{json .NetworkSettings.Ports}}", container]);
-    const ports: { container: number; host: number }[] = [];
-    try {
-      const parsed = JSON.parse(raw) as Record<string, { HostPort?: string }[] | null>;
-      for (const [key, values] of Object.entries(parsed)) {
-        const containerPort = Number(key.split("/")[0]);
-        const host = Number(values?.[0]?.HostPort ?? "");
-        if (Number.isInteger(containerPort) && Number.isInteger(host) && host > 0)
-          ports.push({ container: containerPort, host });
-      }
-    } catch (error) {
-      throw new EngineRefusal("docker did not report the published ports", "engine", {
-        cause: error,
-      });
-    }
+    const ports = spec.ports.map((port) => ({ container: port.container, host: 0 }));
     this.containers.set(`${spec.namespace}/${spec.name}`, { image: spec.image, ports });
     return { kind: "created", ports };
   }
 
   async start(name: string, namespace: string): Promise<EngineStarted> {
-    this.must(["start", this.containerName(name, namespace)]);
-    return { kind: "started" };
+    const container = this.containerName(name, namespace);
+    this.must(["start", container]);
+    return { kind: "started", ports: this.publishedPorts(container) };
   }
 
   async health(name: string, namespace: string): Promise<EngineHealth> {
@@ -167,10 +154,13 @@ export class DockerEngine implements EnginePort {
     if (done.code !== 0 && !/No such container/i.test(done.stderr))
       throw new EngineRefusal("docker rm failed", "engine");
     if (tracked !== undefined) {
-      const image = this.command(["image", "rm", tracked.image]);
-      if (image.code !== 0)
-        throw new EngineRefusal("the local image survived the remove", "residue");
       this.containers.delete(key);
+      const inUse = [...this.containers.values()].some((item) => item.image === tracked.image);
+      if (!inUse) {
+        const image = this.command(["image", "rm", tracked.image]);
+        if (image.code !== 0)
+          throw new EngineRefusal("the local image survived the remove", "residue");
+      }
     }
     const residue = await this.list(namespace);
     if (residue.length > 0)
@@ -197,6 +187,26 @@ export class DockerEngine implements EnginePort {
         kind: "container" as const,
         labels: { [LABEL_NAMESPACE]: namespace, [LABEL_MANAGED]: "true" },
       }));
+  }
+
+  /** The host ports Docker assigned once the container is started. */
+  private publishedPorts(container: string): { container: number; host: number }[] {
+    const raw = this.must(["inspect", "--format", "{{json .NetworkSettings.Ports}}", container]);
+    const ports: { container: number; host: number }[] = [];
+    try {
+      const parsed = JSON.parse(raw) as Record<string, { HostPort?: string }[] | null>;
+      for (const [key, values] of Object.entries(parsed)) {
+        const containerPort = Number(key.split("/")[0]);
+        const host = Number(values?.[0]?.HostPort ?? "");
+        if (Number.isInteger(containerPort) && Number.isInteger(host) && host > 0)
+          ports.push({ container: containerPort, host });
+      }
+    } catch (error) {
+      throw new EngineRefusal("docker did not report the published ports", "engine", {
+        cause: error,
+      });
+    }
+    return ports;
   }
 
   private containerName(name: string, namespace: string): string {

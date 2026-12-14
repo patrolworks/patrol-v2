@@ -61,12 +61,11 @@ export async function runReferenceCycle(
   if (offer === undefined)
     return refused("contract", "the reference manifest does not offer telemetry/records 1.x");
   const steps: string[] = [];
-  let created: { ports: readonly { container: number; host: number }[] } | null = null;
   let removed = false;
   try {
     const loaded = await options.engine.load(options.layout, options.digest);
     steps.push("load");
-    const made = await options.engine.create({
+    await options.engine.create({
       name,
       image: loaded.image,
       digest: options.digest,
@@ -74,9 +73,8 @@ export async function runReferenceCycle(
       envFile: options.envFile,
       ports: [{ container: containerPort, host: 0 }],
     });
-    created = made;
     steps.push("create");
-    await options.engine.start(name, options.namespace);
+    const started = await options.engine.start(name, options.namespace);
     steps.push("start");
     const deadline = options.clock.now() + healthTimeoutMs;
     let polls = 0;
@@ -94,7 +92,7 @@ export async function runReferenceCycle(
     }
     if (!ready) return refused("health", "the health probe did not become ready");
     steps.push("health");
-    const port = created.ports.find((item) => item.container === containerPort);
+    const port = started.ports.find((item) => item.container === containerPort);
     if (port === undefined) return refused("endpoint", "the extension port was not published");
     const url = `http://127.0.0.1:${port.host}`;
     const written = await writeEndpoints(options.endpointPath, {
@@ -135,7 +133,7 @@ export async function runReferenceCycle(
       evidence: {
         image: loaded.image,
         digest: options.digest,
-        ports: created.ports,
+        ports: started.ports,
         healthPolls: polls,
         endpoint: {
           path: options.endpointPath,

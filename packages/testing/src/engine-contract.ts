@@ -73,8 +73,8 @@ export async function assertEngineContract(
     ports: [{ container: 8080, host: 0 }],
   });
   expect(created.kind).toBe("created");
-  expect(created.ports.length).toBe(1);
-  await engine.start(name, namespace);
+  const started = await engine.start(name, namespace);
+  expect(started.ports.length).toBe(1);
   let ready = false;
   for (let poll = 0; poll < (options.healthTimeoutPolls ?? 20); poll += 1) {
     const health = await engine.health(name, namespace);

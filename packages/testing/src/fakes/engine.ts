@@ -83,8 +83,9 @@ export class FakeEngine implements EnginePort {
   }
 
   async start(name: string, namespace: string): Promise<EngineStarted> {
-    this.group(name, namespace).started = true;
-    return { kind: "started" };
+    const group = this.group(name, namespace);
+    group.started = true;
+    return { kind: "started", ports: group.ports };
   }
 
   async health(name: string, namespace: string): Promise<EngineHealth> {

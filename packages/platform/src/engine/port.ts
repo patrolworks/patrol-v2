@@ -39,7 +39,7 @@ export type EngineResource = {
 
 export type EngineLoaded = { kind: "loaded"; image: string };
 export type EngineCreated = { kind: "created"; ports: readonly PortMapping[] };
-export type EngineStarted = { kind: "started" };
+export type EngineStarted = { kind: "started"; ports: readonly PortMapping[] };
 export type EngineHealth =
   | { kind: "ready" }
   | { kind: "starting" }
