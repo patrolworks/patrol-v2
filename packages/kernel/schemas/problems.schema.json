@@ -1,0 +1,63 @@
+{
+  "title": "Problem",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "type": "number",
+      "const": 1
+    },
+    "failure_class": {
+      "type": "string",
+      "pattern": "^[0-9]{1,2}$"
+    },
+    "cause": {
+      "type": "string",
+      "enum": [
+        "absent",
+        "weak",
+        "not_delivered",
+        "violated"
+      ]
+    },
+    "card_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sha": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1
+    },
+    "replay_key": {
+      "type": "string",
+      "minLength": 1
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+    }
+  },
+  "required": [
+    "schema_version",
+    "failure_class",
+    "cause",
+    "card_id",
+    "sha",
+    "source",
+    "replay_key",
+    "occurred_at"
+  ],
+  "additionalProperties": false
+}

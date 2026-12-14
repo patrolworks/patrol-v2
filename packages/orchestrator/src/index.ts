@@ -28,3 +28,4 @@ export * from "./runtime/disabled.ts";
 export * from "./runtime/local-worktree.ts";
 export * from "./runtime/port.ts";
 export * from "./store/index.ts";
+export * from "./store/problems.ts";

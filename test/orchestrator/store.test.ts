@@ -21,12 +21,14 @@ test("open secures the paths, migrates once and sets the declared pragmas", () =
     expect(store.q.all<{ version: number }>("select version from schema_migrations")).toEqual([
       { version: 1 },
       { version: 2 },
+      { version: 3 },
     ]);
     store.close();
     const again = openStore(path, { nowMs: 2000 });
     expect(again.q.all<{ version: number }>("select version from schema_migrations")).toEqual([
       { version: 1 },
       { version: 2 },
+      { version: 3 },
     ]);
     again.close();
   } finally {

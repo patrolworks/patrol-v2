@@ -25,7 +25,7 @@ test("the world is disposable, migrated and uses the turn runtime port, not the 
       world.store.q.get<{ version: number }>(
         "select max(version) as version from schema_migrations",
       ),
-    ).toEqual({ version: 2 });
+    ).toEqual({ version: 3 });
     expect(await runtime.run(request, new AbortController().signal)).toEqual({
       status: "completed",
       reason: "",

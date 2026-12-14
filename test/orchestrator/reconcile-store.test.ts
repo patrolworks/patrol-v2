@@ -52,6 +52,7 @@ test("0002 migrates a populated 0001 database forward (T15)", () => {
       expect(store.q.all("select version from schema_migrations order by version")).toEqual([
         { version: 1 },
         { version: 2 },
+        { version: 3 },
       ]);
       expect(cardRow(store.q, "c1")?.brief).toBe("");
       expect(cardRow(store.q, "c1")?.base_sha).toBe("");

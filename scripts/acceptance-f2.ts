@@ -25,7 +25,10 @@ import {
   harnessFor,
   loadPersonaBundle,
   loadRubric,
+  openStore,
+  problemsOfClass,
   readPersonaBundle,
+  recordProblem,
   rubricRules,
   runCard,
   runReferenceCycle,
@@ -354,7 +357,55 @@ export const F2_STEPS: readonly F2Step[] = [
     expected: "first occurrence recorded; a distinct repeat is marked not_delivered",
     negativeProof: "replay the repeat: it must add no occurrence, or the step fails",
     prerequisites: "A0",
-    check: () => red("red: no problems contract exists in kernel-schemas.ts (A2 not implemented)"),
+    check: async () => {
+      // The demo: a card that fails writes the structured record; a distinct repeat is `not_delivered`; a replay adds
+      // no occurrence and answers the row it already had.
+      const dir = mkdtempSync(join(tmpdir(), "patrol-a2-"));
+      const store = openStore(join(dir, "patrol.db"), { nowMs: 1 });
+      try {
+        const record = (replayKey: string) =>
+          store.tx(() =>
+            recordProblem(store.q, {
+              failure_class: "13",
+              card_id: "a2-demo",
+              sha: null,
+              source: "build-review",
+              replay_key: replayKey,
+              occurred_at: "2026-12-14T00:00:00.000Z",
+            }),
+          );
+        const first = record("a2-demo:build-review:1");
+        const repeat = record("a2-demo:build-review:2");
+        // The frozen line: replay the **repeat**, not the first occurrence.
+        const replay = record("a2-demo:build-review:2");
+        const rows = problemsOfClass(store.q, "13");
+        const ok =
+          first.outcome === "new" &&
+          first.cause === "absent" &&
+          repeat.outcome === "new" &&
+          repeat.cause === "not_delivered" &&
+          replay.outcome === "replay" &&
+          replay.cause === "not_delivered" &&
+          rows.length === 2;
+        const observed = `first=${first.cause} repeat=${repeat.cause} replay=${replay.outcome} rows=${rows.length}`;
+        const negative = "the replayed repeat added no occurrence (2 rows, not 3)";
+        // The runner prefixes the verdict, so the reason itself must not start with "green:".
+        const reason = ok
+          ? "first occurrence recorded, a distinct repeat marked not_delivered, the replay of the repeat added nothing"
+          : `red: rows=${rows.length} first=${first.cause} repeat=${repeat.cause}`;
+        return { ok, observed, negative, reason };
+      } catch (error) {
+        return {
+          ok: false,
+          observed: "",
+          negative: "",
+          reason: `red: the problems demo failed (${String(error)})`,
+        };
+      } finally {
+        store.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
   },
   {
     id: "A3",

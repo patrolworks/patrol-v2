@@ -20,7 +20,8 @@ test("the implemented F2 lines are green and the others are red (A1a/A1b/R + A4a
   expect(report.ok).toBe(false);
   expect(report.results).toHaveLength(F2_STEPS.length);
   for (const result of report.results) {
-    if (["A1a", "A1b", "R", "A4a", "A4b"].includes(result.id)) {
+    // A2 is implemented: the problems contract, the record and the replay rule are green.
+    if (["A1a", "A1b", "R", "A4a", "A4b", "A2"].includes(result.id)) {
       expect(result.green).toBe(true);
     } else {
       expect(result.green).toBe(false);
