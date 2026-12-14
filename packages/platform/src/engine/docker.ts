@@ -18,6 +18,7 @@ import {
   type EngineStopped,
   LABEL_MANAGED,
   LABEL_NAMESPACE,
+  labelsFor,
   pinOf,
 } from "./port.ts";
 
@@ -98,17 +99,10 @@ export class DockerEngine implements EnginePort {
     const current = this.must(["image", "inspect", spec.image, "--format", "{{.Id}}"]);
     if (current !== known.id) throw new EngineRefusal("the local image changed", "digest");
     const container = `${spec.namespace}-${spec.name}`;
-    const args = [
-      "create",
-      "--name",
-      container,
-      "--label",
-      `${LABEL_NAMESPACE}=${spec.namespace}`,
-      "--label",
-      `${LABEL_MANAGED}=true`,
-      "--env-file",
-      spec.envFile,
-    ];
+    const args = ["create", "--pull", "never", "--name", container];
+    for (const [key, value] of Object.entries(labelsFor(spec.namespace, spec.name)))
+      args.push("--label", `${key}=${value}`);
+    args.push("--env-file", spec.envFile);
     for (const port of spec.ports) args.push("--publish", `127.0.0.1:0:${port.container}`);
     args.push(spec.image);
     this.must(args);
@@ -150,7 +144,18 @@ export class DockerEngine implements EnginePort {
   async remove(name: string, namespace: string): Promise<EngineRemoved> {
     const key = `${namespace}/${name}`;
     const tracked = this.containers.get(key);
-    const done = this.command(["rm", "-f", this.containerName(name, namespace)]);
+    const container = this.containerName(name, namespace);
+    // Prove the ownership label right before the remove; a foreign container is never touched (A11, C3).
+    const label = this.command([
+      "inspect",
+      "--format",
+      `{{index .Config.Labels "${LABEL_NAMESPACE}"}}`,
+      container,
+    ]);
+    if (label.code !== 0) throw new EngineRefusal("the container does not exist", "not-found");
+    if (label.stdout.trim() !== namespace)
+      throw new EngineRefusal("the container is not labelled for this namespace", "namespace");
+    const done = this.command(["rm", "-f", container]);
     if (done.code !== 0 && !/No such container/i.test(done.stderr))
       throw new EngineRefusal("docker rm failed", "engine");
     if (tracked !== undefined) {
@@ -177,16 +182,39 @@ export class DockerEngine implements EnginePort {
       "--format",
       "{{.Names}}",
     ]);
-    return names
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line !== "")
-      .map((name) => ({
-        name,
-        namespace,
-        kind: "container" as const,
-        labels: { [LABEL_NAMESPACE]: namespace, [LABEL_MANAGED]: "true" },
-      }));
+    const volumes = this.must([
+      "volume",
+      "ls",
+      "--filter",
+      `label=${LABEL_NAMESPACE}=${namespace}`,
+      "--format",
+      "{{.Name}}",
+    ]);
+    const networks = this.must([
+      "network",
+      "ls",
+      "--filter",
+      `label=${LABEL_NAMESPACE}=${namespace}`,
+      "--format",
+      "{{.Name}}",
+    ]);
+    const resources: EngineResource[] = [];
+    for (const [kind, text] of [
+      ["container", names],
+      ["volume", volumes],
+      ["network", networks],
+    ] as const)
+      for (const line of text.split("\n")) {
+        const value = line.trim();
+        if (value !== "")
+          resources.push({
+            name: value,
+            namespace,
+            kind,
+            labels: { [LABEL_NAMESPACE]: namespace, [LABEL_MANAGED]: "true" },
+          });
+      }
+    return resources;
   }
 
   /** The host ports Docker assigned once the container is started. */

@@ -16,12 +16,20 @@ jobs:
   apple:
     runs-on: [self-hosted, macos, patrol-apple]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ inputs.sha }}
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: 1.4.0
+      - name: the authorized SHA is full and lowercase
+        env:
+          SHA: ${{ inputs.sha }}
+        run: |
+          if ! printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "refused: the dispatch SHA is not 40 lowercase hex" >&2
+            exit 1
+          fi
       - name: engine self-test (first 30 s)
         timeout-minutes: 1
         run: container --version && container system status
