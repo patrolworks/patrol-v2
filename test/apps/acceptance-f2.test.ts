@@ -21,7 +21,7 @@ test("the implemented F2 lines are green and the others are red (A1a/A1b/R + A4a
   expect(report.results).toHaveLength(F2_STEPS.length);
   for (const result of report.results) {
     // A2 is implemented: the problems contract, the record and the replay rule are green.
-    if (["A1a", "A1b", "R", "A4a", "A4b", "A2", "A3"].includes(result.id)) {
+    if (["A1a", "A1b", "R", "A4a", "A4b", "A2", "A3", "C2"].includes(result.id)) {
       expect(result.green).toBe(true);
     } else {
       expect(result.green).toBe(false);
@@ -68,7 +68,7 @@ test("only the step with full evidence flips green (A0)", async () => {
   for (const result of report.results) {
     // The implemented lines are green from their real checks; the flip under test is A2's alone.
     expect(result.green).toBe(
-      ["A1a", "A1b", "R", "A4a", "A4b", "A3"].includes(result.id) || result.id === "A2",
+      ["A1a", "A1b", "R", "A4a", "A4b", "A3", "C2"].includes(result.id) || result.id === "A2",
     );
   }
 });

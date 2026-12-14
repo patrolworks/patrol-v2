@@ -13,7 +13,15 @@
  */
 
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Manifest, negotiate, parseManifest } from "@patrolworks/contract";
@@ -24,6 +32,7 @@ import {
   DisabledRuntime,
   harnessFor,
   improvementCards,
+  LocalWorktree,
   loadPersonaBundle,
   loadRubric,
   openStore,
@@ -36,8 +45,9 @@ import {
   runReferenceCycle,
   verifyPersonaBundle,
 } from "@patrolworks/orchestrator";
-import { checkoutGitEnv, recordOptIn, systemClock } from "@patrolworks/platform";
-import { FakeEngine } from "@patrolworks/testing";
+import { run as runCli } from "@patrolworks/patrol";
+import { checkoutGitEnv, RealProcessPort, recordOptIn, systemClock } from "@patrolworks/platform";
+import { FakeEngine, StaticHarness } from "@patrolworks/testing";
 
 export type StepVerdict = {
   ok: boolean;
@@ -61,6 +71,97 @@ export type F2Step = {
 
 const red = (reason: string): Promise<StepVerdict> =>
   Promise.resolve({ ok: false, observed: "", negative: "", reason });
+
+/** Counts the loop's turns, so C2 observes the repair budget instead of inferring it from the card state. */
+class C2TurnCounter extends LocalWorktree {
+  turns = 0;
+
+  override async startTurn(...args: Parameters<LocalWorktree["startTurn"]>): Promise<void> {
+    this.turns += 1;
+    await super.startTurn(...args);
+  }
+}
+
+/**
+ * C2's demo: the real `patrol run` entry with the composition root's repair budget, against a permanent spec gate
+ * refusal. The fake harness omits the spec output on every turn, so no repair can succeed and the only bound on the
+ * turns is `maxRepairs`; the value is handed to the CLI exactly as `main.ts` hands it (`deps.run.rules`).
+ */
+async function c2Run(
+  maxRepairs: number,
+): Promise<{ turns: number; blocked: boolean; line: string }> {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "patrol-c2-")));
+  try {
+    const gitEnv = {
+      ...checkoutGitEnv(join(dir, "git-home")),
+      GIT_AUTHOR_NAME: "acceptance",
+      GIT_AUTHOR_EMAIL: "acceptance@example.invalid",
+      GIT_COMMITTER_NAME: "acceptance",
+      GIT_COMMITTER_EMAIL: "acceptance@example.invalid",
+    };
+    const git = (...argv: string[]): string => {
+      const done = Bun.spawnSync(["git", ...argv], {
+        stdout: "pipe",
+        stderr: "pipe",
+        env: gitEnv,
+      });
+      if (done.exitCode !== 0) throw new Error(`git ${argv[0] ?? "?"} failed`);
+      return done.stdout.toString().trim();
+    };
+    const repo = join(dir, "repo");
+    git("init", "-q", "-b", "main", repo);
+    writeFileSync(join(repo, "a.txt"), "a\n");
+    git("-C", repo, "add", "a.txt");
+    git("-C", repo, "commit", "-qm", "base");
+    const home = join(dir, "home");
+    recordOptIn(home, repo, git("-C", repo, "rev-list", "--max-parents=0", "HEAD"));
+    const harness = new StaticHarness(
+      "fake",
+      [process.execPath, join(import.meta.dir, "..", "test", "support", "fake-harness.ts")],
+      { PATROL_FAKE_MODE: "missing-output" },
+    );
+    const runtime = new C2TurnCounter({
+      home,
+      repo,
+      baseSha: git("-C", repo, "rev-parse", "HEAD"),
+      harness,
+      clock: systemClock,
+      process: new RealProcessPort(),
+      rootDir: join(dir, "worktrees"),
+      stopBudgetMs: 2_000,
+    });
+    const brief = join(dir, "brief.md");
+    writeFileSync(brief, "# Brief\n\nThe card must run end to end.\n");
+    const lines: string[] = [];
+    await runCli(["run", "c2", "--brief", brief], {
+      home,
+      cwd: repo,
+      version: "acceptance",
+      mode: "local-trusted",
+      sink: {
+        write(_stream: "stdout" | "stderr", text: string) {
+          lines.push(text);
+        },
+      },
+      run: {
+        harness,
+        runtime,
+        personaDir: join(import.meta.dir, "..", "content", "personas", "developer"),
+        storePath: join(dir, "state.db"),
+        forgeDir: join(dir, "forge.git"),
+        rubric: { categories: ["correctness"], sha256: "c".repeat(64) },
+        rules: { max_review_attempts: 2, maxRepairs },
+      },
+    });
+    return {
+      turns: runtime.turns,
+      blocked: lines.join("").includes("the card settled at blocked"),
+      line: lines.join("").trim().split("\n").at(-1) ?? "",
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 export const F2_STEPS: readonly F2Step[] = [
   {
@@ -631,10 +732,38 @@ export const F2_STEPS: readonly F2Step[] = [
     demo: "bun scripts/acceptance-f2.ts --step C2",
     expected: "`patrol run` with maxRepairs: 0 from the config performs 0 repair turns",
     negativeProof:
-      "near-miss 2 -> 2: a third repair turn fails the step (today even 0 passes: the value is dropped at apps/patrol/src/cli.ts:317)",
+      "near-miss maxRepairs 2: exactly 2 repair turns and the card blocks; a third repair turn fails the step",
     prerequisites:
-      "A0 (fix lands in its own PR; rule typed at apps/patrol/src/cli.ts:242, dropped at :315-318)",
-    check: () => red("red: maxRepairs never reaches runCard (carry-over, fix in its own PR)"),
+      "A0 (the fix lands in this PR; `apps/patrol/src/cli.ts` forwards `deps.run.rules.maxRepairs`)",
+    check: async () => {
+      const fail = (reason: string): StepVerdict => ({
+        ok: false,
+        observed: "",
+        negative: "",
+        reason,
+      });
+      try {
+        const zero = await c2Run(0);
+        if (zero.turns !== 1)
+          return fail(`red: maxRepairs 0 ran ${zero.turns} spec turn(s), 1 expected`);
+        if (!zero.blocked)
+          return fail("red: maxRepairs 0 did not block the card on the gate's refusal");
+        const two = await c2Run(2);
+        if (two.turns !== 3)
+          return fail(
+            `red: maxRepairs 2 ran ${two.turns} spec turn(s), 3 expected (1 + 2 repairs)`,
+          );
+        if (!two.blocked) return fail("red: the near-miss did not block after its two repairs");
+        return {
+          ok: true,
+          observed: `maxRepairs 0: ${zero.turns} spec turn, zero repairs, the card blocks (${zero.line})`,
+          negative: `near-miss maxRepairs 2: ${two.turns} turns, exactly 2 repairs, a third repair turn is refused and the card blocks`,
+          reason: "green: the configured repair budget reaches the loop through `patrol run`",
+        };
+      } catch (error) {
+        return fail(`red: the C2 demo failed (${String(error)})`);
+      }
+    },
   },
   {
     id: "C3",
