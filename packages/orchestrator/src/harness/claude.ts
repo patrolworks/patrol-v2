@@ -30,8 +30,8 @@ export type ClaudeAdapterOptions = {
 /** The result shape the kernel accepts for a stage; the prompt and the repair message use the same text. */
 export function resultShape(stage: TaskEnvelope["stage"]): string {
   return isReview(stage)
-    ? "scoreResult: schema_version 1, execution_id, stage, summary, observed_head_sha, inputs, status (scored|blocked), candidate, rubric_sha256, categories, findings"
-    : "producerResult: schema_version 1, execution_id, stage, summary, observed_head_sha, inputs, status (succeeded|blocked), outputs (an array of {kind, filename}), scope (an array)";
+    ? 'scoreResult: schema_version 1, execution_id, stage, summary, observed_head_sha, inputs, status (scored|blocked), candidate, rubric_sha256, categories {"<category>": {"score": 0-4, "evidence": "..."}}, findings [{"severity": "blocking|major|minor", "category": "<category>", "summary": "...", "location": null}]'
+    : 'producerResult: schema_version 1, execution_id, stage, summary, observed_head_sha, inputs, status (succeeded|blocked), outputs [{"kind": "<kind>", "filename": "<file>"}], scope ["..."]';
 }
 
 /** The stage contract the adapter's prompt carries; where it disagrees with the persona, it wins. */

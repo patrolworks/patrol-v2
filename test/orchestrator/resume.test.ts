@@ -78,7 +78,7 @@ function rig(stage: "spec" | "spec-review", brief: string, spec: string) {
     forge: new FakeForge(),
     ci: new FakeCi(),
     clock: systemClock,
-    rules: { handoff: "automatic", max_review_attempts: 1 },
+    rules: { handoff: "automatic", max_review_attempts: 1, maxRepairs: 0 },
     repo,
     profile: { name: "f1", sha256: "b".repeat(64) },
     rubric: { categories: ["correctness", "tests"], sha256: "c".repeat(64) },
