@@ -2,12 +2,14 @@
 
 import { z } from "zod";
 import { producerResultSchema, scoreResultSchema, taskEnvelopeSchema } from "./contracts.ts";
+import { improvementCardSchema } from "./improvement.ts";
 import { problemSchema } from "./problems.ts";
 
 export const SCHEMA_FILES = {
   "task.schema.json": taskEnvelopeSchema,
   "result.schema.json": z.union([producerResultSchema, scoreResultSchema]),
   "problems.schema.json": problemSchema,
+  "improvement-card.schema.json": improvementCardSchema,
 } as const;
 
 /** The committed text of each schema file: stable key order, two-space indent, trailing newline. */
