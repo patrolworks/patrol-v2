@@ -6,7 +6,7 @@ import { DisabledRuntime } from "../runtime/disabled.ts";
 import { LocalWorktree } from "../runtime/local-worktree.ts";
 import type { AgentRuntime } from "../runtime/port.ts";
 
-/** The environment the composition root reads: nothing else in the product touches `process.env` (A3). */
+/** The values the composition root reads from the operator's environment; nothing else here reads it (A3). */
 export type WiringEnv = {
   claudeBinary?: string | undefined;
   claudeTokenFile?: string | undefined;
