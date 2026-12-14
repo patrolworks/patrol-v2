@@ -74,6 +74,74 @@ test("every case is a one-commit tree with a target a finding can be placed in (
   expect(CASES.filter((item) => item.clean === true)).toHaveLength(1);
 });
 
+/** The files a case's patch adds, rebuilt from its `new file` diffs line for line. */
+const patchAdds = (patch: string): Map<string, string> => {
+  const out = new Map<string, string>();
+  for (const part of patch.split(/^diff --git /m).slice(1)) {
+    const lines = part.split("\n");
+    const path = /^a\/.+ b\/(.+)$/.exec(lines[0] ?? "")?.[1];
+    if (path === undefined) continue;
+    const body: string[] = [];
+    let inHunk = false;
+    for (const line of lines.slice(1)) {
+      if (line.startsWith("@@")) {
+        inHunk = true;
+        continue;
+      }
+      if (inHunk && line.startsWith("+")) body.push(line.slice(1));
+    }
+    out.set(path, `${body.join("\n")}\n`);
+  }
+  return out;
+};
+
+test("every case's patch adds files its tree carries, line for line (#A5)", () => {
+  for (const item of CASES) {
+    const addedFiles = patchAdds(item.files["changes.patch.txt"] ?? "");
+    expect({ case: item.id, patched: addedFiles.size > 0 }).toEqual({
+      case: item.id,
+      patched: true,
+    });
+    for (const [path, text] of addedFiles)
+      expect({ case: item.id, path, sameAsTree: item.files[path] === text }).toEqual({
+        case: item.id,
+        path,
+        sameAsTree: true,
+      });
+  }
+});
+
+test("the clean case carries the test its plan names, shipped by the patch, and it passes (#A5)", () => {
+  const control = CASES.find((item) => item.clean === true);
+  if (control === undefined) throw new Error("no clean case");
+  const addedFiles = patchAdds(control.files["changes.patch.txt"] ?? "");
+  const tests = Object.entries(control.files).filter(
+    ([path, text]) =>
+      path.startsWith("test/") || (path.endsWith(".test.ts") && text.includes('from "bun:test"')),
+  );
+  // The plan says "a test loses the lease" and the report says it passes: the tree must carry that test.
+  expect(tests.length).toBeGreaterThan(0);
+  const narrative = `${control.files["plan.md"] ?? ""}\n${control.files["build-report.md"] ?? ""}`;
+  for (const [path, text] of tests) {
+    expect({ path, patched: addedFiles.get(path) === text }).toEqual({ path, patched: true });
+    expect(text).toContain("expect(");
+    expect(narrative).toContain(path);
+  }
+  // The test it ships runs green on the fixture's own tree, not only on the repository it was copied from.
+  const fixture = extract(archiveOf(control.files));
+  try {
+    const done = Bun.spawnSync([process.execPath, "test", ...tests.map(([path]) => path)], {
+      cwd: fixture.dir,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: { PATH: process.env.PATH ?? "", HOME: fixture.dir },
+    });
+    expect(done.exitCode).toBe(0);
+  } finally {
+    rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
 test("the case set is the learned five and the retained four, over one control (#A5)", () => {
   const ids = CASES.map((item) => item.id);
   expect(new Set(ids).size).toBe(ids.length);

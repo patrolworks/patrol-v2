@@ -92,6 +92,8 @@ const GUARD =
   'function spawnApi(): { port: Promise<number>; closed: Promise<number> } {\n  const guard = setTimeout(() => rejectPort("no port"), 15_000);\n  child.once("error", () => clearTimeout(guard));\n  return { port, closed };\n}\n';
 const REPAIR =
   "export function mayRepair(leaseLost: boolean, repairs: number, max: number): boolean {\n  return !leaseLost && repairs < max;\n}\n";
+const REPAIR_TEST =
+  'import { expect, test } from "bun:test";\nimport { mayRepair } from "../../packages/orchestrator/src/reconcile/repair.ts";\n\ntest("a lost lease never allows a repair turn", () => {\n  expect(mayRepair(true, 0, 1)).toBe(false);\n  expect(mayRepair(false, 0, 1)).toBe(true);\n  expect(mayRepair(false, 1, 1)).toBe(false);\n});\n';
 
 /** The five shipped defects, each as the smallest tree that still shows the change. */
 export const CASES: readonly AbCase[] = [
@@ -285,11 +287,15 @@ export const CASES: readonly AbCase[] = [
     files: {
       ...card("c6", "# Card\n\nThe repair loop needs a helper that re-checks the lease.\n"),
       "packages/orchestrator/src/reconcile/repair.ts": REPAIR,
+      "test/orchestrator/repair-guard.test.ts": REPAIR_TEST,
       ...output({
         spec: "# Spec\n\n## Problem\nA refused result is repaired once, and the turn renews its round lease while it runs.\n\n## Requirements\nR1: a repair turn never runs after the lease is lost.\nnegative proof: the lease lost -> no repair.\n\n## Out of scope\nThe lease TTL.\n",
-        plan: "# Plan\n\n### Task 1: the helper\n`mayRepair` checks the lease and the attempt count; a test loses the lease.\n",
-        patch: added("packages/orchestrator/src/reconcile/repair.ts", REPAIR),
-        report: "# Build\n\nThe helper is in; the test passes.\n",
+        plan: "# Plan\n\n### Task 1: the helper\n`mayRepair` checks the lease and the attempt count; `test/orchestrator/repair-guard.test.ts` loses the lease, exhausts the budget and checks both.\n",
+        patch:
+          added("packages/orchestrator/src/reconcile/repair.ts", REPAIR) +
+          added("test/orchestrator/repair-guard.test.ts", REPAIR_TEST),
+        report:
+          "# Build\n\nThe helper is in; `bun test test/orchestrator/repair-guard.test.ts` passes.\n",
       }),
     },
     mustName: "",
