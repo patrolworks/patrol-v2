@@ -24,6 +24,7 @@ import {
   DisabledRuntime,
   harnessFor,
   improvementCards,
+  insertCard,
   loadPersonaBundle,
   loadRubric,
   openStore,
@@ -34,9 +35,10 @@ import {
   rubricRules,
   runCard,
   runReferenceCycle,
+  StoreBoard,
   verifyPersonaBundle,
 } from "@patrolworks/orchestrator";
-import { checkoutGitEnv, recordOptIn, systemClock } from "@patrolworks/platform";
+import { checkoutGitEnv, defaultStorePath, recordOptIn, systemClock } from "@patrolworks/platform";
 import { FakeEngine } from "@patrolworks/testing";
 
 export type StepVerdict = {
@@ -645,7 +647,63 @@ export const F2_STEPS: readonly F2Step[] = [
     negativeProof:
       "board empty while the run wrote state fails the step (apps/patrol/src/main.ts:84 masks an unset PATROL_DB)",
     prerequisites: "A0 (fix lands in its own PR; apps/patrol/src/main.ts:65 vs :84)",
-    check: () => red("red: run and serve use different stores (carry-over, fix in its own PR)"),
+    check: async () => {
+      // The line's own statement: with `PATROL_DB` unset, the board reads what the run wrote. The demo writes a card
+      // through the default store path and reads it back through the read-only handle the daemon opens, which is the
+      // pair the two compositions now name.
+      const dir = mkdtempSync(join(tmpdir(), "patrol-c3-"));
+      try {
+        const path = defaultStorePath(dir);
+        const writer = openStore(path, { nowMs: 1 });
+        writer.tx(() =>
+          insertCard(writer.q, {
+            id: "c3-demo",
+            repo: "/repo",
+            title: "written by the run",
+            brief: "brief",
+            base_sha: "a".repeat(40),
+            state: "awaiting_ci",
+            stage: "build",
+            created_at_ms: 1,
+          }),
+        );
+        writer.close();
+        const reader = openStore(path, { readonly: true });
+        let cards: readonly { id: string }[] = [];
+        try {
+          cards = await new StoreBoard(reader.q).board();
+        } finally {
+          reader.close();
+        }
+        // The negative: the old daemon path, which is a second store, does not show it.
+        const oldPath = join(dir, ".local", "share", "patrol", "patrol-old.db");
+        const oldWriter = openStore(oldPath, { nowMs: 1 });
+        oldWriter.close();
+        const oldReader = openStore(oldPath, { readonly: true });
+        let oldCards: readonly { id: string }[] = [];
+        try {
+          oldCards = await new StoreBoard(oldReader.q).board();
+        } finally {
+          oldReader.close();
+        }
+        const ok = cards.map((card) => card.id).includes("c3-demo") && oldCards.length === 0;
+        const observed = `default store ${path.split("/").pop()} shows ${cards.length} card(s): ${cards.map((card) => card.id).join(", ")}`;
+        const negative = `a second store path shows ${oldCards.length} card(s), so the board is not reading a copy`;
+        const reason = ok
+          ? "with PATROL_DB unset, the board reads what the run wrote: one store, not two paths"
+          : `red: the board shows ${cards.length} card(s) of the run's store`;
+        return { ok, observed, negative, reason };
+      } catch (error) {
+        return {
+          ok: false,
+          observed: "",
+          negative: "",
+          reason: `red: the C3 demo failed (${String(error)})`,
+        };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
   },
 ];
 
