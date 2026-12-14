@@ -191,6 +191,177 @@ function spawnWithoutEnv(text: string): boolean {
   return false;
 }
 
+const NAMESPACE_CHILD =
+  /import\s+\*\s+as\s+[A-Za-z_$][\w$]*\s+from\s+["'](?:node:)?child_process["']/;
+
+/**
+ * A4 (#60): `import * as cp from "node:child_process"` puts every spawn behind an alias (`cp.execFileSync(…)`), which
+ * the env check cannot see. Product code imports the entry point it uses, by name.
+ */
+export function assertNoChildProcessNamespace(root: string): string[] {
+  const { files, errors } = productFiles(root);
+  return [
+    ...errors,
+    ...files
+      .filter(({ text }) => NAMESPACE_CHILD.test(text))
+      .map(({ path }) => `${path}: node:child_process namespace import`),
+  ];
+}
+
+/** The file without its comments: a name mentioned in prose is neither a use nor a definition (#79). */
+function withoutComments(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+}
+
+const GIT_ARGS = /\[\s*["']git["']/;
+const SPAWN_ANY =
+  /(?<![\w.])(?:execFile|execFileSync|exec|execSync|spawn|spawnSync|fork)\s*\(|Bun\.(?:spawn|spawnSync)\s*\(/g;
+/** The env a git call may carry: the shared helper, an identifier, or a spread of one. A literal is the failure. */
+const ENV_VALUE = /env\s*:\s*(?<value>\{[^}]*\}|[A-Za-z_$][\w$.]*(?:\([^)]*\))?)/;
+const ENV_SHORTHAND = /[{,]\s*env\s*[,}]/;
+const ENV_OK =
+  /^(?:checkoutGitEnv\s*\(|[A-Za-z_$][\w$.]*\s*\([^)]*\)\s*$|[A-Za-z_$][\w$.]*\s*$|\{\s*\.\.\.\s*[A-Za-z_$][\w$.]*\s*\})/;
+/** The hermetic env is defined once (trust.ts) and copied with additions (the harness's git flags are the exception). */
+const ENV_DEFINERS = new Set([
+  "packages/platform/src/trust.ts",
+  "packages/orchestrator/src/harness/claude.ts",
+]);
+const ENV_FLAG = /GIT_CONFIG_(?:GLOBAL|NOSYSTEM)\s*:/;
+
+/**
+ * The value an identifier is bound to in this file (`const env = …` or `const env = (…) => …`), or null. Used to
+ * resolve an `env: env` that is really a literal the file assembles (#79's residue).
+ */
+function bindingOf(text: string, name: string, before: number): string | null {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`(?:const|let|var)\\s+${escaped}\\s*(?::[^=]+)?=\\s*`, "g");
+  // The LAST binding before the call: a file with two `env`s is decided on the one this call can see (#80 R2).
+  let found: RegExpExecArray | null = null;
+  for (const match of text.matchAll(pattern)) {
+    if ((match.index ?? 0) >= before) break;
+    found = match as RegExpExecArray;
+  }
+  if (found === null) return null;
+  const at = (found.index ?? 0) + found[0].length;
+  return text.slice(at, at + 400);
+}
+
+/**
+ * True when a call to `name` may stand as an env: `checkoutGitEnv` itself, an imported helper (the doc names that
+ * limit), or a helper this file defines whose body carries the shared env or a spread of it (#80 R1, #81).
+ */
+function callIsHeld(text: string, name: string): boolean {
+  if (name === "checkoutGitEnv") return true;
+  const body = helperBodyOf(text, name);
+  if (body === null) return true;
+  return /checkoutGitEnv\s*\(|\{\s*\.\.\.\s*[A-Za-z_$]/.test(body);
+}
+
+/** A helper defined in this file, by name: its body, or null when the name is imported (the doc names that limit). */
+function helperBodyOf(text: string, name: string): string | null {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const fn = new RegExp(`function\\s+${escaped}\\s*\\(`).exec(text);
+  if (fn !== null)
+    return text.slice((fn.index ?? 0) + fn[0].length, (fn.index ?? 0) + fn[0].length + 600);
+  const bound = bindingOf(text, name, text.length);
+  if (bound === null || !/^\s*\(|^\s*[A-Za-z_$][\w$]*\s*=>/.test(bound)) return null;
+  return bound;
+}
+
+/**
+ * A7: every git spawn in the product runs under `checkoutGitEnv`, decided **per call**: its `env:` is the helper, an
+ * identifier, or a spread of one — never a literal the file assembles (the review's R1 on #78: a file-level rule
+ * excused `reconcile/git.ts`, which had a second definition of the env and lost `GIT_TERMINAL_PROMPT`). A second
+ * definition of the hermetic env anywhere but `trust.ts` (and the harness's documented git flags) is a violation too.
+ * A call to a helper the file defines is held to the shared env; a helper that comes from an import is accepted — the
+ * limit of a text guard, named rather than hidden.
+ */
+export function assertGitEnv(root: string): string[] {
+  const { files, errors } = productFiles(root);
+  const out = [...errors];
+  for (const { path, text } of files) {
+    if (ENV_FLAG.test(text) && !ENV_DEFINERS.has(path))
+      out.push(`${path}: a second definition of the git environment`);
+    for (const match of text.matchAll(SPAWN_ANY)) {
+      const openAt = (match.index ?? 0) + match[0].length - 1;
+      const region = callRegion(text, openAt);
+      if (!GIT_ARGS.test(region)) continue;
+      const value = ENV_VALUE.exec(region)?.groups?.value?.trim() ?? "";
+      // A shorthand `env,` in the options object is the caller's own identifier: accepted, as is a spread of one —
+      // unless the identifier is bound to a literal this file assembles, which is the residue #79 names.
+      const name = /^[A-Za-z_$][\w$.]*$/.test(value)
+        ? value
+        : ENV_SHORTHAND.test(region)
+          ? "env"
+          : "";
+      // A call to a helper this file defines is held to the shared env; an imported helper is accepted, and the doc
+      // says so — that is the limit of what a text guard can see (#80 R1).
+      const called = /^(?<fn>[A-Za-z_$][\w$.]*)\s*\(/.exec(value)?.groups?.fn ?? "";
+      if (called !== "") {
+        if (!callIsHeld(text, called)) out.push(`${path}: git spawn without checkoutGitEnv`);
+        continue;
+      }
+      if (name !== "") {
+        const bound = bindingOf(text, name, match.index ?? 0);
+        if (bound === null) continue;
+        // The binding is the shared helper, a call to one, a spread of either, or another identifier it names — and a
+        // call is held to the same rule as a call at the spawn, which is the form #81 named.
+        const boundCall = /^\s*(?<fn>[A-Za-z_$][\w$.]*)\s*\(/.exec(bound)?.groups?.fn ?? "";
+        if (boundCall !== "") {
+          if (!callIsHeld(text, boundCall)) out.push(`${path}: git spawn without checkoutGitEnv`);
+          continue;
+        }
+        if (/^\s*\{?\s*\.\.\.\s*(?:checkoutGitEnv\s*\(|[A-Za-z_$][\w$.]*)/.test(bound)) continue;
+        if (/^\s*[A-Za-z_$][\w$.]*\s*(?:;|\n|$)/.test(bound)) continue;
+        out.push(`${path}: git spawn without checkoutGitEnv`);
+        continue;
+      }
+      if (value === "" || !ENV_OK.test(value))
+        out.push(`${path}: git spawn without checkoutGitEnv`);
+    }
+  }
+  return out;
+}
+
+const READ_ANY = /(?<![\w.])(?:readFileSync|readFile|open|openSync)\s*\(|Bun\.file\s*\(/g;
+const SECRET_LITERAL = /["'][^"']*(?:secret|token|credential)[^"']*["']/i;
+/** The cross-line shape: a name bound to a secret-looking literal above the read. */
+const SECRET_ASSIGN =
+  /(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*(?::[^=]+)?=\s*[^\n]*["'`][^"'`]*(?:secret|token|credential)[^"'`]*["'`]/i;
+const PRIVATE_READERS = new Set([
+  "packages/platform/src/private.ts",
+  "packages/platform/src/secrets.ts",
+]);
+
+/**
+ * A7: a product file that reads a **secret-looking path literal** goes through `readPrivateFile` (one `O_NOFOLLOW` open,
+ * `fstat` on the descriptor). Decided per call: the read API and the literal in the same call, or in the two lines above
+ * it — the documented limit of the cross-line shape — so a path built further up, or a `tokenizerPath` field, does not
+ * trip it, and `Bun.file`/`openSync` do not slip past it (#78 R2, #79).
+ */
+export function assertPrivateRead(root: string): string[] {
+  const { files, errors } = productFiles(root);
+  const out = [...errors];
+  for (const { path, text } of files) {
+    if (PRIVATE_READERS.has(path)) continue;
+    // An import or a call, never a mention in a comment (#79).
+    if (/readPrivateFile/.test(withoutComments(text))) continue;
+    const lines = text.split("\n");
+    for (const match of text.matchAll(READ_ANY)) {
+      const openAt = (match.index ?? 0) + match[0].length - 1;
+      const region = callRegion(text, openAt);
+      // The literal may sit on the line that builds the path, up to two lines above the read (#79's cross-line shape).
+      const lineAt = text.slice(0, match.index ?? 0).split("\n").length - 1;
+      const near = lines.slice(Math.max(0, lineAt - 2), lineAt + 1).join("\n");
+      if (SECRET_LITERAL.test(region) || SECRET_ASSIGN.test(near)) {
+        out.push(`${path}: private file read without readPrivateFile`);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 /** A4: no product code spreads the operator environment into a child, and no spawn omits its env. */
 export function assertNoSpread(root: string): string[] {
   const { files, errors } = productFiles(root);
@@ -387,6 +558,21 @@ export function assertImportDirection(root: string): string[] {
         out.push(`${path}: platform imports ${target.name}`);
       if (owner.name !== "testing" && target.kind === "package" && target.name === "testing")
         out.push(`${path}: product code imports the testing package`);
+      // The contract is standalone: it imports no Patrol package, and the platform never imports it (ADR 0002).
+      if (
+        owner.kind === "package" &&
+        owner.name === "contract" &&
+        target.kind === "package" &&
+        target.name !== "contract"
+      )
+        out.push(`${path}: contract imports ${target.name}`);
+      if (
+        owner.kind === "package" &&
+        owner.name === "platform" &&
+        target.kind === "package" &&
+        target.name === "contract"
+      )
+        out.push(`${path}: platform imports contract`);
     }
   }
   return out;

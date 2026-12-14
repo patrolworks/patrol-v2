@@ -1,5 +1,6 @@
 import type { GatePolicy, Rules } from "@patrolworks/kernel";
 import type { Clock } from "@patrolworks/platform";
+import type { HarnessAdapter } from "../harness/port.ts";
 import type { AgentRuntime } from "../runtime/port.ts";
 import type { Store } from "../store/db.ts";
 import { ReconcileError } from "./errors.ts";
@@ -17,9 +18,10 @@ export type LoopDeps = {
   /** The one repository of F1; a card's `repo` must equal it (the opt-in binds the path). */
   repo: string;
   profile: { name: string; sha256: string };
-  rubric: { categories: readonly string[]; sha256: string };
-  /** The harness argv the runtime starts for a producer or a review turn. */
-  harness: readonly string[];
+  /** The verified rubric: the keys and the bare digest, plus the whole document the reviewer reads. */
+  rubric: { categories: readonly string[]; sha256: string; document?: unknown };
+  /** The harness adapter that builds one turn's command (the adapter's env carries the credential). */
+  harness: HarnessAdapter;
   /** The operator HOME the git commit environment uses; never written. */
   home: string;
   gatePolicy?: GatePolicy;

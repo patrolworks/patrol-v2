@@ -1,0 +1,30 @@
+name: engine
+on:
+  pull_request:
+    paths:
+      - "packages/platform/src/engine/**"
+      - "packages/contract/**"
+      - "packages/orchestrator/src/extension/**"
+      - "packages/testing/src/engine-contract.ts"
+      - "packages/testing/src/fakes/engine.ts"
+      - "test/engine/**"
+      - "test/support/reference-extension/**"
+      - ".github/workflows/ci-engine.yml"
+permissions:
+  contents: read
+concurrency:
+  group: engine-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.0
+      - run: docker info >/dev/null
+      - run: bun install --frozen-lockfile
+      - run: PATROL_DOCKER=1 bun test test/engine/docker.test.ts

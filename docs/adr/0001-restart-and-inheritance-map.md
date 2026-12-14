@@ -74,6 +74,7 @@ file by file.
 | --- | --- | --- |
 | contract | F2 | the external extension interface; the v0 0.0.5 contract criteria are its starting brief |
 | content/personas | F1, F2 | the developer persona lands at F1 as new content (canonical digest below); the v0 reviewer persona and the omni plugin `plugins/patrol-workflow` land at F2, as content with its own version |
+| content/rubrics | F2 | the one review rubric for the three stages (brief R): the four keys, the 0-4 scale and the canonical digest |
 | orchestrator | F1, F2 | new at F1: the local Git forge helper (bare-repo publish under one conditional lease) and the persona bundle digest; the store, board port and reconcile land F1a/F1b onward |
 
 ## The map
@@ -240,19 +241,19 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `contract/database/migrate.ts:1-37` | do not bring | - | - | the shared PostgreSQL convention; the core is SQLite and extensions keep their own databases |
 | `contract/database/testing.ts:1-32` | do not bring | - | - | the shared PostgreSQL convention; the core is SQLite and extensions keep their own databases |
 | `contract/database/version:1-1` | do not bring | - | - | the shared PostgreSQL convention; the core is SQLite and extensions keep their own databases |
-| `contract/module/README.md:1-55` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/example.json:1-71` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/fakes/consumer/patrol.module.json:1-42` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/fakes/fake.ts:1-76` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/fakes/fakes.test.ts:1-56` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/fakes/index.ts:1-25` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/fakes/provider-scoped/patrol.module.json:1-45` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/fakes/provider-static/patrol.module.json:1-48` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/invalid.example.json:1-26` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/manifest.test.ts:1-68` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/manifest.ts:1-295` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/module.schema.json:1-299` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/version:1-1` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
+| `contract/module/README.md:1-55` | rewrite | contract | F2 | the manifest doc of ADR 0005; the backend install/health sections are dropped |
+| `contract/module/example.json:1-71` | rewrite | contract | F2 | a strict extension manifest (offers/uses); services/health/listen are dropped |
+| `contract/module/fakes/consumer/patrol.module.json:1-42` | rewrite | contract | F2 | a consumer fixture manifest (uses, local names, kinds) |
+| `contract/module/fakes/fake.ts:1-76` | rewrite | contract | F2 | the fixture/negotiation fake; no backend module |
+| `contract/module/fakes/fakes.test.ts:1-56` | rewrite | contract | F2 | the negotiation table over the fixtures |
+| `contract/module/fakes/index.ts:1-25` | rewrite | contract | F2 | the fixture exports |
+| `contract/module/fakes/provider-scoped/patrol.module.json:1-45` | rewrite | contract | F2 | a scoped provider offer fixture |
+| `contract/module/fakes/provider-static/patrol.module.json:1-48` | rewrite | contract | F2 | a static provider offer fixture |
+| `contract/module/invalid.example.json:1-26` | rewrite | contract | F2 | the closed-parse refusal fixtures (unknown key, extension id, bad version/kind) |
+| `contract/module/manifest.test.ts:1-68` | rewrite | contract | F2 | the closed parse, version and extension-id refusals |
+| `contract/module/manifest.ts:1-295` | rewrite | contract | F2 | the closed Zod parser; the backend health/services/listen/database/lifecycle fields are dropped |
+| `contract/module/module.schema.json:1-299` | rewrite | contract | F2 | the Zod parser is the schema; the backend JSON schema is dropped with the reason above; the version refusal stays |
+| `contract/module/version:1-1` | rewrite | contract | F2 | the contract package semver and the version-refusal test |
 | `contract/redact/redact.test.ts:1-367` | rewrite | platform | F0 | the redaction cases; the secret-check cases are gitleaks with the v0 rules |
 | `contract/redact/redact.ts:1-235` | port | platform | F0 | the family redaction policy, behind the v0 redacting logger |
 | `contract/redact/version:1-1` | port | platform | F0 | the family redaction policy, behind the v0 redacting logger |
@@ -613,27 +614,27 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/testing/src/world.ts:1-352` | rewrite | testing | F1, F4, F7 | subset at F1: the local world on SQLite with the fake runtime and the local forge; the GitHub fake and the publisher at F4, memory and context at F7; the PostgreSQL helper is not brought |
 | `patrol.lock.json:1-7` | rewrite | platform | F1 | the pinned harness versions, read with the configuration |
 | `patrol.module.json:1-80` | do not bring | omni | - | omni's own module manifest, in its repository |
-| `plugins/patrol-workflow/agents/analyst/AGENTS.md:1-26` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/agents/architect/AGENTS.md:1-27` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/agents/architecture-reviewer/AGENTS.md:1-35` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/agents/code-reviewer/AGENTS.md:1-35` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/agents/developer/AGENTS.md:1-30` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
+| `plugins/patrol-workflow/agents/analyst/AGENTS.md:1-26` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/agents/architect/AGENTS.md:1-27` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/agents/architecture-reviewer/AGENTS.md:1-35` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/agents/code-reviewer/AGENTS.md:1-35` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/agents/developer/AGENTS.md:1-30` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
 | `plugins/patrol-workflow/agents/scout/AGENTS.md:1-41` | port | content/personas | F2 | the scout persona of the improvement card |
-| `plugins/patrol-workflow/agents/spec-reviewer/AGENTS.md:1-35` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/plugin.json:1-35` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/architecture-review/SKILL.md:1-16` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/code-review/SKILL.md:1-16` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/evidence/SKILL.md:1-18` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/implementation/SKILL.md:1-23` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/improvement-triage/SKILL.md:1-16` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/planning/SKILL.md:1-17` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/repository-conventions/SKILL.md:1-34` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/spec-review/SKILL.md:1-16` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/specification/SKILL.md:1-17` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/test-strategy/SKILL.md:1-40` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `rubrics/build.yaml:1-26` | port | content/personas | F3 | rubrics as content, intact |
-| `rubrics/plan.yaml:1-32` | port | content/personas | F3 | rubrics as content, intact |
-| `rubrics/spec.yaml:1-33` | port | content/personas | F3 | rubrics as content, intact |
+| `plugins/patrol-workflow/agents/spec-reviewer/AGENTS.md:1-35` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/plugin.json:1-35` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/architecture-review/SKILL.md:1-16` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/code-review/SKILL.md:1-16` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/evidence/SKILL.md:1-18` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/implementation/SKILL.md:1-23` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/improvement-triage/SKILL.md:1-16` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/planning/SKILL.md:1-17` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/repository-conventions/SKILL.md:1-34` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/spec-review/SKILL.md:1-16` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/specification/SKILL.md:1-17` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/test-strategy/SKILL.md:1-40` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `rubrics/build.yaml:1-26` | rewrite | content/rubrics | F2, F3 | F2: one review rubric for the three stages; F3: per-stage rubrics and floors |
+| `rubrics/plan.yaml:1-32` | rewrite | content/rubrics | F2, F3 | F2: one review rubric for the three stages; F3: per-stage rubrics and floors |
+| `rubrics/spec.yaml:1-33` | rewrite | content/rubrics | F2, F3 | F2: one review rubric for the three stages; F3: per-stage rubrics and floors |
 | `schemas/result.schema.json:1-314` | port | kernel | F1 | the task and result schemas of a turn |
 | `schemas/task.schema.json:1-165` | port | kernel | F1 | the task and result schemas of a turn |
 | `scripts/check-secrets.ts:1-32` | do not bring | - | - | replaced by gitleaks with the v0 rules |
@@ -669,3 +670,46 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `scripts/secrets.ts:1-72` | do not bring | - | - | v0's src/secrets.ts is the source (A6) |
 | `tsconfig.base.json:1-19` | do not bring | - | - | tooling; v0's tooling is the base |
 | `tsconfig.json:1-7` | do not bring | - | - | tooling; v0's tooling is the base |
+
+## The A4a disposition (F2)
+
+The 13 `contract/module` rows above were decided in A4a: the predecessor's backend-module manifest is **evidence**
+only. Its strict-parse style, its version refusal and its fixture-driven tests survive in
+`packages/contract` (`@patrolworks/contract`); the deployable backend fields (`health`, `services`, `listen`,
+`database`, `lifecycle`) do not become extension fields. The telemetry envelope has **no source file at the pins**
+(the #56 finding): it is specified by ADR 0005 and the F7 design note, never by a `contract/module` file.
+
+## The A4b disposition (F2)
+
+The engine port lands in `platform` (`src/engine/port.ts`) with the fake and the shared contract in `testing`, the
+Docker adapter and the Apple skeleton; the reference extension is the local OCI layout under
+`test/support/reference-extension`, and the reference cycle lives in `orchestrator` (the engine never imports the
+contract). The Docker job is path-filtered (`ci-engine.yml`); the Apple suite is `workflow_dispatch` on a maintainer
+SHA, a dedicated runner/user/namespace, the self-test in the first 30 s and no prune (`docs/runbooks/apple-engine.md`).
+The predecessor rows (`contract/runtime/*`, `src/engine/*`, `test/engine/*`) keep the v1.1 (namespaces, secrets by env
+file); the newer behaviour wins per case. After two review rounds or 2x the estimate, the ADR amendment moves the
+remaining real-engine hardening (the Apple suite run, the layout promotion) to F3.
+
+## The R disposition (F2)
+
+The three per-stage v0 rubrics (`rubrics/spec.yaml`, `plan.yaml`, `build.yaml`) land at F2 as **one** review rubric in
+`content/rubrics/review`: the four keys `correctness`, `tests`, `scope`, `safety`, one line per review stage and the
+same 0-4 scale, digest-pinned (bare hex, canonical JSON, `stableStringify`) and written whole into
+`.patrol/rubric.json` so the reviewer reads the criteria, not only the names. The kernel's scale is the worst finding
+in a key: blocking caps at 1, major at 2, minor at 3, none is 4, and 0 is the reviewer's declaration that the artifact
+is absent (still a blocking finding with a location). Per-stage rubrics and the rubric floors stay F3. The seeded
+candidate (`test/support/rubric/seeded.ts`) is the rubric's own sanity reference, not the A/B held-out set.
+
+## The A5 bundle (F2)
+
+The four roles land as digest-pinned content: the **spec** persona (`patrol-workflow/agents/analyst.md`) writes the
+seven sections (Problem, Contract impact, Requirements with the near-miss negative proof, Demo, Prerequisites, Budget
+and cap, Out of scope) and carries the S1-S6 lessons; the **plan** persona (`architect.md`) writes the six sections
+(Seams, Flow, Tasks, Failure modes, Runtime/env/deadline, Risks and the cut line) and carries P1-P6; the **build**
+persona (`content/personas/developer`) carries the result-shape, one-git-environment, lease and red-first lessons; the
+**review** persona (`content/personas/reviewer`) reads the rubric as data and scores each key by its worst finding,
+with every finding located. The F1 examples live in the `specification` and `planning` skills, and the gate lint
+writes a spec and a plan to those sections through `specGates`/`planGates`. The A/B runner is
+`test/support/ab/runner.ts` (the sixty-call plan, the blind order, the per-case catch over three runs and the
+registered threshold), and `scripts/ab-report.ts` is the operator's run (`docs/runbooks/a5-ab.md`): arm A is the frozen
+baseline reviewer, arm B the bundle's, and the report records the digests, the outcome and the verdict.

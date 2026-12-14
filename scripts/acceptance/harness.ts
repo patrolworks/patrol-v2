@@ -1,15 +1,8 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { type TaskEnvelope, taskEnvelopeSchema } from "@patrolworks/kernel";
 import {
+  buildRunEvidence,
   type Clock,
   checkoutGitEnv,
   checkoutOf,
@@ -20,16 +13,22 @@ import {
   type RunEvidence,
   readTrust,
   redact as redactSecrets,
-  validateEvidence,
+  writeRunEvidence,
 } from "@patrolworks/platform";
+
+// The artifact builder is the product's, so the instrument and `patrol run` write the same one (#42).
+export { buildRunEvidence, writeRunEvidence } from "@patrolworks/platform";
+
+// Only the package's public surface: the acceptance instrument is a consumer, never a second entry into internals (#42).
 import {
   initLocalForge,
+  LocalWorktree,
   publishToLocalForge,
   readLocalForgeRef,
-} from "../../packages/orchestrator/src/forge.ts";
-import { verifyPersonaBundle } from "../../packages/orchestrator/src/persona.ts";
-import { LocalWorktree } from "../../packages/orchestrator/src/runtime/local-worktree.ts";
-import type { TurnRequest } from "../../packages/orchestrator/src/runtime/port.ts";
+  type TurnRequest,
+  verifyPersonaBundle,
+} from "@patrolworks/orchestrator";
+import { StaticHarness } from "@patrolworks/testing";
 
 /**
  * The F1d final-acceptance preparation harness (scripts, not product API): it proves the mechanics the real
@@ -39,68 +38,6 @@ import type { TurnRequest } from "../../packages/orchestrator/src/runtime/port.t
  * the Claude adapter) swaps only the harness argv; every gate here stays. The gate named `kill-resume` is
  * reserved for that run: this preparation stops a turn orderly and never reattaches by dispatch key.
  */
-
-export type RunEvidenceInput = {
-  cardId: string;
-  baseSha: string;
-  headSha: string;
-  gates: readonly EvidenceGate[];
-  harnessName: string;
-  harnessVersion: string;
-  personaName: string;
-  personaDigest: string;
-  startedAtMs: number;
-  finishedAtMs: number;
-};
-
-export type BuildRunEvidence =
-  | { kind: "ok"; evidence: RunEvidence }
-  | { kind: "invalid"; errors: string[] };
-
-const iso = (ms: number): string => new Date(ms).toISOString();
-
-/** Builds one run-kind evidence object and proves it against the closed v1 schema before anything is written. */
-export function buildRunEvidence(input: RunEvidenceInput): BuildRunEvidence {
-  const evidence: RunEvidence = {
-    schema: 1,
-    kind: "run",
-    mode: "local-trusted",
-    runtime: "local-worktree",
-    card_id: input.cardId,
-    base_sha: input.baseSha,
-    head_sha: input.headSha,
-    gates: input.gates.map((gate) => ({ name: gate.name, verdict: gate.verdict })),
-    harness: { name: input.harnessName, version: input.harnessVersion },
-    persona: { name: input.personaName, digest: input.personaDigest },
-    started_at: iso(input.startedAtMs),
-    finished_at: iso(input.finishedAtMs),
-    duration_ms: Math.max(0, input.finishedAtMs - input.startedAtMs),
-  };
-  const errors = validateEvidence(evidence);
-  return errors.length === 0 ? { kind: "ok", evidence } : { kind: "invalid", errors };
-}
-
-export type WriteRunEvidence =
-  | { kind: "ok" }
-  | { kind: "invalid"; errors: string[] }
-  | { kind: "failure"; reason: string };
-
-/** Writes the evidence as curated JSON (0600): validated first, so an invalid object never reaches disk. */
-export async function writeRunEvidence(
-  path: string,
-  evidence: RunEvidence,
-): Promise<WriteRunEvidence> {
-  const errors = validateEvidence(evidence);
-  if (errors.length > 0) return { kind: "invalid", errors };
-  try {
-    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-    writeFileSync(path, `${JSON.stringify(evidence, null, 2)}\n`, { mode: 0o600 });
-    return { kind: "ok" };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return { kind: "failure", reason: message };
-  }
-}
 
 export interface AcceptanceDeps {
   /** Operator home holding the opt-in record. The harness only reads it; it never writes the record. */
@@ -267,6 +204,7 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
   let personaName = "unknown";
   let personaDigest = ZERO_DIGEST;
   let personaOk = false;
+  let noRemotesOk = false;
   let baseSha = "";
   let headSha: string | null = null;
   const killedPids: number[] = [];
@@ -304,6 +242,23 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     baseCause = errorReason(error);
   }
 
+  // Gate 1b: the resolved target has no remotes (A21). A turn runs as the operator; a git/ssh remote would
+  // read ~/.ssh outside the sandbox HOME, so the pre-check refuses before any worktree or turn.
+  let remotes: string[] = [];
+  try {
+    const text = gitText(topLevel, ["remote"], deps.operatorHome);
+    remotes = text === "" ? [] : text.split("\n").filter((name) => name !== "");
+  } catch (error) {
+    noRemotesOk = gate("no-remotes", false, errorReason(error));
+    remotes = [];
+  }
+  if (gates.every((entry) => entry.name !== "no-remotes"))
+    noRemotesOk = gate(
+      "no-remotes",
+      remotes.length === 0,
+      remotes.length === 0 ? undefined : `the target repository has remotes: ${remotes.join(", ")}`,
+    );
+
   // The work root setup is a leg-internal step (audit #51): a failure here fails the runtime legs typed
   // below instead of throwing past every gate. Each run gets its own subdir (audit #54), so a reused
   // work root with leftovers from an earlier run cannot fail this run's no-orphans verdict.
@@ -321,7 +276,9 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     home: deps.operatorHome,
     repo: topLevel,
     baseSha,
-    harness: { argv: [process.execPath, stubPath], env: { PATROL_ACCEPTANCE_MODE: "commit" } },
+    harness: new StaticHarness("acceptance", [process.execPath, stubPath], {
+      PATROL_ACCEPTANCE_MODE: "commit",
+    }),
     clock: deps.clock,
     process: deps.process,
     rootDir: effectiveRoot,
@@ -422,7 +379,12 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
       baseSha,
       env: { PATROL_ACCEPTANCE_MODE: deps.longMode ?? "long" },
     });
-    await runtime.startTurn(stopName, stopName, [process.execPath, stubPath], deadlineMs);
+    await runtime.startTurn(
+      stopName,
+      stopName,
+      { argv: [process.execPath, stubPath], env: { PATROL_ACCEPTANCE_MODE: "commit" } },
+      deadlineMs,
+    );
     const pidsPath = join(effectiveRoot, stopName, ".patrol/pids.json");
     const waitUntil = deps.clock.now() + 15_000;
     let pids: { pid: number; child: number | null } | null = null;
@@ -457,7 +419,15 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
   } catch (error) {
     gate("group-stop", false, errorReason(error));
   } finally {
-    await runtime.destroy(stopName).catch(() => undefined);
+    // The teardown's own failure is part of the report, never swallowed: a destroy that throws leaves a sandbox the
+    // operator must know about (#41).
+    try {
+      await runtime.destroy(stopName);
+    } catch (error) {
+      // A second destroy of a sandbox the leg already removed is not a failure; one that leaves the directory is.
+      if (existsSync(join(effectiveRoot, stopName)))
+        gate("group-stop-teardown", false, `destroy failed: ${errorReason(error)}`);
+    }
   }
 
   // Gate 6: no orphans — stopped pids stay dead and no sandbox directory survives under the work root.
@@ -491,6 +461,7 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     });
   const proven =
     personaOk &&
+    noRemotesOk &&
     rootCommit !== "" &&
     SHA40.test(baseSha) &&
     headSha !== null &&
@@ -503,7 +474,7 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     gate(
       "evidence-valid",
       false,
-      `no evidence written: persona=${personaOk} base=${SHA40.test(baseSha) && rootCommit !== ""} head=${headSha !== null}${baseCause === "" ? "" : ` (${baseCause})`}`,
+      `no evidence written: persona=${personaOk} noRemotes=${noRemotesOk} base=${SHA40.test(baseSha) && rootCommit !== ""} head=${headSha !== null}${baseCause === "" ? "" : ` (${baseCause})`}`,
     );
   } else {
     try {

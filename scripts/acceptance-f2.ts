@@ -1,0 +1,604 @@
+/**
+ * F2 acceptance stub (A0, first PR of the phase): one named step per matrix line, every step red until
+ * its increment lands. Each step names its demo command, the expected observable result, the negative
+ * proof and the prerequisites. A step turns green only when its check returns observable result evidence
+ * AND negative-proof evidence: a bare `ok: true` with empty evidence stays red, so a no-op can never
+ * flip a line to green.
+ *
+ * The stub itself never runs in CI (`bun run check` only runs `test/`): the unit test
+ * `test/apps/acceptance-f2.test.ts` asserts the red contract instead.
+ *
+ * Usage: bun scripts/acceptance-f2.ts [--step ID]
+ * Exit: 0 when every (selected) step is green, 1 when any step is red, 2 on invalid arguments.
+ */
+
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Manifest, negotiate, parseManifest } from "@patrolworks/contract";
+import { parseResult } from "@patrolworks/kernel";
+import {
+  buildRunWiring,
+  computePersonaDigest,
+  DisabledRuntime,
+  harnessFor,
+  loadPersonaBundle,
+  loadRubric,
+  readPersonaBundle,
+  rubricRules,
+  runCard,
+  runReferenceCycle,
+  verifyPersonaBundle,
+} from "@patrolworks/orchestrator";
+import { checkoutGitEnv, recordOptIn, systemClock } from "@patrolworks/platform";
+import { FakeEngine } from "@patrolworks/testing";
+
+export type StepVerdict = {
+  ok: boolean;
+  /** What the demo run observably produced; empty until the increment implements the check. */
+  observed: string;
+  /** What the negative fixture observably produced; empty until the increment implements the check. */
+  negative: string;
+  /** One line: the current color and why, naming the missing piece. */
+  reason: string;
+};
+
+export type F2Step = {
+  id: string;
+  title: string;
+  demo: string;
+  expected: string;
+  negativeProof: string;
+  prerequisites: string;
+  check: () => Promise<StepVerdict>;
+};
+
+const red = (reason: string): Promise<StepVerdict> =>
+  Promise.resolve({ ok: false, observed: "", negative: "", reason });
+
+export const F2_STEPS: readonly F2Step[] = [
+  {
+    id: "A1a",
+    title: "plugin loader and validator (richer plugin.json)",
+    demo: "bun scripts/acceptance-f2.ts --step A1a",
+    expected:
+      "`patrol run` refuses an invalid bundle in personaDir before the turn: no worktree, no row, no evidence (zero effect)",
+    negativeProof:
+      "near-miss: digest ok but an unknown key, or an agent path outside the bundle — must also refuse",
+    prerequisites: "A0",
+    check: async () => {
+      const root = join(import.meta.dir, "..", "test", "support", "persona-a1a");
+      const fail = (reason: string): StepVerdict => ({
+        ok: false,
+        observed: "",
+        negative: "",
+        reason,
+      });
+      // The observable result: the valid fixture loads and its computed digest is the declared one.
+      const valid = await loadPersonaBundle(join(root, "valid"));
+      if (valid.kind !== "ok") return fail(`red: the valid fixture did not load (${valid.kind})`);
+      const declared = (
+        JSON.parse(readFileSync(join(root, "valid", "plugin.json"), "utf8")) as {
+          digest?: unknown;
+        }
+      ).digest;
+      if (valid.digest !== declared)
+        return fail("red: the valid fixture loaded but the digest is not the declared one");
+      // The negative proof: an unknown key, a digest-ok near-miss, and an outside-bundle
+      // agent path are all refused.
+      for (const name of ["invalid-unknown-key", "near-miss", "outside-path"]) {
+        const probed = await loadPersonaBundle(join(root, name));
+        if (probed.kind !== "invalid-bundle")
+          return fail(`red: refusal failed (${name} ${probed.kind})`);
+      }
+      // The run entry: wiring and runCard refuse an invalid bundle in a temp HOME with zero effect.
+      const tempRoot = mkdtempSync(join(tmpdir(), "patrol-a1a-acceptance-"));
+      try {
+        const homeW = join(tempRoot, "home-wiring");
+        const homeC = join(tempRoot, "home-card");
+        const tokenW = join(tempRoot, "token");
+        writeFileSync(tokenW, `${"a".repeat(64)}\n`, { mode: 0o600 });
+        const workRootDir = join(homeW, "w");
+        const wiring = await buildRunWiring({
+          home: homeW,
+          repo: homeW,
+          personaDir: join(root, "invalid-unknown-key"),
+          rubricDir: join(import.meta.dir, "..", "content", "rubrics", "review"),
+          clock: systemClock,
+          env: { claudeBinary: process.execPath, claudeTokenFile: tokenW },
+          workRootDir,
+        });
+        if (wiring.kind !== "refused" || !wiring.reason.includes("persona"))
+          return fail("red: the wiring did not refuse the invalid bundle with a persona reason");
+        if (existsSync(workRootDir)) return fail("red: the refused wiring left a work root behind");
+        // runCard needs a checkout the operator opted into; the persona gate still fires first.
+        const repo = join(tempRoot, "repo");
+        const gitEnv = {
+          ...checkoutGitEnv(homeC),
+          GIT_AUTHOR_NAME: "acceptance",
+          GIT_AUTHOR_EMAIL: "acceptance@example.invalid",
+          GIT_COMMITTER_NAME: "acceptance",
+          GIT_COMMITTER_EMAIL: "acceptance@example.invalid",
+        };
+        const git = (...argv: string[]): string => {
+          const done = Bun.spawnSync(["git", ...argv], {
+            stdout: "pipe",
+            stderr: "pipe",
+            env: gitEnv,
+          });
+          if (done.exitCode !== 0) throw new Error(`git ${argv[0] ?? "?"} failed`);
+          return done.stdout.toString().trim();
+        };
+        git("init", repo);
+        writeFileSync(join(repo, "probe.txt"), "probe\n");
+        git("-C", repo, "add", "probe.txt");
+        git(
+          "-C",
+          repo,
+          "-c",
+          "user.name=acceptance",
+          "-c",
+          "user.email=acceptance@example.invalid",
+          "commit",
+          "-m",
+          "probe",
+        );
+        const topLevel = git("-C", repo, "rev-parse", "--show-toplevel");
+        recordOptIn(homeC, topLevel, git("-C", repo, "rev-parse", "HEAD"));
+        const storePath = join(homeC, "state.db");
+        const evidencePath = join(homeC, "evidence.json");
+        const forgeDir = join(homeC, "forge.git");
+        const report = await runCard({
+          card: { id: "a1a-probe", title: "probe", brief: "probe", baseSha: "0".repeat(40) },
+          home: homeC,
+          repo,
+          storePath,
+          forgeDir,
+          evidencePath,
+          personaDir: join(root, "invalid-unknown-key"),
+          harness: harnessFor("disabled", {}),
+          runtime: new DisabledRuntime(),
+          clock: systemClock,
+          rubric: { categories: ["correctness"], sha256: "0".repeat(64) },
+        });
+        if (!report.refusal?.includes("persona"))
+          return fail("red: runCard did not refuse the invalid bundle with a persona reason");
+        if (existsSync(storePath) || existsSync(evidencePath) || existsSync(forgeDir))
+          return fail("red: the refused run left a store, evidence or forge behind");
+      } catch (error) {
+        return fail(`red: the run-entry proof setup failed (${String(error)})`);
+      } finally {
+        rmSync(tempRoot, { recursive: true, force: true });
+      }
+      return {
+        ok: true,
+        observed:
+          "valid fixture loads pinned; wiring and runCard refuse the invalid bundle with a persona reason and leave no work root, store, evidence or forge",
+        negative: "unknown-key, digest-ok near-miss and outside-bundle path all invalid-bundle",
+        reason: "green: the run entry refuses an invalid bundle with zero effect",
+      };
+    },
+  },
+  {
+    id: "A1b",
+    title: "persona content (v0 reviewer + omni set, digests)",
+    demo: "bun scripts/acceptance-f2.ts --step A1b",
+    expected: "every bundle digest equals computePersonaDigest (sorted paths, LF, digest excluded)",
+    negativeProof: "flip one byte of a bundle: the digest check must fail",
+    prerequisites: "A0",
+    check: async () => {
+      const fail = (reason: string): StepVerdict => ({
+        ok: false,
+        observed: "",
+        negative: "",
+        reason,
+      });
+      const dir = join(import.meta.dir, "..", "content", "personas");
+      try {
+        const names = ["developer", "patrol-workflow", "reviewer"];
+        const digests: string[] = [];
+        for (const name of names) {
+          const verified = await verifyPersonaBundle(join(dir, name));
+          if (verified.kind !== "ok") return fail(`red: the ${name} bundle is ${verified.kind}`);
+          const read = await readPersonaBundle(join(dir, name));
+          if (read.kind !== "ok") return fail(`red: the ${name} bundle cannot be read`);
+          if (verified.digest !== computePersonaDigest(read.files))
+            return fail(`red: the ${name} digest is not canonical`);
+          digests.push(`${name}=${verified.digest.slice(0, 19)}…`);
+        }
+        const temp = mkdtempSync(join(tmpdir(), "patrol-a1b-"));
+        try {
+          cpSync(join(dir, "reviewer"), join(temp, "reviewer"), { recursive: true });
+          const file = join(temp, "reviewer", "agents", "reviewer.md");
+          writeFileSync(file, `${readFileSync(file, "utf8")}flip\n`);
+          if ((await verifyPersonaBundle(join(temp, "reviewer"))).kind !== "digest-mismatch")
+            return fail("red: a flipped byte did not change the digest");
+        } finally {
+          rmSync(temp, { recursive: true, force: true });
+        }
+        return {
+          ok: true,
+          observed: digests.join(", "),
+          negative: "one flipped byte of the reviewer bundle is a digest mismatch",
+          reason: "green: every initial persona digest is canonical; tamper is refused",
+        };
+      } catch (error) {
+        return fail(`red: the persona digest demo failed (${String(error)})`);
+      }
+    },
+  },
+  {
+    id: "R",
+    title:
+      "review rubric: the four keys, the 0-4 scale, the canonical digest, the seeded candidate",
+    demo: "bun scripts/acceptance-f2.ts --step R",
+    expected:
+      "the reviewer reads the full rubric; a score with correctness/tests/scope/safety and the digest is accepted",
+    negativeProof:
+      "a score missing safety, or carrying the old zero digest, is refused; a tampered rubric is a digest mismatch",
+    prerequisites: "A1a (the load-refusal pattern); it is A5's prerequisite",
+    check: async () => {
+      const fail = (reason: string): StepVerdict => ({
+        ok: false,
+        observed: "",
+        negative: "",
+        reason,
+      });
+      const dir = join(import.meta.dir, "..", "content", "rubrics", "review");
+      try {
+        const read = await loadRubric(dir);
+        if (read.kind !== "ok") return fail(`red: the review rubric is ${read.kind}`);
+        const keys = Object.keys(read.rubric.document.categories).sort();
+        if (keys.join(",") !== "correctness,safety,scope,tests")
+          return fail(`red: the keys are ${keys.join(",")}`);
+        const rules = rubricRules(read.rubric);
+        const task = {
+          schema_version: 1 as const,
+          execution_id: "e-rubric-acceptance",
+          card_id: "c-rubric",
+          generation: 1,
+          stage: "build-review" as const,
+          attempt: 1,
+          candidate: "B" as const,
+          issue: { number: 0, snapshot_sha256: "a".repeat(64) },
+          repository: { base_sha: "b".repeat(40), expected_head_sha: "b".repeat(40) },
+          profile: { name: "reviewer", sha256: "c".repeat(64) },
+          inputs: [],
+          feedback: [],
+          limits: { deadline_seconds: 60 },
+        };
+        const categories = Object.fromEntries(
+          [...rules.categories].map((key) => [key, { score: 4, evidence: "checked: path:1" }]),
+        );
+        const raw = (over: Record<string, unknown>): string =>
+          JSON.stringify({
+            schema_version: 1,
+            execution_id: task.execution_id,
+            stage: task.stage,
+            summary: "the rubric is readable",
+            observed_head_sha: task.repository.expected_head_sha,
+            inputs: [],
+            status: "scored",
+            candidate: "B",
+            rubric_sha256: rules.rubric_sha256,
+            categories,
+            findings: [],
+            ...over,
+          });
+        const parsed = parseResult(raw({}), task, rules);
+        if (parsed.status !== "scored") return fail("red: the full score was refused");
+        const fewer = { ...categories } as Record<string, unknown>;
+        delete fewer.safety;
+        let refused = false;
+        try {
+          parseResult(raw({ categories: fewer }), task, rules);
+        } catch {
+          refused = true;
+        }
+        if (!refused) return fail("red: a score missing safety was accepted");
+        let stale = false;
+        try {
+          parseResult(raw({ rubric_sha256: "0".repeat(64) }), task, rules);
+        } catch {
+          stale = true;
+        }
+        if (!stale) return fail("red: a score with the old zero digest was accepted");
+        const temp = mkdtempSync(join(tmpdir(), "patrol-rubric-acceptance-"));
+        try {
+          cpSync(dir, temp, { recursive: true });
+          const file = join(temp, "rubric.json");
+          writeFileSync(
+            file,
+            readFileSync(file, "utf8").replace(
+              "the code does what the plan says",
+              "the code does what the plans says",
+            ),
+          );
+          if ((await loadRubric(temp)).kind !== "digest-mismatch")
+            return fail("red: a tampered rubric was not a digest mismatch");
+        } finally {
+          rmSync(temp, { recursive: true, force: true });
+        }
+        return {
+          ok: true,
+          observed: `${keys.join(", ")} at ${read.rubric.digest.slice(0, 19)}…`,
+          negative:
+            "missing safety and the zero digest are refused; one flipped char is a digest mismatch",
+          reason: "green: the reviewer reads the four keys and the canonical digest",
+        };
+      } catch (error) {
+        return fail(`red: the rubric demo failed (${String(error)})`);
+      }
+    },
+  },
+  {
+    id: "A5",
+    title: "personas (reviewer, implementer, spec, plan) with digests + A/B",
+    demo: "bun scripts/acceptance-f2.ts --step A5",
+    expected:
+      "4 personas digest-pinned; the 30-call decision report (the 4 held-out cases and the control x 2 arms x 3 runs) shows B pre-empting at least 2 more held-out cases than A, each in 2 of 3 runs, with false positives not above A and inside the token cap",
+    negativeProof:
+      "one more held-out case is not the margin; a false positive on the control, an invalid arm or a token overrun is not-promote; the control's clean runs stay clean",
+    prerequisites:
+      "A1a, A1b, R and the persona bundle (all green); the operator's claude binary and token file for the real report (`bun scripts/ab-report.ts --held-out --model haiku --out report.json`); the learned five are memory, out of the decision",
+    check: () =>
+      red(
+        "red: the real A/B report is missing (run scripts/ab-report.ts with the operator's harness)",
+      ),
+  },
+  {
+    id: "A2",
+    title: "problems + not_delivered on repeat",
+    demo: "bun scripts/acceptance-f2.ts --step A2",
+    expected: "first occurrence recorded; a distinct repeat is marked not_delivered",
+    negativeProof: "replay the repeat: it must add no occurrence, or the step fails",
+    prerequisites: "A0",
+    check: () => red("red: no problems contract exists in kernel-schemas.ts (A2 not implemented)"),
+  },
+  {
+    id: "A3",
+    title: "improvement card stub in the queue",
+    demo: "bun scripts/acceptance-f2.ts --step A3",
+    expected: "the repeat produces exactly one stub card",
+    negativeProof: "deliver twice: two cards fail the step (duplicate-delivery proof)",
+    prerequisites: "A2 (the second occurrence triggers the card)",
+    check: () => red("red: no card queue exists (A3 not implemented)"),
+  },
+  {
+    id: "A4a",
+    title: "extension manifest: parse, negotiate, check (no runtime)",
+    demo: "bun scripts/acceptance-f2.ts --step A4a",
+    expected:
+      "negotiation table holds: 0/1/multiple providers, explicit choice, wrong major, invalid kind",
+    negativeProof: "two providers with no explicit choice must refuse, never select silently",
+    prerequisites: "A0 and the #56 decision (ADR 0005 supersedes)",
+    check: async () => {
+      const fail = (reason: string): StepVerdict => ({
+        ok: false,
+        observed: "",
+        negative: "",
+        reason,
+      });
+      const dir = join(import.meta.dir, "..", "packages", "contract", "fixtures");
+      try {
+        const consumer = parseManifest(readFileSync(join(dir, "consumer.json"), "utf8"));
+        const scoped = parseManifest(readFileSync(join(dir, "provider-scoped.json"), "utf8"));
+        const stat = parseManifest(readFileSync(join(dir, "provider-static.json"), "utf8"));
+        if (consumer.kind !== "ok" || scoped.kind !== "ok" || stat.kind !== "ok")
+          return fail("red: a contract fixture does not parse");
+        const offers = [scoped, stat].flatMap((item) =>
+          item.manifest.offers.map((offer) => ({ extension: item.manifest.name, offer })),
+        );
+        const none = negotiate({ offers: [], uses: consumer.manifest.uses, selection: [] });
+        if (none.ok || none.uses[0]?.status !== "refused")
+          return fail("red: an empty provider set did not refuse the required use");
+        const silent = negotiate({ offers, uses: consumer.manifest.uses, selection: [] });
+        if (silent.ok) return fail("red: two providers were selected without an explicit choice");
+        const chosen = negotiate({
+          offers: offers.filter((item) => item.extension === "@example/claude"),
+          uses: consumer.manifest.uses,
+          selection: [{ kind: "harness", name: "primary", extension: "@example/claude" }],
+        });
+        if (!chosen.ok) return fail("red: the explicit compatible choice was refused");
+        const wrong = negotiate({
+          offers: offers.filter((item) => item.extension === "@example/claude-static"),
+          uses: consumer.manifest.uses,
+          selection: [{ kind: "harness", name: "primary", extension: "@example/claude-static" }],
+        });
+        const first = wrong.uses[0];
+        if (first?.status !== "refused" || first.code !== "major-mismatch")
+          return fail("red: the incompatible major was not refused");
+        const invalid = parseManifest(
+          readFileSync(
+            join(import.meta.dir, "..", "packages", "contract", "invalid.example.json"),
+            "utf8",
+          ),
+        );
+        if (invalid.kind !== "invalid") return fail("red: an extension id in a use was accepted");
+        return {
+          ok: true,
+          observed:
+            "0 providers refuse the required use; 1 provider needs the explicit choice; the explicit choice selects; the 2.0.0 provider is a major mismatch; the invalid fixture refuses",
+          negative: "two providers with no explicit choice refuse; the extension id is invalid",
+          reason: "green: the negotiation table holds over the contract fixtures",
+        };
+      } catch (error) {
+        return fail(`red: the contract demo failed (${String(error)})`);
+      }
+    },
+  },
+  {
+    id: "A4b",
+    title: "local OCI reference: install, health, run, remove with zero pull",
+    demo: "bun scripts/acceptance-f2.ts --step A4b",
+    expected:
+      "digest-pinned install, private 0600 endpoint file, health proof, zero residue after remove",
+    negativeProof: "a pull attempt or any residue after remove fails the step",
+    prerequisites: "approach gate and A4a",
+    check: async () => {
+      const fail = (reason: string): StepVerdict => ({
+        ok: false,
+        observed: "",
+        negative: "",
+        reason,
+      });
+      const dir = mkdtempSync(join(tmpdir(), "patrol-acceptance-a4b-"));
+      try {
+        const layout = join(dir, "layout.bin");
+        writeFileSync(layout, "the reference OCI layout\n");
+        const digest = `sha256:${createHash("sha256").update("the reference OCI layout\n").digest("hex")}`;
+        const envFile = join(dir, "env");
+        writeFileSync(envFile, "REFERENCE_TOKEN=synthetic\n", { mode: 0o600 });
+        const manifest = JSON.parse(
+          readFileSync(
+            join(import.meta.dir, "..", "test", "support", "reference-extension", "manifest.json"),
+            "utf8",
+          ),
+        ) as Manifest;
+        const cycle = await runReferenceCycle({
+          engine: new FakeEngine(),
+          layout,
+          digest,
+          manifest,
+          envFile,
+          endpointPath: join(dir, "endpoints.json"),
+          namespace: "acceptance",
+          clock: systemClock,
+          healthTimeoutMs: 2_000,
+          pollMs: 5,
+        });
+        if (cycle.kind !== "ok")
+          return fail(`red: the reference cycle refused (${cycle.code}: ${cycle.reason})`);
+        const registry = await runReferenceCycle({
+          engine: new FakeEngine(),
+          layout: "docker.io/library/alpine:latest",
+          digest,
+          manifest,
+          envFile,
+          endpointPath: join(dir, "registry.json"),
+          namespace: "acceptance",
+          clock: systemClock,
+        });
+        if (registry.kind !== "refused" || registry.code !== "registry-ref")
+          return fail("red: a registry reference was not refused");
+        const residueEngine = new FakeEngine();
+        residueEngine.residue = true;
+        const residue = await runReferenceCycle({
+          engine: residueEngine,
+          layout,
+          digest,
+          manifest,
+          envFile,
+          endpointPath: join(dir, "residue.json"),
+          namespace: "acceptance",
+          clock: systemClock,
+          healthTimeoutMs: 2_000,
+          pollMs: 5,
+        });
+        if (residue.kind !== "refused" || residue.code !== "residue")
+          return fail("red: a residue after remove was not refused");
+        return {
+          ok: true,
+          observed: `digest-pinned install (${cycle.evidence.digest.slice(0, 19)}…), ${cycle.evidence.healthPolls} health poll(s), 0600 endpoint, run, zero residue`,
+          negative:
+            "the registry layout is refused before create; a residue after remove fails the step",
+          reason: "green: the local OCI reference cycle holds on the fake engine",
+        };
+      } catch (error) {
+        return fail(`red: the reference cycle demo failed (${String(error)})`);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  },
+  {
+    id: "A6",
+    title: "F1 debt (#74, #60, #48, #46, #42, #41)",
+    demo: "bun scripts/acceptance-f2.ts --step A6",
+    expected: "one test per debt item, all green",
+    negativeProof: "revert any single fix: its test must go red",
+    prerequisites: "none (filler, anytime)",
+    check: () => red("red: the F1 debt fixes are not in (A6 not implemented)"),
+  },
+  {
+    id: "C1",
+    title: "carry-over #65: api-token temp unlink + failed-cleanup surface (issue #46)",
+    demo: "bun scripts/acceptance-f2.ts --step C1",
+    expected:
+      "a failed temp write unlinks the temp (never a foreign EEXIST); a failed cleanup is a typed failure",
+    negativeProof: "fail the write (RLIMIT_FSIZE=0): a temp left behind fails the step",
+    prerequisites: "A0 (fix lands in its own PR, branch fix/api-token-temp-cleanup)",
+    check: () => red("red: #65 is not merged (carry-over, fix in its own PR)"),
+  },
+  {
+    id: "C2",
+    title: "carry-over maxRepairs: the configured limit reaches runCard (issue #74)",
+    demo: "bun scripts/acceptance-f2.ts --step C2",
+    expected: "`patrol run` with maxRepairs: 0 from the config performs 0 repair turns",
+    negativeProof:
+      "near-miss 2 -> 2: a third repair turn fails the step (today even 0 passes: the value is dropped at apps/patrol/src/cli.ts:317)",
+    prerequisites:
+      "A0 (fix lands in its own PR; rule typed at apps/patrol/src/cli.ts:242, dropped at :315-318)",
+    check: () => red("red: maxRepairs never reaches runCard (carry-over, fix in its own PR)"),
+  },
+  {
+    id: "C3",
+    title: "carry-over state.db vs patrol.db: board inspects run state",
+    demo: "bun scripts/acceptance-f2.ts --step C3",
+    expected:
+      "with PATROL_DB unset, `patrol board` shows what `patrol run` wrote (one store, not two paths)",
+    negativeProof:
+      "board empty while the run wrote state fails the step (apps/patrol/src/main.ts:84 masks an unset PATROL_DB)",
+    prerequisites: "A0 (fix lands in its own PR; apps/patrol/src/main.ts:65 vs :84)",
+    check: () => red("red: run and serve use different stores (carry-over, fix in its own PR)"),
+  },
+];
+
+export type StepResult = { id: string; green: boolean; reason: string };
+
+export async function runF2Acceptance(steps: readonly F2Step[] = F2_STEPS): Promise<{
+  ok: boolean;
+  results: StepResult[];
+}> {
+  const results: StepResult[] = [];
+  for (const step of steps) {
+    const verdict = await step.check();
+    // A green verdict without both evidences is a no-op claiming success: keep it red.
+    const green = verdict.ok && verdict.observed !== "" && verdict.negative !== "";
+    const reason =
+      verdict.ok && !green
+        ? "red: green claimed without result and negative-proof evidence"
+        : verdict.reason;
+    results.push({ id: step.id, green, reason });
+  }
+  return { ok: results.every((result) => result.green), results };
+}
+
+const KNOWN = new Set(F2_STEPS.map((step) => step.id));
+
+function usage(): never {
+  process.stderr.write("usage: acceptance-f2 [--step ID]\n");
+  process.exit(2);
+}
+
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  let only: string | null = null;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === "--step" && args[i + 1] !== undefined && KNOWN.has(args[i + 1] as string)) {
+      only = args[++i] as string;
+    } else {
+      usage();
+    }
+  }
+
+  const selected = only === null ? F2_STEPS : F2_STEPS.filter((step) => step.id === only);
+  const report = await runF2Acceptance(selected);
+  for (const result of report.results) {
+    process.stdout.write(`step ${result.id} ${result.green ? "green" : "red"}: ${result.reason}\n`);
+  }
+  process.stdout.write(`verdict ${report.ok ? "pass" : "fail"}\n`);
+  process.exit(report.ok ? 0 : 1);
+}

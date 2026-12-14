@@ -1,4 +1,4 @@
-import { UNIT_PATH } from "@patrolworks/platform";
+import { checkoutGitEnv } from "@patrolworks/platform";
 
 /** The fixed identity every candidate commit uses; the dates come from the injected clock (C5). */
 const NAME = "Patrol";
@@ -28,14 +28,14 @@ const run = (
   return done.stdout.toString().trim();
 };
 
+/**
+ * The loop's git environment: the shared hermetic one (#38) plus the author and committer a commit needs. It is never
+ * assembled from scratch, so a change to `checkoutGitEnv` reaches every git child here too (A7).
+ */
 const gitEnv = (home: string, nowMs: number): Record<string, string> => {
   const date = new Date(nowMs).toISOString();
   return {
-    PATH: UNIT_PATH,
-    HOME: home,
-    // The operator's global config (hooks, signing) must not change the head of the same tree.
-    GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_CONFIG_NOSYSTEM: "1",
+    ...checkoutGitEnv(home),
     GIT_AUTHOR_NAME: NAME,
     GIT_AUTHOR_EMAIL: EMAIL,
     GIT_COMMITTER_NAME: NAME,

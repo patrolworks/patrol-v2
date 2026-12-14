@@ -254,9 +254,9 @@ export class Store {
     return this.tx(() => {
       const row = this.db
         .query(
-          "update rounds set lease_owner = ?, lease_until = ? where id = ? and (lease_owner is null or lease_until <= ?) returning id, lease_owner, lease_until",
+          "update rounds set lease_owner = ?, lease_until = ? where id = ? and (lease_owner is null or lease_until <= ? or lease_owner = ?) returning id, lease_owner, lease_until",
         )
-        .get(owner, nowMs + ttlMs, id, nowMs) as {
+        .get(owner, nowMs + ttlMs, id, nowMs, owner) as {
         lease_owner: string;
         lease_until: number;
       } | null;

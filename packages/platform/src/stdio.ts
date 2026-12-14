@@ -8,6 +8,10 @@ Patrol is the orchestration core for development flows.
 Commands:
   config check [--file PATH]  Validate a patrol.yaml file.
   doctor                      Report the typed status of this installation.
+  trust <repo>                Record the operator's opt-in for a checkout (0600, atomic).
+  trust --revoke <repo>       Remove that record. Nothing else writes it.
+  board                       The cards, read from the API. Needs PATROL_API_PORT.
+  show <card>                 One card, read from the API. Needs PATROL_API_PORT.
 
 Options:
   --help     Print this help.

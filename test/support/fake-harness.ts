@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const mode = process.env.PATROL_FAKE_MODE ?? "happy";
 if (process.env.PATROL_PID_FILE) writeFileSync(process.env.PATROL_PID_FILE, String(process.pid));
@@ -57,15 +57,16 @@ const outputs: Record<string, { kind: string; filename: string }[]> = {
   ],
 };
 
+// `repair-gate`: the first spec omits the required `## Problem` heading, the repaired one carries it, so the case proves
+// a gate refusal is repaired like a parser refusal.
 if (task.stage === "spec" && mode !== "missing-output") {
+  const withoutProblem = mode === "repair-gate" && !existsSync(".patrol/repair.json");
   writeFileSync(
     "spec.md",
     [
       "# Spec",
       "",
-      "## Problem",
-      "The card must run end to end.",
-      "",
+      ...(withoutProblem ? [] : ["## Problem", "The card must run end to end.", ""]),
       "## Requirements",
       "R1: every transition is recorded on the board.",
       "",
@@ -95,11 +96,40 @@ if (task.stage === "build") {
 
 if (task.stage.endsWith("-review")) {
   const rubric = JSON.parse(readFileSync(".patrol/rubric.json", "utf8")) as {
-    categories: string[];
+    categories: string[] | Record<string, Record<string, unknown>>;
     sha256: string;
   };
+  // `PATROL_FAKE_RUBRIC=full`: the reviewer received the whole rubric, criteria included (brief R), not just the keys.
+  if (process.env.PATROL_FAKE_RUBRIC === "full") {
+    if (Array.isArray(rubric.categories)) process.exit(42);
+    for (const category of Object.values(rubric.categories))
+      if (
+        typeof category !== "object" ||
+        category === null ||
+        !("stages" in category) ||
+        !("scale" in category)
+      )
+        process.exit(42);
+  }
+  const names = Array.isArray(rubric.categories)
+    ? rubric.categories
+    : Object.keys(rubric.categories);
+  // `reject-once`: the first review of a stage scores one category below the bar, the rework passes. Used to prove the
+  // composition root's second review attempt (rules.max_review_attempts), not a rubric change.
+  // The marker lives outside the sandbox: each turn gets a fresh one, so a sandbox file could never remember the
+  // rejection. `PATROL_FAKE_STATE` names a directory the test owns.
+  const stateDir = process.env.PATROL_FAKE_STATE ?? "";
+  const marker = stateDir === "" ? "" : `${stateDir}/rejected-${task.stage}`;
+  const rejected = mode === "reject-once" && marker !== "" && !existsSync(marker);
+  if (rejected) writeFileSync(marker, "1");
   const categories = Object.fromEntries(
-    rubric.categories.map((name) => [name, { score: 4, evidence: "the fake review read it" }]),
+    names.map((name, index) => [
+      name,
+      {
+        score: rejected && index === names.length - 1 ? 3 : 4,
+        evidence: "the fake review read it",
+      },
+    ]),
   );
   writeFileSync(
     ".patrol/result.json",
@@ -128,7 +158,10 @@ if (task.stage.endsWith("-review")) {
       observed_head_sha: head(),
       inputs: task.inputs,
       status: "succeeded",
-      outputs: outputs[task.stage] ?? [],
+      outputs:
+        mode === "repair" && task.stage === "spec" && !existsSync(".patrol/repair.json")
+          ? []
+          : (outputs[task.stage] ?? []),
       ...(task.stage === "plan" ? { scope: ["src"] } : {}),
     })}\n`,
   );

@@ -10,17 +10,19 @@ import {
   type Unit,
   unitEnv,
 } from "@patrolworks/platform";
+import type { HarnessAdapter } from "../harness/port.ts";
 import {
+  type HarnessCommand,
+  type RecoveredSandbox,
   RuntimeRefusal,
   type SandboxSpec,
+  type TurnIdentity,
   type TurnRequest,
   type TurnResult,
   type TurnRuntime,
   type TurnState,
 } from "./port.ts";
-
-/** The harness command the local runtime runs; the F1b fake harness in tests, the Claude adapter in F1d. */
-export type HarnessCommand = { argv: readonly string[]; env?: Readonly<Record<string, string>> };
+import { identityOf, recordPath, recoverSandbox, writeRecord } from "./recovery.ts";
 
 export type LocalWorktreeOptions = {
   /** The operator HOME that holds the trust record. */
@@ -28,7 +30,7 @@ export type LocalWorktreeOptions = {
   /** The target repository for `run`; `create` can name another one in its spec. */
   repo: string;
   baseSha: string;
-  harness: HarnessCommand;
+  harness: HarnessAdapter;
   clock: Clock;
   process: ProcessPort;
   /** The parent of the worktrees; a temp directory when absent. */
@@ -91,18 +93,22 @@ export class LocalWorktree implements TurnRuntime {
   readonly mode = "local-trusted";
   private readonly sandboxes = new Map<string, Sandbox>();
   private readonly stopBudgetMs: number;
+  private readonly parent: string;
 
   constructor(private readonly options: LocalWorktreeOptions) {
     this.stopBudgetMs = options.stopBudgetMs ?? 2_000;
+    this.parent = options.rootDir ?? join(options.home, ".local", "share", "patrol", "worktrees");
+  }
+
+  private recordPath(name: string): string {
+    return recordPath(this.parent, name);
   }
 
   async create(spec: SandboxSpec): Promise<void> {
     if (this.sandboxes.has(spec.name)) throw new Error(`sandbox ${spec.name} already exists`);
     await this.refuseUnlessTrusted(spec);
-    const parent =
-      this.options.rootDir ?? join(this.options.home, ".local", "share", "patrol", "worktrees");
-    mkdirSync(parent, { recursive: true, mode: 0o700 });
-    const dir = join(parent, spec.name);
+    mkdirSync(this.parent, { recursive: true, mode: 0o700 });
+    const dir = join(this.parent, spec.name);
     const home = `${dir}.home`;
     mkdirSync(home, { recursive: true, mode: 0o700 });
     try {
@@ -117,6 +123,18 @@ export class LocalWorktree implements TurnRuntime {
       home,
       turns: new Map(),
       lastTurn: null,
+    });
+    writeRecord(this.parent, {
+      version: 1,
+      name: spec.name,
+      repo: spec.repo,
+      base_sha: spec.baseSha,
+      dir,
+      home,
+      pid: null,
+      identity: null,
+      started_at_ms: null,
+      deadline_ms: null,
     });
   }
 
@@ -180,7 +198,7 @@ export class LocalWorktree implements TurnRuntime {
   async startTurn(
     name: string,
     turnId: string,
-    argv: readonly string[],
+    command: HarnessCommand,
     deadlineMs: number,
   ): Promise<void> {
     const sandbox = this.sandbox(name);
@@ -189,11 +207,20 @@ export class LocalWorktree implements TurnRuntime {
     mkdirSync(dirname(log), { recursive: true, mode: 0o700 });
     const unit: Unit = {
       name: `${name}:${turnId}`,
-      argv: [...argv],
+      argv: [...command.argv],
       env: {
-        ...this.options.harness.env,
+        ...command.env,
         ...sandbox.spec.env,
-        // Reserved variables last: a harness or a spec cannot point the child at the operator HOME or log.
+        // The adapter's credential and git guards are reserved: a card cannot override them. HOME and the log
+        // stay last (A4, A10).
+        ...Object.fromEntries(
+          Object.entries(command.env).filter(
+            ([key]) =>
+              key === "CLAUDE_CODE_OAUTH_TOKEN" ||
+              key === "GIT_TERMINAL_PROMPT" ||
+              key.startsWith("GIT_CONFIG_"),
+          ),
+        ),
         HOME: sandbox.home,
         PATROL_TURN_LOG: log,
       },
@@ -202,6 +229,18 @@ export class LocalWorktree implements TurnRuntime {
       stopBudgetMs: this.stopBudgetMs,
     };
     const child = this.options.process.spawn(unit, unitEnv(unit));
+    writeRecord(this.parent, {
+      version: 1,
+      name,
+      repo: sandbox.spec.repo,
+      base_sha: sandbox.spec.baseSha,
+      dir: sandbox.dir,
+      home: sandbox.home,
+      pid: child.pid,
+      identity: child.identity,
+      started_at_ms: this.options.clock.now(),
+      deadline_ms: deadlineMs,
+    });
     const turn: Turn = {
       id: turnId,
       unit,
@@ -385,6 +424,29 @@ export class LocalWorktree implements TurnRuntime {
     return true;
   }
 
+  turnIdentity(name: string, turnId: string): TurnIdentity | null {
+    return identityOf(this.sandbox(name).turns, turnId);
+  }
+
+  async recover(name: string): Promise<RecoveredSandbox> {
+    const recovered = await recoverSandbox(
+      {
+        parent: this.parent,
+        repo: this.options.repo,
+        home: this.options.home,
+        clock: this.options.clock,
+        process: this.options.process,
+        stopBudgetMs: this.stopBudgetMs,
+        removeWorktree: (dir) => {
+          git(this.options.repo, ["worktree", "remove", "--force", dir], this.options.home);
+        },
+      },
+      name,
+    );
+    this.sandboxes.delete(name);
+    return recovered;
+  }
+
   async destroy(name: string): Promise<void> {
     const sandbox = this.sandbox(name);
     const failures: unknown[] = [];
@@ -404,6 +466,7 @@ export class LocalWorktree implements TurnRuntime {
     try {
       rmSync(sandbox.dir, { recursive: true, force: true });
       rmSync(sandbox.home, { recursive: true, force: true });
+      rmSync(this.recordPath(name), { force: true });
       this.sandboxes.delete(name);
     } catch (error) {
       failures.push(error);
@@ -425,7 +488,8 @@ export class LocalWorktree implements TurnRuntime {
     signal.addEventListener("abort", abort, { once: true });
     try {
       await this.putFile(name, TASK, new TextEncoder().encode(JSON.stringify(request.task)));
-      await this.startTurn(name, name, this.options.harness.argv, request.deadlineMs);
+      const command = await this.options.harness.command(request.task);
+      await this.startTurn(name, name, command, request.deadlineMs);
       const until = this.options.clock.now() + request.deadlineMs;
       for (;;) {
         const state = await this.turnState(name, name);

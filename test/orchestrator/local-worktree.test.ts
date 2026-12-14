@@ -13,11 +13,17 @@ import {
   type ProcessPort,
   RealProcessPort,
   recordOptIn,
+  revokeOptIn,
   systemClock,
   type TerminationSignal,
   type Unit,
 } from "@patrolworks/platform";
-import { assertRuntimeContract, FakeClock, FakeProcessPort } from "@patrolworks/testing";
+import {
+  assertRuntimeContract,
+  FakeClock,
+  FakeProcessPort,
+  StaticHarness,
+} from "@patrolworks/testing";
 
 const harness = join(import.meta.dir, "..", "support", "fake-harness.ts");
 
@@ -59,7 +65,10 @@ function runtime(
     home,
     repo: ctx.repo,
     baseSha: ctx.base,
-    harness: { argv: [process.execPath, harness], env: { PATROL_FAKE_MODE: mode, ...env } },
+    harness: new StaticHarness("fake", [process.execPath, harness], {
+      PATROL_FAKE_MODE: mode,
+      ...env,
+    }),
     clock: systemClock,
     process: new RealProcessPort(),
     rootDir: join(ctx.dir, "worktrees"),
@@ -164,6 +173,30 @@ test("a malformed trust file is an invalid-trust refusal before any worktree (#3
   }
 }, 120_000);
 
+test("the opt-in is the only switch: revoking it refuses the runtime again (#59)", async () => {
+  const ctx = repo();
+  const home = mkdtempSync(join(tmpdir(), "patrol-lw-revoke-"));
+  try {
+    recordOptIn(home, ctx.repo, ctx.root);
+    const trusted = runtime(ctx, home);
+    await trusted.create(spec(ctx));
+    expect(existsSync(join(ctx.dir, "worktrees", "s1"))).toBe(true);
+    await trusted.destroy("s1");
+
+    expect(await revokeOptIn(home, ctx.repo)).toEqual({ kind: "revoked", remaining: 0 });
+    await expect(runtime(ctx, home).create(spec(ctx))).rejects.toMatchObject({
+      code: "no-opt-in",
+    });
+    expect(existsSync(join(ctx.dir, "worktrees", "s1"))).toBe(false);
+
+    // A second revoke of the same checkout is a refusal with zero effect, never a silent success.
+    expect((await revokeOptIn(home, ctx.repo)).kind).toBe("not-recorded");
+  } finally {
+    rmSync(ctx.dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 120_000);
+
 test("a turn that ignores SIGTERM is escalated to SIGKILL and the worktree is removed (B2)", async () => {
   const ctx = repo();
   const home = mkdtempSync(join(tmpdir(), "patrol-lw-teardown-"));
@@ -171,7 +204,7 @@ test("a turn that ignores SIGTERM is escalated to SIGKILL and the worktree is re
     recordOptIn(home, ctx.repo, ctx.root);
     const real = runtime(ctx, home, "ignore-term");
     await real.create(spec(ctx));
-    await real.startTurn("s1", "t1", [process.execPath, harness], 5_000);
+    await real.startTurn("s1", "t1", { argv: [process.execPath, harness], env: {} }, 5_000);
     expect((await real.turnState("s1", "t1")).state).toBe("running");
     expect(await real.stopTurn("s1", "t1")).toBe(true);
     expect((await real.turnState("s1", "t1")).state).toBe("exited");
@@ -272,7 +305,7 @@ test("a leader that exits with a surviving child is torn down and the group is p
     await real.startTurn(
       "s1",
       "t1",
-      ["sh", "-c", `sh -c 'trap "" TERM; sleep 60' & exit 0`],
+      { argv: ["sh", "-c", `sh -c 'trap "" TERM; sleep 60' & exit 0`], env: {} },
       5_000,
     );
     const deadline = performance.now() + 10_000;
@@ -343,6 +376,9 @@ class PendingExitPort implements ProcessPort {
   groupAlive(): boolean {
     return this.group;
   }
+  probeGroup(): "alive" | "gone" {
+    return this.group ? "alive" : "gone";
+  }
 }
 
 class UnprovablePort implements ProcessPort {
@@ -360,6 +396,9 @@ class UnprovablePort implements ProcessPort {
   groupAlive(): boolean {
     throw new Error("ps could not prove the group");
   }
+  probeGroup(): never {
+    throw new Error("ps could not prove the group");
+  }
 }
 
 test("a stop fails within the budget when the leader exit never resolves (B2)", async () => {
@@ -371,14 +410,14 @@ test("a stop fails within the budget when the leader exit never resolves (B2)", 
       home,
       repo: ctx.repo,
       baseSha: ctx.base,
-      harness: { argv: ["sh", "-c", "true"] },
+      harness: new StaticHarness("fake", ["sh", "-c", "true"]),
       clock: systemClock,
       process: new PendingExitPort(),
       rootDir: join(ctx.dir, "worktrees"),
       stopBudgetMs: 100,
     });
     await real.create(spec(ctx));
-    await real.startTurn("s1", "t1", ["sh", "-c", "true"], 5_000);
+    await real.startTurn("s1", "t1", { argv: ["sh", "-c", "true"], env: {} }, 5_000);
     // The test bounds the stop itself: an unbounded wait would hang here, not fail at the harness's timeout.
     const stop = real.stopTurn("s1", "t1");
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -413,14 +452,14 @@ test("an unprovable group is a typed refusal and is never signalled (B2/A11)", a
       home,
       repo: ctx.repo,
       baseSha: ctx.base,
-      harness: { argv: ["sh", "-c", "true"] },
+      harness: new StaticHarness("fake", ["sh", "-c", "true"]),
       clock: systemClock,
       process: port,
       rootDir: join(ctx.dir, "worktrees"),
       stopBudgetMs: 100,
     });
     await real.create(spec(ctx));
-    await real.startTurn("s1", "t1", ["sh", "-c", "true"], 5_000);
+    await real.startTurn("s1", "t1", { argv: ["sh", "-c", "true"], env: {} }, 5_000);
     const failure = await real.stopTurn("s1", "t1").catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(RuntimeRefusal);
     expect((failure as RuntimeRefusal).code).toBe("group");
@@ -444,10 +483,10 @@ test("a run that times out or aborts shares the teardown promise and returns wit
         home,
         repo: ctx.repo,
         baseSha: ctx.base,
-        harness: {
-          argv: [process.execPath, harness],
-          env: { PATROL_FAKE_MODE: "ignore-term", PATROL_PID_FILE: pidFile },
-        },
+        harness: new StaticHarness("fake", [process.execPath, harness], {
+          PATROL_FAKE_MODE: "ignore-term",
+          PATROL_PID_FILE: pidFile,
+        }),
         clock: systemClock,
         process: new RealProcessPort(),
         rootDir: join(ctx.dir, "worktrees"),
@@ -496,14 +535,14 @@ test("a late leader and a surviving child stop at absolute deadlines inside one 
       home,
       repo: ctx.repo,
       baseSha: ctx.base,
-      harness: { argv: ["sh", "-c", "true"] },
+      harness: new StaticHarness("fake", ["sh", "-c", "true"]),
       clock,
       process: port,
       rootDir: join(ctx.dir, "worktrees"),
       stopBudgetMs: 100,
     });
     await real.create(spec(ctx));
-    await real.startTurn("s1", "t1", ["sh", "-c", "true"], 5_000);
+    await real.startTurn("s1", "t1", { argv: ["sh", "-c", "true"], env: {} }, 5_000);
     const pid = 1000;
     port.ignoreTerm(pid);
     const start = clock.now();

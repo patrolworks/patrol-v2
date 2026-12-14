@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Dirent } from "node:fs";
-import { lstat, readdir, readFile } from "node:fs/promises";
+import { lstat, readdir, readFile, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 
 /**
@@ -13,6 +13,10 @@ export interface PersonaManifest {
   name: string;
   version: string;
   digest: string;
+  /** Role name to bundle-relative text path; at least one entry. */
+  agents: Record<string, string>;
+  /** Skill name to bundle-relative text path; absent means none. */
+  skills: Record<string, string>;
 }
 
 export type BundleRead = { kind: "ok"; files: Map<string, string> } | { kind: "failure" };
@@ -25,7 +29,49 @@ export type PersonaVerify =
   | { kind: "digest-mismatch"; declared: string; computed: string }
   | { kind: "failure" };
 
-function stableStringify(value: unknown): string {
+export type PersonaLoad =
+  | {
+      kind: "ok";
+      name: string;
+      version: string;
+      digest: string;
+      agents: Map<string, string>;
+      skills: Map<string, string>;
+    }
+  | { kind: "invalid-bundle" }
+  | { kind: "digest-mismatch"; declared: string; computed: string }
+  | { kind: "failure" };
+
+/** A single bundle file above this size is refused: personas are text, never blobs (ARCHITECTURE). */
+export const MAX_BUNDLE_FILE_BYTES = 1024 * 1024;
+
+const ROLE = /^[a-z][a-z0-9-]*$/;
+const SEGMENT = /^[A-Za-z0-9._-]+$/;
+
+/** A bundle-relative text path: POSIX separators, no absolute path, no empty/dotdot segments. */
+function isSafePath(value: unknown): value is string {
+  if (typeof value !== "string" || value === "" || value.includes("\\")) return false;
+  const segments = value.split("/");
+  return (
+    segments.length > 0 &&
+    segments.every((segment) => SEGMENT.test(segment) && segment !== "." && segment !== "..")
+  );
+}
+
+function parsePathMap(value: unknown, allowEmpty: boolean): Record<string, string> | null {
+  if (value === undefined) return allowEmpty ? {} : null;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (!allowEmpty && entries.length === 0) return null;
+  const map: Record<string, string> = {};
+  for (const [key, target] of entries) {
+    if (!ROLE.test(key) || !isSafePath(target)) return null;
+    map[key] = target;
+  }
+  return map;
+}
+
+export function stableStringify(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map((entry) => stableStringify(entry)).join(",")}]`;
   if (value !== null && typeof value === "object") {
     const record = value as Record<string, unknown>;
@@ -89,6 +135,8 @@ export async function readPersonaBundle(dir: string): Promise<BundleRead> {
       } else if (entry.isFile()) {
         let text: string | null = null;
         try {
+          const info = await stat(full);
+          if (!info.isFile() || info.size > MAX_BUNDLE_FILE_BYTES) return false;
           text = await readFile(full, "utf8");
         } catch {
           text = null;
@@ -110,7 +158,11 @@ export async function readPersonaBundle(dir: string): Promise<BundleRead> {
   return (await walk(dir)) ? { kind: "ok", files } : { kind: "failure" };
 }
 
-/** The manifest grammar the F1 content ships: a name, a `major.minor.patch` version, and its own digest. */
+/**
+ * The richer manifest grammar (F2 A1a): a name, a `major.minor.patch` version, its own digest, a
+ * non-empty agents map (role to bundle-relative text path) and an optional skills map. The shape is
+ * closed: any other key is invalid, so a typo can never silently narrow what the run loads.
+ */
 export function parsePersonaManifest(text: string): PersonaManifestRead {
   let parsed: unknown;
   try {
@@ -121,16 +173,29 @@ export function parsePersonaManifest(text: string): PersonaManifestRead {
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
     return { kind: "invalid" };
   const record = parsed as Record<string, unknown>;
+  const keys = Object.keys(record).sort();
+  const wanted = ["agents", "digest", "name", "version"];
+  const withSkills = ["agents", "digest", "name", "skills", "version"];
+  const shape = keys.join(",");
+  if (shape !== wanted.join(",") && shape !== withSkills.join(",")) return { kind: "invalid" };
   const { name, version, digest } = record;
-  if (typeof name !== "string" || !/^[a-z][a-z0-9-]*$/.test(name)) return { kind: "invalid" };
+  if (typeof name !== "string" || !ROLE.test(name)) return { kind: "invalid" };
   if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/.test(version)) return { kind: "invalid" };
   if (typeof digest !== "string" || !/^sha256:[0-9a-f]{64}$/.test(digest))
     return { kind: "invalid" };
-  return { kind: "ok", manifest: { name, version, digest } };
+  const agents = parsePathMap(record.agents, false);
+  if (agents === null) return { kind: "invalid" };
+  const skills = parsePathMap(record.skills, true);
+  if (skills === null) return { kind: "invalid" };
+  return { kind: "ok", manifest: { name, version, digest, agents, skills } };
 }
 
-/** Reads a bundle and proves its declared digest is the canonical digest of its normalized content. */
-export async function verifyPersonaBundle(dir: string): Promise<PersonaVerify> {
+/**
+ * Reads a bundle, proves its declared digest is the canonical digest of its normalized content, and
+ * resolves the agents/skills maps to their texts. Pure read: an invalid bundle is refused with zero
+ * persistent effect, and every mapped path must name a regular file inside the bundle.
+ */
+export async function loadPersonaBundle(dir: string): Promise<PersonaLoad> {
   const read = await readPersonaBundle(dir);
   if (read.kind !== "ok") return { kind: "failure" };
   const manifestText = read.files.get("plugin.json");
@@ -141,10 +206,32 @@ export async function verifyPersonaBundle(dir: string): Promise<PersonaVerify> {
   if (computed !== manifest.manifest.digest) {
     return { kind: "digest-mismatch", declared: manifest.manifest.digest, computed };
   }
+  const resolve = (map: Record<string, string>): Map<string, string> | null => {
+    const resolved = new Map<string, string>();
+    for (const [key, target] of Object.entries(map)) {
+      const text = read.files.get(target);
+      if (text === undefined) return null;
+      resolved.set(key, text);
+    }
+    return resolved;
+  };
+  const agents = resolve(manifest.manifest.agents);
+  const skills = resolve(manifest.manifest.skills);
+  if (agents === null || skills === null) return { kind: "invalid-bundle" };
   return {
     kind: "ok",
     name: manifest.manifest.name,
     version: manifest.manifest.version,
     digest: computed,
+    agents,
+    skills,
   };
+}
+
+/** Reads a bundle and proves its declared digest is the canonical digest of its normalized content. */
+export async function verifyPersonaBundle(dir: string): Promise<PersonaVerify> {
+  const loaded = await loadPersonaBundle(dir);
+  if (loaded.kind === "ok")
+    return { kind: "ok", name: loaded.name, version: loaded.version, digest: loaded.digest };
+  return loaded;
 }

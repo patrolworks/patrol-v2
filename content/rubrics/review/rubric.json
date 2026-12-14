@@ -1,0 +1,88 @@
+{
+  "name": "review",
+  "version": "1.0.0",
+  "categories": {
+    "correctness": {
+      "stages": {
+        "spec-review": "the requirements state the real behaviour and its failure modes",
+        "plan-review": "the flow and order make every requirement true, error paths included",
+        "build-review": "the code does what the plan says, on every path"
+      },
+      "scale": {
+        "0": "the artifact this key needs is absent, so the key cannot be judged: a blocking finding at the place it should be",
+        "1": "at least one blocking finding",
+        "2": "at least one major finding and no blocking one",
+        "3": "only minor findings",
+        "4": "no finding in this key; the evidence cites what was checked (path:line)"
+      }
+    },
+    "tests": {
+      "stages": {
+        "spec-review": "each requirement has a checkable expected result and a negative proof",
+        "plan-review": "one named test per requirement or property, with what makes it red",
+        "build-review": "the tests exist, can fail, and fail when the fix is reverted"
+      },
+      "scale": {
+        "0": "the artifact this key needs is absent, so the key cannot be judged: a blocking finding at the place it should be",
+        "1": "at least one blocking finding",
+        "2": "at least one major finding and no blocking one",
+        "3": "only minor findings",
+        "4": "no finding in this key; the evidence cites what was checked (path:line)"
+      }
+    },
+    "scope": {
+      "stages": {
+        "spec-review": "nothing beyond the brief, and out-of-scope is listed",
+        "plan-review": "the plan's `scope` paths cover the change and nothing more",
+        "build-review": "the diff stays inside the plan's `scope`"
+      },
+      "scale": {
+        "0": "the artifact this key needs is absent, so the key cannot be judged: a blocking finding at the place it should be",
+        "1": "at least one blocking finding",
+        "2": "at least one major finding and no blocking one",
+        "3": "only minor findings",
+        "4": "no finding in this key; the evidence cites what was checked (path:line)"
+      }
+    },
+    "safety": {
+      "stages": {
+        "spec-review": "the trust, env, secret and network constraints are stated",
+        "plan-review": "each spawn, timer, lease and secret read has an owner and the shared definition",
+        "build-review": "no new path around `checkoutGitEnv`, `readPrivateFile`, redaction, ownership or teardown"
+      },
+      "scale": {
+        "0": "the artifact this key needs is absent, so the key cannot be judged: a blocking finding at the place it should be",
+        "1": "at least one blocking finding",
+        "2": "at least one major finding and no blocking one",
+        "3": "only minor findings",
+        "4": "no finding in this key; the evidence cites what was checked (path:line)"
+      }
+    }
+  },
+  "severities": {
+    "blocking": {
+      "means": "the candidate breaks the kernel contract, a safety property, or a matrix line's expected result or negative proof; it always has a location",
+      "examples": [
+        "#70: the result shape the kernel refuses (categories as an array)",
+        "#63: a second git env with HOME=repo",
+        "#71: a repair turn after the lease is lost"
+      ]
+    },
+    "major": {
+      "means": "a property is not proven, or a failure mode is unhandled, but the contract is not broken",
+      "examples": [
+        "#38: a check that cannot fail",
+        "a test whose red was never seen",
+        "#67: an error path with no test (the Linux probe race)"
+      ]
+    },
+    "minor": {
+      "means": "the code is correct but a cheap and real defect remains; preferences, style and could-be-nicer are never findings, because each finding costs a rework",
+      "examples": [
+        "a doc comment that contradicts the code",
+        "a misleading name on a public seam"
+      ]
+    }
+  },
+  "sha256": "14a00c7ba19faff78c88282b555ad70ac4bbf6ba44d12eb0b7da0c6fdd0fee21"
+}

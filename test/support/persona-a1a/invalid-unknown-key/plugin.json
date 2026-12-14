@@ -1,0 +1,9 @@
+{
+  "name": "fixture",
+  "version": "0.0.0",
+  "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "agents": {
+    "dev": "agents/dev.md"
+  },
+  "typo": true
+}

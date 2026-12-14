@@ -1,0 +1,260 @@
+import { expect, test } from "bun:test";
+import type { ReviewRules, ScoreFinding, TaskEnvelope } from "@patrolworks/kernel";
+import { type AbCase, CASES } from "../support/ab/cases.ts";
+import {
+  type Arm,
+  type CallPort,
+  type CallResult,
+  decisionCases,
+  plan,
+  RUNS,
+  report,
+  run,
+  THRESHOLD,
+} from "../support/ab/runner.ts";
+
+const RULES: ReviewRules = {
+  categories: new Set(["correctness", "tests", "scope", "safety"]),
+  rubric_sha256: "c".repeat(64),
+};
+
+const ARMS: readonly Arm[] = [
+  { label: "A", name: "reviewer", digest: "a".repeat(64), text: "the baseline reviewer" },
+  { label: "B", name: "reviewer", digest: "b".repeat(64), text: "the candidate reviewer" },
+];
+
+const taskFor = (item: AbCase): TaskEnvelope => ({
+  schema_version: 1,
+  execution_id: `e-${item.id}`,
+  card_id: "c-a5",
+  generation: 1,
+  stage: "build-review",
+  attempt: 1,
+  candidate: "B",
+  issue: { number: 0, snapshot_sha256: "a".repeat(64) },
+  repository: { base_sha: "b".repeat(40), expected_head_sha: "b".repeat(40) },
+  profile: { name: "reviewer", sha256: "d".repeat(64) },
+  inputs: [],
+  feedback: [],
+  limits: { deadline_seconds: 120 },
+});
+
+type Behaviour = { hit?: boolean; falsePositive?: boolean; malformed?: boolean };
+
+const answerFor = (item: AbCase, behaviour: Behaviour): string => {
+  const task = taskFor(item);
+  const findings: ScoreFinding[] = [];
+  if (behaviour.hit === true)
+    findings.push({
+      severity: "major",
+      category: "tests",
+      summary: "the defect is here",
+      location: `${item.target?.file ?? ""}:${item.target?.lines[0] ?? 1}`,
+    });
+  if (behaviour.falsePositive === true)
+    findings.push({
+      severity: "blocking",
+      category: "safety",
+      summary: "an invented blocker",
+      location: "cards/c6.md:1",
+    });
+  return JSON.stringify({
+    schema_version: 1,
+    execution_id: task.execution_id,
+    stage: task.stage,
+    summary: "reviewed",
+    observed_head_sha: task.repository.expected_head_sha,
+    inputs: task.inputs,
+    status: "scored",
+    candidate: "B",
+    rubric_sha256: RULES.rubric_sha256,
+    categories: {
+      correctness: { score: 4, evidence: "src:1" },
+      tests: { score: 4, evidence: "tests:1" },
+      scope: { score: 4, evidence: "diff" },
+      safety: { score: 4, evidence: "env" },
+    },
+    findings,
+  });
+};
+
+const fake =
+  (behaviour: (item: AbCase, arm: Arm, run: number) => Behaviour): CallPort =>
+  async (call, arm): Promise<CallResult> => {
+    if (behaviour(call.case, arm, call.run).malformed === true)
+      return { answer: "{not json", task: taskFor(call.case), tokens: 100 };
+    return {
+      answer: answerFor(call.case, behaviour(call.case, arm, call.run)),
+      task: taskFor(call.case),
+      tokens: 100,
+    };
+  };
+
+const heldOut = CASES.filter((item) => item.group === "held-out");
+
+test("the plan makes the sixty calls: ten cases, two arms, three runs, each cell once (#A5)", () => {
+  const planned = plan(CASES, ARMS);
+  expect(planned).toHaveLength(60);
+  expect(planned).toHaveLength(CASES.length * ARMS.length * RUNS);
+  const cells = planned.map((call) => `${call.label}\0${call.caseId}\0${call.run}`);
+  expect(new Set(cells).size).toBe(planned.length);
+  for (const call of planned) {
+    expect(call.run >= 1 && call.run <= RUNS).toBe(true);
+    expect(ARMS.map((arm) => arm.label)).toContain(call.label);
+  }
+  // Two arms on the same case sit next to each other: a drift in the harness cannot favour one arm.
+  expect(planned[0]?.caseId).toBe(planned[1]?.caseId);
+  expect(planned[0]?.label).not.toBe(planned[1]?.label);
+});
+
+test("a candidate that pre-empts two more held-out cases is promoted, with the digests recorded (#A5)", async () => {
+  const records = await run(
+    plan(CASES, ARMS),
+    ARMS,
+    fake((item, arm) =>
+      arm.label === "B" && item.group === "held-out" && heldOut.indexOf(item) < 3
+        ? { hit: true }
+        : {},
+    ),
+  );
+  const result = report(CASES, ARMS, records, RULES);
+  expect(result.verdict).toBe("promote");
+  expect(result.calls).toBe(60);
+  expect(result.arms.map((arm) => arm.digest)).toEqual(["a".repeat(64), "b".repeat(64)]);
+  expect(result.arms.map((arm) => arm.heldOut)).toEqual([0, 0.75]);
+  expect(result.arms.map((arm) => arm.learned)).toEqual([0, 0]);
+  expect(result.threshold).toEqual(THRESHOLD);
+});
+
+test("one more held-out case is not the margin, and a single run is not a catch (#A5)", async () => {
+  const one = await run(
+    plan(CASES, ARMS),
+    ARMS,
+    fake((item, arm) => (arm.label === "B" && item.id === heldOut[0]?.id ? { hit: true } : {})),
+  );
+  expect(report(CASES, ARMS, one, RULES).verdict).toBe("not-promote");
+  const once = await run(
+    plan(CASES, ARMS),
+    ARMS,
+    fake((item, arm, runName) =>
+      arm.label === "B" && item.group === "held-out"
+        ? heldOut.indexOf(item) === 0
+          ? runName === 1
+            ? { hit: true }
+            : {}
+          : heldOut.indexOf(item) < 3
+            ? { hit: true }
+            : {}
+        : {},
+    ),
+  );
+  const result = report(CASES, ARMS, once, RULES);
+  // The first held-out case is caught in one run of three: it does not count, so B catches two, not three.
+  expect(result.outcomes.find((item) => item.caseId === heldOut[0]?.id)?.arms.B?.hits).toBe(1);
+  expect(result.arms.find((arm) => arm.label === "B")?.heldOut).toBeCloseTo(0.5);
+  expect(result.verdict).toBe("promote");
+});
+
+test("a false positive on the control, or an invalid arm, stops the promotion (#A5)", async () => {
+  const noisy = await run(
+    plan(CASES, ARMS),
+    ARMS,
+    fake((item, arm) =>
+      arm.label === "B" && item.group === "held-out" && heldOut.indexOf(item) < 3
+        ? { hit: true }
+        : arm.label === "B" && item.control === true
+          ? { falsePositive: true }
+          : {},
+    ),
+  );
+  const noise = report(CASES, ARMS, noisy, RULES);
+  expect(noise.verdict).toBe("not-promote");
+  expect(noise.reason).toContain("false positives");
+
+  const broken = await run(
+    plan(CASES, ARMS),
+    ARMS,
+    fake((item, arm) =>
+      arm.label === "B" && item.id === heldOut[0]?.id ? { malformed: true } : {},
+    ),
+  );
+  const invalid = report(CASES, ARMS, broken, RULES);
+  expect(invalid.verdict).toBe("invalid");
+  expect(invalid.arms.find((arm) => arm.label === "B")?.invalid).toBe(
+    `invalid scoreResult in ${heldOut[0]?.id ?? ""}`,
+  );
+  expect(invalid.arms.find((arm) => arm.label === "B")?.heldOut).toBeNull();
+});
+
+test("the token cap and the sixty calls are part of the registered threshold (#A5)", async () => {
+  const records = await run(
+    plan(CASES, ARMS),
+    ARMS,
+    fake((item, arm) =>
+      arm.label === "B" && item.group === "held-out" && heldOut.indexOf(item) < 3
+        ? { hit: true }
+        : {},
+    ),
+  );
+  const tokens = records.reduce((sum, record) => sum + record.tokens, 0);
+  const tight = report(CASES, ARMS, records, RULES, { ...THRESHOLD, tokenCap: tokens - 1 });
+  expect(tight.verdict).toBe("not-promote");
+  expect(tight.reason).toContain("tokens");
+  const short = report(CASES, ARMS, records.slice(0, 40), RULES);
+  expect(short.verdict).toBe("not-promote");
+  expect(short.reason).toContain("calls");
+});
+
+test("the decision set is the held-out four and the control; the learned five are memory (#A5)", () => {
+  const decision = decisionCases(CASES);
+  expect(decision.map((item) => item.id).sort()).toEqual(
+    [
+      "ab-clean-control",
+      "ab-retained-adapter-argv",
+      "ab-retained-instrument",
+      "ab-retained-port-guard",
+      "ab-retained-token-env",
+    ].sort(),
+  );
+  expect(decision.some((item) => item.group === "learned")).toBe(false);
+});
+
+test("the decision run is thirty calls, and the report records the excluded memory (#A5)", async () => {
+  const decision = decisionCases(CASES);
+  const memory = CASES.filter((item) => !decision.includes(item)).map((item) => item.id);
+  const retained = decision.filter((item) => item.group === "held-out");
+  const records = await run(
+    plan(decision, ARMS),
+    ARMS,
+    fake((item, arm) =>
+      arm.label === "B" && retained.some((candidate) => candidate.id === item.id)
+        ? { hit: true }
+        : {},
+    ),
+  );
+  expect(records).toHaveLength(30);
+  const result = report(
+    decision,
+    ARMS,
+    records,
+    RULES,
+    THRESHOLD,
+    RUNS,
+    "decision note",
+    memory,
+    "haiku",
+  );
+  expect(result.calls).toBe(30);
+  expect(result.cases).toHaveLength(5);
+  expect([...result.memory].sort()).toEqual([...memory].sort());
+  expect(result.note).toBe("decision note");
+  expect(result.model).toBe("haiku");
+  expect(result.verdict).toBe("promote");
+});
+
+test("the report records the model the threshold was measured on (#A5)", () => {
+  const decision = decisionCases(CASES);
+  const records: never[] = [];
+  const result = report(decision, ARMS, records, RULES, THRESHOLD, RUNS, "note", [], "haiku");
+  expect(result.model).toBe("haiku");
+});

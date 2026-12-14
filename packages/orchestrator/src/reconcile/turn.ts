@@ -5,6 +5,8 @@ import {
   type StageResult,
   type TaskEnvelope,
 } from "@patrolworks/kernel";
+import { resultShape } from "../harness/claude.ts";
+import { type RecoveredSandbox, RuntimeRefusal } from "../runtime/port.ts";
 import {
   type CardRow,
   finishTurn,
@@ -12,6 +14,7 @@ import {
   type RoundRow,
   roundRow,
   setRoundState,
+  setTurnIdentity,
   setTurnState,
   type TurnRow,
   turnByKey,
@@ -100,32 +103,8 @@ export async function runTurn(
     return blockCard(ctx, card, error.message);
   }
 
-  const existing = ctx.store.tx(() => turnByKey(ctx.store.q, key));
-  if (existing !== null && existing.state !== "intent" && existing.state !== "running")
-    return finish(ctx, card, existing, attempt, {
-      result: resultFromRow(existing),
-      error: existing.result_status === "failed" ? "the turn failed" : null,
-      head: headFromResult(resultFromRow(existing)),
-    });
-  if (existing !== null && !live.has(key)) {
-    const held = roundRow(ctx.store.q, existing.round_id);
-    // A live lease held by another loop is their turn: this loop does no work and marks nothing uncertain.
-    if (
-      held !== null &&
-      held.lease_owner !== null &&
-      held.lease_owner !== ctx.owner &&
-      (held.lease_until ?? 0) > ctx.clock.now()
-    )
-      return { acted: false, reason: "another loop owns the round" };
-    // F1b2a cannot prove or recover a turn it did not spawn: uncertain, never re-run and never a second effect.
-    ctx.store.tx(() => {
-      setTurnState(ctx.store.q, existing.id, "uncertain");
-      setRoundState(ctx.store.q, existing.round_id, "uncertain");
-    });
-    return blockCard(ctx, card, `turn ${key} has no live handle in this process`);
-  }
-  if (existing !== null && live.has(key)) return { acted: false, reason: null };
-
+  // The lease is claimed before a recovery or a finish: an expired lease must never let a recover remove the
+  // record/worktree and then fail the decision (A13, A19).
   const round = ctx.store.tx(() => {
     const found = ctx.store.q.get<RoundRow>(
       "select id, card_id, state, lease_owner, lease_until, attempt, stage, slot, infra_retry, created_at_ms from rounds where id = ?",
@@ -147,11 +126,73 @@ export async function runTurn(
     if (created === null) throw new Error(`round ${roundId} was not stored`);
     return created;
   });
-
   const lease = ctx.store.tx(() =>
     ctx.store.claimRound(round.id, ctx.owner, ctx.leaseTtlMs, ctx.clock.now()),
   );
   if (lease === null) return { acted: false, reason: null };
+
+  const existing = ctx.store.tx(() => turnByKey(ctx.store.q, key));
+  if (existing !== null && existing.state !== "intent" && existing.state !== "running")
+    return finish(ctx, card, existing, attempt, {
+      result: resultFromRow(existing),
+      error: existing.result_status === "failed" ? "the turn failed" : null,
+      head: headFromResult(resultFromRow(existing)),
+    });
+  if (existing !== null && !live.has(key)) {
+    const held = roundRow(ctx.store.q, existing.round_id);
+    // A live lease held by another loop is their turn: this loop does no work and marks nothing uncertain.
+    if (
+      held !== null &&
+      held.lease_owner !== null &&
+      held.lease_owner !== ctx.owner &&
+      (held.lease_until ?? 0) > ctx.clock.now()
+    )
+      return { acted: false, reason: "another loop owns the round" };
+    // F1b2b: recover the sandbox this process did not spawn, adopt a valid result, or re-run the same key once.
+    if (existing.sandbox === null) {
+      ctx.store.tx(() => {
+        setTurnState(ctx.store.q, existing.id, "uncertain");
+        setRoundState(ctx.store.q, existing.round_id, "uncertain");
+      });
+      return blockCard(ctx, card, `turn ${key} has no sandbox to recover`);
+    }
+    let recovered: RecoveredSandbox;
+    try {
+      recovered = await ctx.runtime.recover(existing.sandbox);
+    } catch (error) {
+      if (error instanceof RuntimeRefusal && error.code === "group") {
+        ctx.store.tx(() => {
+          setTurnState(ctx.store.q, existing.id, "uncertain");
+          setRoundState(ctx.store.q, existing.round_id, "uncertain");
+        });
+        return blockCard(ctx, card, `turn ${key} cannot be proven: ${error.message}`);
+      }
+      throw error;
+    }
+    if (recovered.result !== null && isReview(stage)) {
+      try {
+        const result = parseResult(
+          recovered.result,
+          plan.task,
+          isReview(stage) ? reviewRules(ctx) : null,
+        );
+        return finish(ctx, card, existing, attempt, {
+          result,
+          error: null,
+          head: headFromResult(result),
+        });
+      } catch (error) {
+        return finish(ctx, card, existing, attempt, {
+          result: null,
+          error: error instanceof Error ? error.message : String(error),
+          head: null,
+        });
+      }
+    }
+    // A producer result is not adopted: its outputs/gates/commit need the live worktree, so the turn re-runs.
+    ctx.store.tx(() => setTurnState(ctx.store.q, existing.id, "intent"));
+  }
+  if (existing !== null && live.has(key)) return { acted: false, reason: null };
 
   const prepared = ctx.store.tx(() => {
     const turn = insertTurnIntent(ctx.store.q, {
@@ -199,43 +240,94 @@ export async function runTurn(
       await ctx.runtime.putFile(
         sandbox,
         ".patrol/rubric.json",
-        encode({ categories: ctx.rubric.categories, sha256: ctx.rubric.sha256 }),
+        encode(
+          ctx.rubric.document ?? { categories: ctx.rubric.categories, sha256: ctx.rubric.sha256 },
+        ),
       );
-    await ctx.runtime.startTurn(sandbox, key, ctx.harness, ctx.deadlineMs);
-    const started = ctx.clock.now();
-    let renewAt = started + Math.floor(ctx.leaseTtlMs / 3);
-    for (;;) {
-      const state = await ctx.runtime.turnState(sandbox, key);
-      if (state.state === "exited" || state.timed_out) break;
-      const nowMs = ctx.clock.now();
-      if (nowMs >= renewAt) {
-        const renewed = ctx.store.tx(() =>
-          ctx.store.renewLease(round.id, ctx.owner, ctx.leaseTtlMs, nowMs),
+    let leaseLost = false;
+    const runAndRead = async (
+      turnId: string,
+      task: TaskEnvelope,
+    ): Promise<{ result: StageResult | null; error: string | null }> => {
+      const command = await ctx.harness.command(task);
+      await ctx.runtime.startTurn(sandbox, turnId, command, ctx.deadlineMs);
+      // The identity row is written after each spawn, never in the dispatch transaction (C1).
+      const identity = ctx.runtime.turnIdentity(sandbox, turnId);
+      if (identity !== null)
+        ctx.store.tx(() =>
+          setTurnIdentity(ctx.store.q, key, identity.pid, identity.identity ?? ""),
         );
-        if (!renewed) {
-          done = { result: null, error: "the round lease was lost during the turn", head: null };
-          await ctx.runtime.stopTurn(sandbox, key);
+      const started = ctx.clock.now();
+      let renewAt = started + Math.floor(ctx.leaseTtlMs / 3);
+      for (;;) {
+        const state = await ctx.runtime.turnState(sandbox, turnId);
+        if (state.state === "exited" || state.timed_out) break;
+        const nowMs = ctx.clock.now();
+        if (nowMs >= renewAt) {
+          const renewed = ctx.store.tx(() =>
+            ctx.store.renewLease(round.id, ctx.owner, ctx.leaseTtlMs, nowMs),
+          );
+          if (!renewed) {
+            leaseLost = true;
+            await ctx.runtime.stopTurn(sandbox, turnId);
+            break;
+          }
+          renewAt = nowMs + Math.floor(ctx.leaseTtlMs / 3);
+        }
+        if (nowMs > started + ctx.deadlineMs + 5_000) {
+          await ctx.runtime.stopTurn(sandbox, turnId);
           break;
         }
-        renewAt = nowMs + Math.floor(ctx.leaseTtlMs / 3);
+        await ctx.clock.sleep(ctx.pollMs);
       }
-      if (nowMs > started + ctx.deadlineMs + 5_000) {
-        await ctx.runtime.stopTurn(sandbox, key);
-        break;
-      }
-      await ctx.clock.sleep(ctx.pollMs);
+      if (leaseLost) return { result: null, error: "the round lease was lost during the turn" };
+      return readResult(ctx, sandbox, stage, task);
+    };
+
+    /** The result, and the gate of its outputs: a refusal is whatever the kernel says, parser or gate (class 13). */
+    const evaluate = async (
+      result: StageResult | null,
+      error: string | null,
+    ): Promise<{ result: StageResult | null; error: string | null }> => {
+      if (error !== null || result === null) return { result, error };
+      if (isReview(stage)) return { result, error: null };
+      if (stage !== "spec" && stage !== "plan") return { result, error: null };
+      const outputs = await readOutputs(ctx, sandbox, stage);
+      const gate =
+        outputs.missing.length > 0
+          ? `missing outputs: ${outputs.missing.join(", ")}`
+          : gateFailure(ctx, stage, result, outputs.files);
+      return { result, error: gate };
+    };
+
+    const read = await runAndRead(key, plan.task);
+    let evaluated = await evaluate(read.result, read.error);
+    // A refusal — the parser's or a gate's — gets a bounded repair in the same sandbox: the validator's message and
+    // the expected shape go into the next task and `.patrol/repair.json`; the kernel stays the only admission (C4).
+    const maxRepairs = ctx.rules.maxRepairs ?? 1;
+    let repairs = 0;
+    let lastTurnId = key;
+    while (evaluated.error !== null && !leaseLost && repairs < maxRepairs) {
+      // Settle the previous turn's teardown before the next turn overwrites the sandbox record (A12).
+      await ctx.runtime.stopTurn(sandbox, lastTurnId);
+      repairs += 1;
+      const feedback = `the kernel refused the previous turn: ${evaluated.error}. Expected shape: ${resultShape(stage)}`;
+      const repairTask: TaskEnvelope = {
+        ...plan.task,
+        feedback: [...plan.task.feedback, feedback],
+      };
+      await ctx.runtime.putFile(sandbox, ".patrol/task.json", encode(repairTask));
+      await ctx.runtime.putFile(
+        sandbox,
+        ".patrol/repair.json",
+        encode({ attempt: repairs, error: evaluated.error, expected: resultShape(stage) }),
+      );
+      lastTurnId = `${key}#repair-${repairs}`;
+      const again = await runAndRead(lastTurnId, repairTask);
+      evaluated = await evaluate(again.result, again.error);
     }
-    const read = await readResult(ctx, sandbox, stage, plan.task);
-    done = { result: read.result, error: read.error, head: null };
-    if (read.result !== null && !isReview(stage)) {
-      if (stage === "spec" || stage === "plan") {
-        const outputs = await readOutputs(ctx, sandbox, stage);
-        const gates =
-          outputs.missing.length > 0
-            ? `missing outputs: ${outputs.missing.join(", ")}`
-            : gateFailure(ctx, stage, read.result, outputs.files);
-        if (gates !== null) done = { result: read.result, error: gates, head: null };
-      }
+    done = { result: evaluated.result, error: evaluated.error, head: null };
+    if (evaluated.result !== null && !isReview(stage)) {
       if (done.error === null) {
         const committed = commitCandidate({
           repo: ctx.repo,

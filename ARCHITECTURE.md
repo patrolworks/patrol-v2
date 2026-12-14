@@ -35,7 +35,8 @@ packages/platform       configuration, redacting logger, secrets, doctor, eviden
                         supervisor, install, update and rollback
 packages/contract       the external extension interface: manifest, kinds, telemetry envelope
 packages/testing        the fake world and the port contract suites
-content/personas        personas, skills and rubrics: versioned content with its own digest
+content/personas        personas and skills: versioned content with its own digest
+content/rubrics         the review rubric: versioned content with its own digest
 ```
 
 - **Import direction:** `kernel ← orchestrator ← apps`, and `platform ← orchestrator`.
@@ -70,7 +71,9 @@ The flow and the decision rules are in [ADR 0003](docs/adr/0003-flow-and-decisio
 
 ## Personas, plugins and improvement
 
-- **A persona or skill** is a declarative bundle (`plugin.json`, `agents/`, `skills/`, `rubrics/`) with a digest.
+- **A persona or skill** is a declarative bundle (`plugin.json`, `agents/`, `skills/`, later `rubrics/`) with a digest.
+  The F2 review rubric is its own content under `content/rubrics/review`, digest-pinned and written whole to the
+  reviewer; per-stage rubrics inside a bundle are F3.
   - The validator rejects invalid frontmatter, broken references and oversized files.
   - The digest is computed over normalized content: sorted paths, LF line endings, the digest field excluded.
 - **The content has its own version and digest,** independent of the product tag. The loader takes a bundle path, so

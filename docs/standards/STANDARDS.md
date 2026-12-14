@@ -159,6 +159,22 @@ lessons are added below them.
   validity proof) stayed green with their lines reverted.
 - **Seen again (PR #1):** CI checks with one red example each; see "a negative gate that passed what it should
   refuse" below.
+- **Seen again (F2 A1b, PR #86):** the persona result examples were never parsed by the kernel, so they named input
+  kinds the contract never sends; every example now parses with the producer/score schema and names the real task
+  input kinds.
+- **Seen again (F2 A4b, PR #84):** the Apple dispatch accepted any ref and the workflow used floating action tags;
+  the dispatch proves a 40-hex SHA, the actions are pinned by commit, and the runner is the authorized one.
+- **Seen again (I3 repair, PR #71):** the #70 prompt pinned the review `categories` as an array that the kernel
+  rejects, and its test asserted that array; the prompt and the repair message use the kernel's object shape, and
+  the test fails on the array form.
+- **Seen again (F1b2b, PR #67, issue #64):** the `spawnApi` port guard outlived the refusing case and rejected
+  during a later test; the guard is cleared on the child's close, so no timer outlives the case that armed it.
+- **Seen again (F2 A5, PR #87):** the A/B scorer matched free text, so a `scoreResult`'s own `categories` key counted
+  as a hit and its `candidate` key refused an arm; the unit is the parsed finding, located inside the case's file and
+  line range.
+- **Seen again (F2 A5, PR #92):** the report assumed the runtime captured the CLI's output, so the first real call
+  would have thrown and a caught error would have recorded zero tokens, passing the cap vacuously; the run captures
+  the JSON line itself, and a stand-in binary proves it end to end.
 
 ### 2026-12-12: a broken ancestor read as "absent" (v0 PR #1)
 
@@ -180,6 +196,12 @@ lessons are added below them.
   gone, not a different process; only the start time is stable while a process exits. The harness/spec env could
   also override the temporary HOME; the reserved variables are composed last, and the test reads the child's
   effective HOME.
+- **Seen again (F1b2b, PR #67):** the recovery reused the live-handle identity rule, which reads a gone leader as
+  alive, so a crashed group with a surviving child would be signalled without identity; the recovered group is
+  probed strictly (alive, gone, unproven) and an unproven group is a typed refusal with no signal.
+- **Seen again (F2 A4b, PR #84):** the engine remove ran before proving the namespace label, and the residue list
+  read only containers; the ownership label is proven right before the remove, and the list covers the labelled
+  volumes and networks.
 
 ### 2026-12-12: a test shared state the real command does not (v0 PR #3)
 
@@ -188,6 +210,8 @@ lessons are added below them.
 - **Check.** Remove runs from a new process; the groups are gone and the port binds again.
 - **Seen again (F1b1, PR #23):** destroy skipped the home removal and the entry deletion when the worktree removal
   failed; the cleanup runs in a finally and every failure is aggregated.
+- **Seen again (F2 A4b, PR #84):** the engine contract asserted the fake's create-time ports, which the real engine
+  only resolves at `start`; the ports are asserted on the started engine, and the reference cycle reads them there.
 
 ### 2026-12-12: a fixed timer reported success (v0 PR #3)
 
@@ -199,6 +223,9 @@ lessons are added below them.
   after the call returned instead of the engine's state.
 - **Seen again (F1b1, PR #23):** the run returned completed when the harness wrote no valid result; the result file
   is the proof of a completed turn.
+- **Seen again (F1d-real-a, PR #62):** the version probe's deadline covered the exit but not the output read; one
+  absolute deadline bounds the spawn, the exit, the read and the teardown, and a probe that does not end after
+  SIGKILL is a typed refusal.
 - **Seen again (F1b1, PR #23):** destroy read a `stopped` flag set before the teardown finished and skipped the
   teardown still in flight, so an abort returned with the group alive; the timer, the abort and the destroy start
   and await one teardown promise, and the abort regression proves the group gone when the run returns.
@@ -212,6 +239,8 @@ lessons are added below them.
 - **Check.** The protection is proven on the final running resource, from the client's path.
 - **Seen again (v0 PR #13):** a refusal probe ran after the first writable step. Probe before any writable step.
 - **Seen again (v0 PR #16):** a refused logout still sent an expiring cookie. A refusal sets no cookie.
+- **Seen again (F1d-real-a, PR #62):** the token's type and mode were proven with `lstat` and the file was opened
+  again by path; the proof and the read are one `O_NOFOLLOW` open, an `fstat` and a read on the same descriptor.
 
 ### 2026-12-13: a restart that installs (v0 PR #6)
 
@@ -254,6 +283,10 @@ lessons are added below them.
 - **Seen again (F1b2a, PR #40):** a second loop read a running card as orphaned and blocked it without checking the
   round's live lease, and the finish fence ignored the lease expiry; the fence now requires the owner and a live
   lease, the turn renews it, and a second loop does nothing while another owner holds the round.
+- **Seen again (F1b2b, PR #67):** the recovery removed the record and the worktree before the lease was claimed, so
+  an expired lease failed the decision after the removal and the next tick would re-run; the lease is claimed
+  before the recovery, and a producer result is never adopted (its outputs, gates and commit need the live
+  worktree).
 
 ### 2026-12-13: an unknown probe read as the wanted answer (v0 PR #24)
 
@@ -294,6 +327,17 @@ lessons are added below them.
   lookup it relies on then ran git with `HOME` set to the inspected checkout, so a `.gitconfig` committed there was
   the global configuration: a probe runs under its own declared environment (no global or system config, the
   operator's home), never under the subject's.
+- **Seen again (PR #63):** one state, one refusal. `patrol trust` threw a raw exception on a trust file that
+  `patrol trust --revoke` refused with a typed line — the same file, two entry points, two answers — and a new git
+  call in the run's pre-checks rebuilt the environment instead of using the one the PR #38 round established. A
+  caller reads the state first and refuses the way its sibling does, and every git call takes the shared
+  `checkoutGitEnv`. The wiring round repeated the same shape three times: a loop asked a CI port that this phase does
+  not have and threw instead of settling the card, a revision reached the evidence validator as the literal `HEAD`,
+  and the composition root's refusal surfaced as "invalid arguments". A port, a revision and a message each have one
+  meaning, and a value is resolved where it is produced, not where it is written.
+- **Seen again (PR #75):** a new guard was written, given its red case and registered in `guard-registry.ts`, and never
+  run against the live tree, so a violation in product code would still have passed CI green. A guard is part of the
+  gate only when the live-tree case asserts it: the registry proves it has a red, the tree proves it runs.
 - **Seen again (failure class 13):** v0 PR #4 (a negative login probe counted any error as a rejection) and v0 PR #8
   (a tree-only secret scan passed a leak still in the range). This is the same class in this repository's own CI.
 - **Seen again (F1a1, PR #16):** the kernel's crypto exception allowed the whole module and `contract_valid` was
@@ -333,6 +377,14 @@ lessons are added below them.
   disposable PostgreSQL. An audit of every F1 row for later-phase markers then moved the store's quota, deploy,
   review, context and console-view files to their phases. Check each backend inside a suite and the real engine of
   each helper, not only the file's purpose.
+- **Seen again (F2 A1b, PR #86):** a mechanical `/sandbox` rewrite left a wrong result path and a network sentence
+  that contradicted the stage contract; the content is checked against the effective contract, and the scout is
+  deferred to A3 where its consumer exists.
+- **Seen again (F2 A1b, PR #88):** the same rewrite left `the repository root/` inside code spans and a shell
+  redirection to a file called `the`; the residue test refuses any rewritten path fragment in the content.
+- **Seen again (F2 A1b, PR #89):** the skills named inputs the loop never sends (`issue.md`, `telemetry.json`,
+  `candidate.diff.txt`) and outputs in prose; the content test derives the input paths and the output filenames from
+  the kernel and refuses anything else.
 - **Seen again (PR #1, the round after):** two whole ports were still wrong: an inherited live harness test that
   instantiates the OpenShell runtime sat in F1, and the fake-world builder that imports PostgreSQL, the GitHub fake
   and memory sat in F1 as a port. The fix was mechanical, not another reading: every port's imports were resolved

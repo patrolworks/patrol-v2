@@ -1,6 +1,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
+  HarnessCommand,
   SandboxSpec,
   TurnRequest,
   TurnResult,
@@ -62,10 +63,21 @@ export class FakeTurnRuntime implements TurnRuntime {
     return this.sandbox(name).dir;
   }
 
+  turnIdentity(name: string, _turnId: string): { pid: number; identity: string | null } | null {
+    const sandbox = this.sandboxes.get(name);
+    return sandbox === undefined ? null : { pid: 1000, identity: "fake:1000" };
+  }
+
+  async recover(name: string): Promise<{ result: string | null }> {
+    if (!this.sandboxes.has(name)) return { result: null };
+    this.sandboxes.delete(name);
+    return { result: null };
+  }
+
   async startTurn(
     name: string,
     _turnId: string,
-    _argv: readonly string[],
+    _command: HarnessCommand,
     _deadlineMs: number,
   ): Promise<void> {
     const sandbox = this.sandbox(name);

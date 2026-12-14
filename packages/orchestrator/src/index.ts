@@ -2,7 +2,9 @@
 export const ORCHESTRATOR_LAYER = "orchestrator" as const;
 
 export * from "./board.ts";
+export * from "./extension/reference.ts";
 export * from "./forge.ts";
+export * from "./harness/index.ts";
 export * from "./persona.ts";
 export * from "./reconcile/board.ts";
 export * from "./reconcile/context.ts";
@@ -17,6 +19,11 @@ export * from "./reconcile/round.ts";
 export * from "./reconcile/selection.ts";
 export * from "./reconcile/timing.ts";
 export * from "./reconcile/turn.ts";
+export * from "./rubric.ts";
+export * from "./run/card.ts";
+export * from "./run/ports.ts";
+export * from "./run/prechecks.ts";
+export * from "./run/wiring.ts";
 export * from "./runtime/disabled.ts";
 export * from "./runtime/local-worktree.ts";
 export * from "./runtime/port.ts";

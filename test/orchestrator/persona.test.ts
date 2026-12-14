@@ -1,9 +1,19 @@
 import { expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
   computePersonaDigest,
+  loadPersonaBundle,
+  MAX_BUNDLE_FILE_BYTES,
   parsePersonaManifest,
   readPersonaBundle,
   verifyPersonaBundle,
@@ -11,10 +21,11 @@ import {
 
 const BUNDLE = resolve(import.meta.dir, "../../content/personas/developer");
 const DIGEST = `sha256:${"a".repeat(64)}`;
+const AGENTS = { developer: "agents/developer.md" };
 
 test("the digest is canonical: order, line endings and the digest field itself never change it", () => {
   const manifest = (digest: string): string =>
-    JSON.stringify({ name: "developer", version: "0.1.0", digest });
+    JSON.stringify({ name: "developer", version: "0.1.0", digest, agents: AGENTS });
   const base = new Map([
     ["plugin.json", manifest(DIGEST)],
     ["agents/developer.md", "# developer\nline two\n"],
@@ -33,6 +44,18 @@ test("the digest is canonical: order, line endings and the digest field itself n
   renamed.delete("agents/developer.md");
   renamed.set("agents/coder.md", "# developer\nline two\n");
   expect(computePersonaDigest(renamed)).not.toBe(computePersonaDigest(base));
+
+  const remapped = new Map(base);
+  remapped.set(
+    "plugin.json",
+    JSON.stringify({
+      name: "developer",
+      version: "0.1.0",
+      digest: DIGEST,
+      agents: { developer: "agents/coder.md" },
+    }),
+  );
+  expect(computePersonaDigest(remapped)).not.toBe(computePersonaDigest(base));
 
   expect(computePersonaDigest(new Map())).toBe(
     `sha256:${"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}`,
@@ -69,13 +92,24 @@ test("any content tamper after stamping is a digest mismatch, never a silent pas
     // Rewriting the declared digest to another well-formed value cannot make tampered content verify:
     // the declared value is excluded from the computation, so the mismatch names both sides.
     const manifest = JSON.parse(readFileSync(join(copy, "plugin.json"), "utf8")) as {
+      name: string;
+      version: string;
       digest: string;
     };
     if (tampered.kind === "digest-mismatch") {
       expect(tampered.declared).toBe(manifest.digest);
       writeFileSync(
         join(copy, "plugin.json"),
-        JSON.stringify({ name: "developer", version: "0.1.0", digest: tampered.computed }, null, 2),
+        JSON.stringify(
+          {
+            name: manifest.name,
+            version: manifest.version,
+            digest: tampered.computed,
+            agents: (manifest as { agents?: unknown }).agents,
+          },
+          null,
+          2,
+        ),
       );
       expect((await verifyPersonaBundle(copy)).kind).toBe("ok");
     }
@@ -84,20 +118,40 @@ test("any content tamper after stamping is a digest mismatch, never a silent pas
   }
 });
 
-test("manifest grammar: name, version and digest shapes are enforced", () => {
-  const ok = { name: "developer", version: "0.1.0", digest: DIGEST };
-  expect(parsePersonaManifest(JSON.stringify(ok))).toEqual({ kind: "ok", manifest: ok });
+test("manifest grammar: the closed richer shape is enforced (A1a)", () => {
+  const ok = { name: "developer", version: "0.1.0", digest: DIGEST, agents: AGENTS };
+  expect(parsePersonaManifest(JSON.stringify(ok))).toEqual({
+    kind: "ok",
+    manifest: { ...ok, skills: {} },
+  });
+  const withSkills = { ...ok, skills: { review: "skills/review.md" } };
+  expect(parsePersonaManifest(JSON.stringify(withSkills))).toEqual({
+    kind: "ok",
+    manifest: withSkills,
+  });
   const invalid = [
     "not json",
     "[]",
     "null",
-    JSON.stringify({ version: "0.1.0", digest: DIGEST }),
+    JSON.stringify({ version: "0.1.0", digest: DIGEST, agents: AGENTS }),
     JSON.stringify({ ...ok, name: "Developer" }),
     JSON.stringify({ ...ok, name: "1developer" }),
     JSON.stringify({ ...ok, version: "0.1" }),
     JSON.stringify({ ...ok, version: "v0.1.0" }),
     JSON.stringify({ ...ok, digest: "sha256:xyz" }),
     JSON.stringify({ ...ok, digest: "a".repeat(64) }),
+    // The shape is closed: anything beyond name/version/digest/agents/skills is refused.
+    JSON.stringify({ ...ok, extra: true }),
+    JSON.stringify({ ...ok, agents: undefined }),
+    JSON.stringify({ ...ok, agents: {} }),
+    JSON.stringify({ ...ok, agents: [] }),
+    JSON.stringify({ ...ok, agents: { Developer: "agents/developer.md" } }),
+    JSON.stringify({ ...ok, agents: { developer: "/agents/developer.md" } }),
+    JSON.stringify({ ...ok, agents: { developer: "../developer.md" } }),
+    JSON.stringify({ ...ok, agents: { developer: "agents\\developer.md" } }),
+    JSON.stringify({ ...ok, agents: { developer: "" } }),
+    JSON.stringify({ ...ok, skills: [] }),
+    JSON.stringify({ ...ok, skills: { review: "/skills/review.md" } }),
   ];
   for (const text of invalid) {
     expect(parsePersonaManifest(text).kind).toBe("invalid");
@@ -139,9 +193,79 @@ test("a bundle with no manifest, or one that is not a manifest, is invalid-bundl
       name: "developer",
       version: "0.0.0",
       digest: `sha256:${"a".repeat(64)}`,
+      agents: AGENTS,
     });
     write("well-formed", ok);
     expect((await verifyPersonaBundle(join(root, "well-formed"))).kind).toBe("digest-mismatch");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the loader resolves the agents map of a pinned bundle (A1a)", async () => {
+  const loaded = await loadPersonaBundle(BUNDLE);
+  expect(loaded.kind).toBe("ok");
+  if (loaded.kind !== "ok") return;
+  expect(loaded.name).toBe("developer");
+  expect(loaded.agents.get("developer")).toContain("You implement one approved change");
+  expect(loaded.skills.size).toBe(0);
+  expect(loaded.digest).toBe(
+    JSON.parse(readFileSync(join(BUNDLE, "plugin.json"), "utf8")).digest as string,
+  );
+});
+
+test("a mapped path that names nothing loadable is invalid-bundle, with zero persistent effect (A1a)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "patrol-persona-load-"));
+  const listing = (): string[] => {
+    const out: string[] = [];
+    const walk = (current: string): void => {
+      for (const entry of readdirSync(current, { withFileTypes: true })) {
+        const full = join(current, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else out.push(full);
+      }
+    };
+    walk(root);
+    return out.sort();
+  };
+  try {
+    const dir = join(root, "bundle");
+    mkdirSync(join(dir, "agents"), { recursive: true });
+    writeFileSync(join(dir, "agents", "developer.md"), "# developer\n");
+    // The digest must be correct: the refusal under test is the missing mapped target, not a mismatch.
+    const shape = {
+      name: "developer",
+      version: "0.0.0",
+      agents: { developer: "agents/missing.md" },
+    };
+    const draft = new Map([
+      ["plugin.json", JSON.stringify({ ...shape, digest: DIGEST })],
+      ["agents/developer.md", "# developer\n"],
+    ]);
+    const manifest = { ...shape, digest: computePersonaDigest(draft) };
+    writeFileSync(join(dir, "plugin.json"), JSON.stringify(manifest));
+    const before = listing();
+    expect((await loadPersonaBundle(dir)).kind).toBe("invalid-bundle");
+    // The refusal wrote nothing: the tree is byte-identical to before the load.
+    expect(listing()).toEqual(before);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a bundle file above the size cap is a failure, never a silent skip (A1a)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "patrol-persona-size-"));
+  try {
+    const dir = join(root, "bundle");
+    mkdirSync(join(dir, "agents"), { recursive: true });
+    writeFileSync(join(dir, "agents", "developer.md"), "# developer\n");
+    writeFileSync(
+      join(dir, "plugin.json"),
+      JSON.stringify({ name: "developer", version: "0.0.0", digest: DIGEST, agents: AGENTS }),
+    );
+    writeFileSync(join(dir, "agents", "big.md"), "x".repeat(MAX_BUNDLE_FILE_BYTES + 1));
+    expect((await readPersonaBundle(dir)).kind).toBe("failure");
+    expect((await loadPersonaBundle(dir)).kind).toBe("failure");
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
