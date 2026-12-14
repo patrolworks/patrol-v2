@@ -1,7 +1,7 @@
 {
   "name": "developer",
-  "version": "0.3.0",
-  "digest": "sha256:cf89c13dc7758d301d4f2d323bcec70bdca32b62c52dd3936b53098888c8c385",
+  "version": "0.4.0",
+  "digest": "sha256:0c0758f958e24f9cd3dfc3b80102df30c7b265483667fde5c49ee63d465e8c63",
   "agents": {
     "developer": "agents/developer.md"
   }

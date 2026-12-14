@@ -699,3 +699,15 @@ same 0-4 scale, digest-pinned (bare hex, canonical JSON, `stableStringify`) and 
 in a key: blocking caps at 1, major at 2, minor at 3, none is 4, and 0 is the reviewer's declaration that the artifact
 is absent (still a blocking finding with a location). Per-stage rubrics and the rubric floors stay F3. The seeded
 candidate (`test/support/rubric/seeded.ts`) is the rubric's own sanity reference, not the A/B held-out set.
+
+## The A5 bundle (F2)
+
+The four roles land as digest-pinned content: the **spec** persona (`patrol-workflow/agents/analyst.md`) writes the
+seven sections (Problem, Contract impact, Requirements with the near-miss negative proof, Demo, Prerequisites, Budget
+and cap, Out of scope) and carries the S1-S6 lessons; the **plan** persona (`architect.md`) writes the six sections
+(Seams, Flow, Tasks, Failure modes, Runtime/env/deadline, Risks and the cut line) and carries P1-P6; the **build**
+persona (`content/personas/developer`) carries the result-shape, one-git-environment, lease and red-first lessons; the
+**review** persona (`content/personas/reviewer`) reads the rubric as data and scores each key by its worst finding,
+with every finding located. The F1 examples live in the `specification` and `planning` skills, and the gate lint
+writes a spec and a plan to those sections through `specGates`/`planGates`. The A/B runner and its report are the next
+piece.

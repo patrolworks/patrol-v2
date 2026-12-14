@@ -10,9 +10,16 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { EXPECTED_OUTPUTS, producerResultSchema, scoreResultSchema } from "@patrolworks/kernel";
+import {
+  EXPECTED_OUTPUTS,
+  planGates,
+  producerResultSchema,
+  scoreResultSchema,
+  specGates,
+} from "@patrolworks/kernel";
 import {
   computePersonaDigest,
+  F1_GATES,
   loadPersonaBundle,
   readPersonaBundle,
   verifyPersonaBundle,
@@ -189,4 +196,111 @@ test("every input a bundle names is one the loop writes (#88 R2)", () => {
           : false);
     expect({ path, ok }).toEqual({ path, ok: true });
   }
+});
+
+test("the spec and plan personas name their sections and the lessons of the F1 reviews (#A5)", () => {
+  const agents = join(DIR, "patrol-workflow", "agents");
+  const spec = readFileSync(join(agents, "analyst.md"), "utf8");
+  const specSections = [
+    "## Problem",
+    "## Contract impact",
+    "## Requirements",
+    "## Demo",
+    "## Prerequisites",
+    "## Budget and cap",
+    "## Out of scope",
+  ];
+  for (const [index, section] of specSections.entries())
+    expect(spec).toContain(`${index + 1}. \`${section}\``);
+  for (const rule of ["S1", "S2", "S3", "S4", "S5", "S6"]) expect(spec).toContain(`**${rule}.`);
+  for (const issue of ["#38", "#63", "#70", "#71"]) expect(spec).toContain(issue);
+
+  const plan = readFileSync(join(agents, "architect.md"), "utf8");
+  const planSections = [
+    "## Seams",
+    "## Flow",
+    "## Tasks",
+    "## Failure modes",
+    "## Runtime, env and deadline",
+    "## Risks and the cut line",
+  ];
+  for (const [index, section] of planSections.entries())
+    expect(plan).toContain(`${index + 1}. \`${section}\``);
+  for (const rule of ["P1", "P2", "P3", "P4", "P5", "P6"]) expect(plan).toContain(`**${rule}.`);
+  for (const issue of ["#63", "#71", "#67", "#70", "#38"]) expect(plan).toContain(issue);
+});
+
+test("a spec and a plan written to the personas' sections pass the kernel gates (#A5)", () => {
+  const spec = [
+    "# Spec",
+    "",
+    "## Problem",
+    "The card cannot settle at awaiting_ci (`ports.ts:3`).",
+    "",
+    "## Contract impact",
+    "`packages/kernel/src/contracts.ts:105-140`; none else.",
+    "",
+    "## Requirements",
+    "R1: a phase without a CI port settles the card.",
+    "negative proof: a card at awaiting_ci with NotRunCi settles, never throws.",
+    "",
+    "## Demo",
+    "`patrol run` -> the card reaches awaiting_ci.",
+    "",
+    "## Prerequisites",
+    "The real loop on Linux and macOS; the test clock.",
+    "",
+    "## Budget and cap",
+    "One hour, one review round; the Apple suite is cut first.",
+    "",
+    "## Out of scope",
+    "F4's CI port.",
+    "",
+  ].join("\n");
+  expect(specGates(spec, F1_GATES).every((gate) => gate.passed)).toBe(true);
+  expect(specGates(spec.replace("## Problem", "## Goal"), F1_GATES).some((g) => !g.passed)).toBe(
+    true,
+  );
+
+  const plan = [
+    "# Plan",
+    "",
+    "## Seams",
+    "`packages/orchestrator/src/run/ports.ts:3` reuses the loop's settle path.",
+    "",
+    "## Flow",
+    "The loop asks the port; a refusal settles the card.",
+    "",
+    "## Tasks",
+    "### Task 1: settle the card",
+    "R1, with a test that fails when the throw is restored.",
+    "",
+    "## Failure modes",
+    "| failure | state | code | class | test |",
+    "| --- | --- | --- | --- | --- |",
+    "| no port | ready to settle | settle | 13 | the settle test |",
+    "",
+    "## Runtime, env and deadline",
+    "No spawn; the loop's clock owns the deadline.",
+    "",
+    "## Risks and the cut line",
+    "Cut the real-run proof first.",
+    "",
+  ].join("\n");
+  expect(planGates(plan, spec, F1_GATES).every((gate) => gate.passed)).toBe(true);
+  expect(
+    planGates(plan.replace("with a test that fails", "and it works"), spec, F1_GATES).some(
+      (gate) => !gate.passed,
+    ),
+  ).toBe(true);
+});
+
+test("the reviewer's verdict and the developer's lessons carry the F1 findings (#A5)", () => {
+  const reviewer = readFileSync(join(DIR, "reviewer", "agents/reviewer.md"), "utf8");
+  expect(reviewer).toContain("the score is the worst finding");
+  expect(reviewer).toContain('Style and "could be nicer" are not findings');
+  expect(reviewer).toContain("`location` is `path:line`");
+  const developer = readFileSync(join(DIR, "developer", "agents/developer.md"), "utf8");
+  for (const issue of ["#70", "#38/#63", "#71"]) expect(developer).toContain(issue);
+  expect(developer).toContain("checkoutGitEnv");
 });
