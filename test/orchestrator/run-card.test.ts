@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LocalWorktree, readLocalForgeRef, runCard } from "@patrolworks/orchestrator";
+import { LocalWorktree, loadRubric, readLocalForgeRef, runCard } from "@patrolworks/orchestrator";
 import { type Clock, RealProcessPort, recordOptIn } from "@patrolworks/platform";
 import { FakeTurnRuntime, StaticHarness } from "@patrolworks/testing";
 
@@ -139,6 +139,56 @@ test("a run refuses an invalid persona bundle before opening the store (A1a)", a
     rmSync(work, { recursive: true, force: true });
   }
 }, 60_000);
+
+test("a run gives the reviewer the whole rubric, not only the keys (R)", async () => {
+  const home = mkdtempSync(join(tmpdir(), "patrol-runcard-rubric-home-"));
+  const target = repo();
+  const work = mkdtempSync(join(tmpdir(), "patrol-runcard-rubric-work-"));
+  try {
+    recordOptIn(home, target.dir, target.root);
+    const read = await loadRubric(join(import.meta.dir, "../../content/rubrics/review"));
+    if (read.kind !== "ok") throw new Error(`the content rubric is ${read.kind}`);
+    const harness = new StaticHarness("fake", [process.execPath, HARNESS], {
+      PATROL_FAKE_MODE: "happy",
+      PATROL_FAKE_RUBRIC: "full",
+    });
+    const runtime = new LocalWorktree({
+      home,
+      repo: target.dir,
+      baseSha: target.base,
+      harness,
+      clock,
+      process: new RealProcessPort(),
+      rootDir: join(work, "worktrees"),
+      stopBudgetMs: 500,
+    });
+    const report = await runCard({
+      card: { id: "c5", title: "T", brief: "the brief", baseSha: target.base },
+      home,
+      repo: target.dir,
+      storePath: join(work, "state.db"),
+      forgeDir: join(work, "forge.git"),
+      evidencePath: join(work, "evidence.json"),
+      personaDir: PERSONA,
+      harness,
+      runtime,
+      clock,
+      rubric: {
+        categories: Object.keys(read.rubric.document.categories),
+        sha256: read.rubric.digest,
+        document: read.rubric.document,
+      },
+      deadlineMs: 10_000,
+    });
+    // The fake reviewer exits 42 when it receives names only, so awaiting_ci proves the full document was written.
+    expect(report.state).toBe("awaiting_ci");
+    expect(report.ok).toBe(true);
+  } finally {
+    rmSync(target.dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+    rmSync(work, { recursive: true, force: true });
+  }
+}, 180_000);
 
 test("a run reaches awaiting_ci, publishes the branch and writes the evidence with ci: not-run (#59 R1)", async () => {
   const home = mkdtempSync(join(tmpdir(), "patrol-runcard-happy-home-"));

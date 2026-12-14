@@ -96,9 +96,24 @@ if (task.stage === "build") {
 
 if (task.stage.endsWith("-review")) {
   const rubric = JSON.parse(readFileSync(".patrol/rubric.json", "utf8")) as {
-    categories: string[];
+    categories: string[] | Record<string, Record<string, unknown>>;
     sha256: string;
   };
+  // `PATROL_FAKE_RUBRIC=full`: the reviewer received the whole rubric, criteria included (brief R), not just the keys.
+  if (process.env.PATROL_FAKE_RUBRIC === "full") {
+    if (Array.isArray(rubric.categories)) process.exit(42);
+    for (const category of Object.values(rubric.categories))
+      if (
+        typeof category !== "object" ||
+        category === null ||
+        !("stages" in category) ||
+        !("scale" in category)
+      )
+        process.exit(42);
+  }
+  const names = Array.isArray(rubric.categories)
+    ? rubric.categories
+    : Object.keys(rubric.categories);
   // `reject-once`: the first review of a stage scores one category below the bar, the rework passes. Used to prove the
   // composition root's second review attempt (rules.max_review_attempts), not a rubric change.
   // The marker lives outside the sandbox: each turn gets a fresh one, so a sandbox file could never remember the
@@ -108,10 +123,10 @@ if (task.stage.endsWith("-review")) {
   const rejected = mode === "reject-once" && marker !== "" && !existsSync(marker);
   if (rejected) writeFileSync(marker, "1");
   const categories = Object.fromEntries(
-    rubric.categories.map((name, index) => [
+    names.map((name, index) => [
       name,
       {
-        score: rejected && index === rubric.categories.length - 1 ? 3 : 4,
+        score: rejected && index === names.length - 1 ? 3 : 4,
         evidence: "the fake review read it",
       },
     ]),

@@ -71,7 +71,7 @@ function parsePathMap(value: unknown, allowEmpty: boolean): Record<string, strin
   return map;
 }
 
-function stableStringify(value: unknown): string {
+export function stableStringify(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map((entry) => stableStringify(entry)).join(",")}]`;
   if (value !== null && typeof value === "object") {
     const record = value as Record<string, unknown>;

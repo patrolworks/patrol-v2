@@ -37,6 +37,7 @@ const wiring = await buildRunWiring({
   home,
   repo,
   personaDir: join(import.meta.dir, "..", "..", "..", "content/personas/developer"),
+  rubricDir: join(import.meta.dir, "..", "..", "..", "content/rubrics/review"),
   clock: systemClock,
   workRootDir: join(home, ".local", "share", "patrol", "worktrees"),
   env: {
@@ -64,7 +65,11 @@ const deps: {
           personaDir: join(import.meta.dir, "..", "..", "..", "content/personas/developer"),
           storePath: join(home, ".local", "share", "patrol", "state.db"),
           forgeDir: join(home, ".local", "share", "patrol", "forge.git"),
-          rubric: { categories: ["correctness", "tests"], sha256: "0".repeat(64) },
+          rubric: {
+            categories: Object.keys(wiring.rubric.document.categories),
+            sha256: wiring.rubric.digest,
+            document: wiring.rubric.document,
+          },
           // One rework: a review that rejects sends its findings back to the producer, and the bar stays the kernel's.
           // One rework after a rejection and one repair after a refusal: both are composition, not contract.
           rules: { max_review_attempts: 2, maxRepairs: 2 },

@@ -237,7 +237,7 @@ export type RunDeps = {
   personaDir: string;
   storePath: string;
   forgeDir: string;
-  rubric: { categories: readonly string[]; sha256: string };
+  rubric: { categories: readonly string[]; sha256: string; document?: unknown };
   /** The stage rules the run obeys; the root names the review attempts, the loop owns the rest. */
   rules?: { max_review_attempts: number; maxRepairs?: number } | undefined;
 };

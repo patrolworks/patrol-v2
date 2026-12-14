@@ -240,7 +240,9 @@ export async function runTurn(
       await ctx.runtime.putFile(
         sandbox,
         ".patrol/rubric.json",
-        encode({ categories: ctx.rubric.categories, sha256: ctx.rubric.sha256 }),
+        encode(
+          ctx.rubric.document ?? { categories: ctx.rubric.categories, sha256: ctx.rubric.sha256 },
+        ),
       );
     let leaseLost = false;
     const runAndRead = async (

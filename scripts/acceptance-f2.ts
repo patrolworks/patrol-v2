@@ -13,17 +13,23 @@
  */
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Manifest, negotiate, parseManifest } from "@patrolworks/contract";
+import { parseResult } from "@patrolworks/kernel";
 import {
   buildRunWiring,
+  computePersonaDigest,
   DisabledRuntime,
   harnessFor,
   loadPersonaBundle,
+  loadRubric,
+  readPersonaBundle,
+  rubricRules,
   runCard,
   runReferenceCycle,
+  verifyPersonaBundle,
 } from "@patrolworks/orchestrator";
 import { checkoutGitEnv, recordOptIn, systemClock } from "@patrolworks/platform";
 import { FakeEngine } from "@patrolworks/testing";
@@ -98,6 +104,7 @@ export const F2_STEPS: readonly F2Step[] = [
           home: homeW,
           repo: homeW,
           personaDir: join(root, "invalid-unknown-key"),
+          rubricDir: join(import.meta.dir, "..", "content", "rubrics", "review"),
           clock: systemClock,
           env: { claudeBinary: process.execPath, claudeTokenFile: tokenW },
           workRootDir,
@@ -180,7 +187,150 @@ export const F2_STEPS: readonly F2Step[] = [
     expected: "every bundle digest equals computePersonaDigest (sorted paths, LF, digest excluded)",
     negativeProof: "flip one byte of a bundle: the digest check must fail",
     prerequisites: "A0",
-    check: () => red("red: only the developer bundle exists (A1b not implemented)"),
+    check: async () => {
+      const fail = (reason: string): StepVerdict => ({
+        ok: false,
+        observed: "",
+        negative: "",
+        reason,
+      });
+      const dir = join(import.meta.dir, "..", "content", "personas");
+      try {
+        const names = ["developer", "patrol-workflow", "reviewer"];
+        const digests: string[] = [];
+        for (const name of names) {
+          const verified = await verifyPersonaBundle(join(dir, name));
+          if (verified.kind !== "ok") return fail(`red: the ${name} bundle is ${verified.kind}`);
+          const read = await readPersonaBundle(join(dir, name));
+          if (read.kind !== "ok") return fail(`red: the ${name} bundle cannot be read`);
+          if (verified.digest !== computePersonaDigest(read.files))
+            return fail(`red: the ${name} digest is not canonical`);
+          digests.push(`${name}=${verified.digest.slice(0, 19)}…`);
+        }
+        const temp = mkdtempSync(join(tmpdir(), "patrol-a1b-"));
+        try {
+          cpSync(join(dir, "reviewer"), join(temp, "reviewer"), { recursive: true });
+          const file = join(temp, "reviewer", "agents", "reviewer.md");
+          writeFileSync(file, `${readFileSync(file, "utf8")}flip\n`);
+          if ((await verifyPersonaBundle(join(temp, "reviewer"))).kind !== "digest-mismatch")
+            return fail("red: a flipped byte did not change the digest");
+        } finally {
+          rmSync(temp, { recursive: true, force: true });
+        }
+        return {
+          ok: true,
+          observed: digests.join(", "),
+          negative: "one flipped byte of the reviewer bundle is a digest mismatch",
+          reason: "green: every initial persona digest is canonical; tamper is refused",
+        };
+      } catch (error) {
+        return fail(`red: the persona digest demo failed (${String(error)})`);
+      }
+    },
+  },
+  {
+    id: "R",
+    title:
+      "review rubric: the four keys, the 0-4 scale, the canonical digest, the seeded candidate",
+    demo: "bun scripts/acceptance-f2.ts --step R",
+    expected:
+      "the reviewer reads the full rubric; a score with correctness/tests/scope/safety and the digest is accepted",
+    negativeProof:
+      "a score missing safety, or carrying the old zero digest, is refused; a tampered rubric is a digest mismatch",
+    prerequisites: "A1a (the load-refusal pattern); it is A5's prerequisite",
+    check: async () => {
+      const fail = (reason: string): StepVerdict => ({
+        ok: false,
+        observed: "",
+        negative: "",
+        reason,
+      });
+      const dir = join(import.meta.dir, "..", "content", "rubrics", "review");
+      try {
+        const read = await loadRubric(dir);
+        if (read.kind !== "ok") return fail(`red: the review rubric is ${read.kind}`);
+        const keys = Object.keys(read.rubric.document.categories).sort();
+        if (keys.join(",") !== "correctness,safety,scope,tests")
+          return fail(`red: the keys are ${keys.join(",")}`);
+        const rules = rubricRules(read.rubric);
+        const task = {
+          schema_version: 1 as const,
+          execution_id: "e-rubric-acceptance",
+          card_id: "c-rubric",
+          generation: 1,
+          stage: "build-review" as const,
+          attempt: 1,
+          candidate: "B" as const,
+          issue: { number: 0, snapshot_sha256: "a".repeat(64) },
+          repository: { base_sha: "b".repeat(40), expected_head_sha: "b".repeat(40) },
+          profile: { name: "reviewer", sha256: "c".repeat(64) },
+          inputs: [],
+          feedback: [],
+          limits: { deadline_seconds: 60 },
+        };
+        const categories = Object.fromEntries(
+          [...rules.categories].map((key) => [key, { score: 4, evidence: "checked: path:1" }]),
+        );
+        const raw = (over: Record<string, unknown>): string =>
+          JSON.stringify({
+            schema_version: 1,
+            execution_id: task.execution_id,
+            stage: task.stage,
+            summary: "the rubric is readable",
+            observed_head_sha: task.repository.expected_head_sha,
+            inputs: [],
+            status: "scored",
+            candidate: "B",
+            rubric_sha256: rules.rubric_sha256,
+            categories,
+            findings: [],
+            ...over,
+          });
+        const parsed = parseResult(raw({}), task, rules);
+        if (parsed.status !== "scored") return fail("red: the full score was refused");
+        const fewer = { ...categories } as Record<string, unknown>;
+        delete fewer.safety;
+        let refused = false;
+        try {
+          parseResult(raw({ categories: fewer }), task, rules);
+        } catch {
+          refused = true;
+        }
+        if (!refused) return fail("red: a score missing safety was accepted");
+        let stale = false;
+        try {
+          parseResult(raw({ rubric_sha256: "0".repeat(64) }), task, rules);
+        } catch {
+          stale = true;
+        }
+        if (!stale) return fail("red: a score with the old zero digest was accepted");
+        const temp = mkdtempSync(join(tmpdir(), "patrol-rubric-acceptance-"));
+        try {
+          cpSync(dir, temp, { recursive: true });
+          const file = join(temp, "rubric.json");
+          writeFileSync(
+            file,
+            readFileSync(file, "utf8").replace(
+              "the code does what the plan says",
+              "the code does what the plans says",
+            ),
+          );
+          if ((await loadRubric(temp)).kind !== "digest-mismatch")
+            return fail("red: a tampered rubric was not a digest mismatch");
+        } finally {
+          rmSync(temp, { recursive: true, force: true });
+        }
+        return {
+          ok: true,
+          observed: `${keys.join(", ")} at ${read.rubric.digest.slice(0, 19)}…`,
+          negative:
+            "missing safety and the zero digest are refused; one flipped char is a digest mismatch",
+          reason: "green: the reviewer reads the four keys and the canonical digest",
+        };
+      } catch (error) {
+        return fail(`red: the rubric demo failed (${String(error)})`);
+      }
+    },
   },
   {
     id: "A5",
@@ -191,7 +341,7 @@ export const F2_STEPS: readonly F2Step[] = [
     negativeProof:
       "B ahead on recall but above A on FP/refusals fails; clean-control findings fail",
     prerequisites:
-      "A1a, A1b (loader+content; spec/plan drafted in proposals/personas-spec-plan.md), A2 for the classes; a real rubric (apps/patrol/src/main.ts:67 is a placeholder); the A1a agents map",
+      "A1a, A1b (loader+content; spec/plan drafted in proposals/personas-spec-plan.md), R (the review rubric), A2 for the classes; the A1a agents map",
     check: () => red("red: no personas and no A/B harness exist (A5 not implemented)"),
   },
   {

@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { F2_STEPS, runF2Acceptance } from "../../scripts/acceptance-f2.ts";
 
-test("the implemented F2 lines are green and the others are red (A1a + A4a/A4b)", async () => {
+test("the implemented F2 lines are green and the others are red (A1a/A1b/R + A4a/A4b)", async () => {
   expect(F2_STEPS.map((step) => step.id)).toEqual([
     "A1a",
     "A1b",
+    "R",
     "A5",
     "A2",
     "A3",
@@ -19,7 +20,7 @@ test("the implemented F2 lines are green and the others are red (A1a + A4a/A4b)"
   expect(report.ok).toBe(false);
   expect(report.results).toHaveLength(F2_STEPS.length);
   for (const result of report.results) {
-    if (["A1a", "A4a", "A4b"].includes(result.id)) {
+    if (["A1a", "A1b", "R", "A4a", "A4b"].includes(result.id)) {
       expect(result.green).toBe(true);
     } else {
       expect(result.green).toBe(false);
@@ -64,7 +65,9 @@ test("only the step with full evidence flips green (A0)", async () => {
   );
   expect(report.ok).toBe(false);
   for (const result of report.results) {
-    // A1a/A4a/A4b are green from their real checks; the flip under test is A2's alone.
-    expect(result.green).toBe(["A1a", "A4a", "A4b"].includes(result.id) || result.id === "A2");
+    // The implemented lines are green from their real checks; the flip under test is A2's alone.
+    expect(result.green).toBe(
+      ["A1a", "A1b", "R", "A4a", "A4b"].includes(result.id) || result.id === "A2",
+    );
   }
 });
