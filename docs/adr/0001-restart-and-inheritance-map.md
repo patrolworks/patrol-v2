@@ -613,24 +613,24 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `packages/testing/src/world.ts:1-352` | rewrite | testing | F1, F4, F7 | subset at F1: the local world on SQLite with the fake runtime and the local forge; the GitHub fake and the publisher at F4, memory and context at F7; the PostgreSQL helper is not brought |
 | `patrol.lock.json:1-7` | rewrite | platform | F1 | the pinned harness versions, read with the configuration |
 | `patrol.module.json:1-80` | do not bring | omni | - | omni's own module manifest, in its repository |
-| `plugins/patrol-workflow/agents/analyst/AGENTS.md:1-26` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/agents/architect/AGENTS.md:1-27` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/agents/architecture-reviewer/AGENTS.md:1-35` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/agents/code-reviewer/AGENTS.md:1-35` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/agents/developer/AGENTS.md:1-30` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
+| `plugins/patrol-workflow/agents/analyst/AGENTS.md:1-26` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/agents/architect/AGENTS.md:1-27` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/agents/architecture-reviewer/AGENTS.md:1-35` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/agents/code-reviewer/AGENTS.md:1-35` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/agents/developer/AGENTS.md:1-30` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
 | `plugins/patrol-workflow/agents/scout/AGENTS.md:1-41` | port | content/personas | F2 | the scout persona of the improvement card |
-| `plugins/patrol-workflow/agents/spec-reviewer/AGENTS.md:1-35` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/plugin.json:1-35` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/architecture-review/SKILL.md:1-16` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/code-review/SKILL.md:1-16` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/evidence/SKILL.md:1-18` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/implementation/SKILL.md:1-23` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/improvement-triage/SKILL.md:1-16` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/planning/SKILL.md:1-17` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/repository-conventions/SKILL.md:1-34` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/spec-review/SKILL.md:1-16` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/specification/SKILL.md:1-17` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
-| `plugins/patrol-workflow/skills/test-strategy/SKILL.md:1-40` | port | content/personas | F2 | the omni persona set, as content with its own version and digest |
+| `plugins/patrol-workflow/agents/spec-reviewer/AGENTS.md:1-35` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/plugin.json:1-35` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/architecture-review/SKILL.md:1-16` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/code-review/SKILL.md:1-16` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/evidence/SKILL.md:1-18` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/implementation/SKILL.md:1-23` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/improvement-triage/SKILL.md:1-16` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/planning/SKILL.md:1-17` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/repository-conventions/SKILL.md:1-34` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/spec-review/SKILL.md:1-16` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/specification/SKILL.md:1-17` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
+| `plugins/patrol-workflow/skills/test-strategy/SKILL.md:1-40` | rewrite | content/personas | F2 | the omni set, rewritten to the `.patrol` stage contract and digest-pinned |
 | `rubrics/build.yaml:1-26` | port | content/personas | F3 | rubrics as content, intact |
 | `rubrics/plan.yaml:1-32` | port | content/personas | F3 | rubrics as content, intact |
 | `rubrics/spec.yaml:1-33` | port | content/personas | F3 | rubrics as content, intact |

@@ -159,6 +159,9 @@ lessons are added below them.
   validity proof) stayed green with their lines reverted.
 - **Seen again (PR #1):** CI checks with one red example each; see "a negative gate that passed what it should
   refuse" below.
+- **Seen again (F2 A1b, PR #86):** the persona result examples were never parsed by the kernel, so they named input
+  kinds the contract never sends; every example now parses with the producer/score schema and names the real task
+  input kinds.
 - **Seen again (F2 A4b, PR #84):** the Apple dispatch accepted any ref and the workflow used floating action tags;
   the dispatch proves a 40-hex SHA, the actions are pinned by commit, and the runner is the authorized one.
 - **Seen again (I3 repair, PR #71):** the #70 prompt pinned the review `categories` as an array that the kernel
@@ -368,6 +371,9 @@ lessons are added below them.
   disposable PostgreSQL. An audit of every F1 row for later-phase markers then moved the store's quota, deploy,
   review, context and console-view files to their phases. Check each backend inside a suite and the real engine of
   each helper, not only the file's purpose.
+- **Seen again (F2 A1b, PR #86):** a mechanical `/sandbox` rewrite left a wrong result path and a network sentence
+  that contradicted the stage contract; the content is checked against the effective contract, and the scout is
+  deferred to A3 where its consumer exists.
 - **Seen again (PR #1, the round after):** two whole ports were still wrong: an inherited live harness test that
   instantiates the OpenShell runtime sat in F1, and the fake-world builder that imports PostgreSQL, the GitHub fake
   and memory sat in F1 as a port. The fix was mechanical, not another reading: every port's imports were resolved

@@ -19,7 +19,7 @@ test("the implemented F2 lines are green and the others are red (A1a + A4a/A4b)"
   expect(report.ok).toBe(false);
   expect(report.results).toHaveLength(F2_STEPS.length);
   for (const result of report.results) {
-    if (["A1a", "A4a", "A4b"].includes(result.id)) {
+    if (["A1a", "A1b", "A4a", "A4b"].includes(result.id)) {
       expect(result.green).toBe(true);
     } else {
       expect(result.green).toBe(false);
@@ -65,6 +65,8 @@ test("only the step with full evidence flips green (A0)", async () => {
   expect(report.ok).toBe(false);
   for (const result of report.results) {
     // A1a/A4a/A4b are green from their real checks; the flip under test is A2's alone.
-    expect(result.green).toBe(["A1a", "A4a", "A4b"].includes(result.id) || result.id === "A2");
+    expect(result.green).toBe(
+      ["A1a", "A1b", "A4a", "A4b"].includes(result.id) || result.id === "A2",
+    );
   }
 });

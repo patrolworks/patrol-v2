@@ -1,0 +1,8 @@
+{
+  "name": "reviewer",
+  "version": "1.0.0",
+  "digest": "sha256:77473556f38c4049ba0485121d3d799b6cc75d2fc614a236ba2e90673b1327ab",
+  "agents": {
+    "reviewer": "agents/reviewer.md"
+  }
+}

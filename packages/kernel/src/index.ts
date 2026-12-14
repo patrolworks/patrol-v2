@@ -24,6 +24,7 @@ export {
   parseResult,
   phaseOf,
   producerOf,
+  producerResultSchema,
   type ReviewRules,
   reviewerOf,
   type ScoreFinding,
