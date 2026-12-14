@@ -331,6 +331,8 @@ function spawnApi(tokenFile: string): SpawnedApi {
       clearTimeout(guard);
       rejectPort(error);
     });
+    // A refusing child never announces a port: the guard must not outlive this case (issue #64).
+    child.once("close", () => clearTimeout(guard));
   });
   const closed = new Promise<{ code: number | null }>((resolveClosed) => {
     child.once("close", (code) => resolveClosed({ code }));

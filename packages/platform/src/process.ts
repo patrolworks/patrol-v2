@@ -13,11 +13,15 @@ export type Child = {
   exited: Promise<number>;
 };
 
+export type GroupProof = "alive" | "gone" | "unproven";
+
 export interface ProcessPort {
   spawn(unit: Unit, env: Readonly<Record<string, string>>): Child;
   signalGroup(child: Child, signal: TerminationSignal): void;
   /** True while the recorded group exists and its leader still matches, or the live handle owns a group whose leader exited. */
   groupAlive(child: Child): boolean;
+  /** The strict proof for a recovered group, before any signal; `unproven` is a typed refusal. */
+  probeGroup(child: Child): GroupProof;
 }
 
 type Probe =
@@ -62,24 +66,25 @@ const realOps: ProcessOps = {
   kill: (pid, signal) => process.kill(pid, signal),
   probe: probeProcess,
   groupStats: (pgid) => {
-    const done = Bun.spawnSync(["ps", "-g", String(pgid), "-o", "stat="], {
+    // Portable across macOS and Linux: filter the process table by pgid (BSD `ps -g` and GNU `ps -g` differ).
+    const done = Bun.spawnSync(["ps", "-A", "-o", "pgid=,stat="], {
       env: { PATH: UNIT_PATH },
       stdout: "pipe",
       stderr: "pipe",
     });
-    if (done.exitCode !== 0) {
-      // ps prints nothing for a group that vanished between the refused signal and this read; anything it
-      // complains about is a table it could not read, which is a typed failure, never "gone".
-      if (done.stderr.toString().trim() === "") return null;
-      throw new Error(`ps could not list the members of process group ${pgid}`, {
+    if (done.exitCode !== 0)
+      throw new Error(`ps could not list the process groups`, {
         cause: new Error(done.stderr.toString()),
       });
-    }
     return done.stdout
       .toString()
       .split("\n")
       .map((line) => line.trim())
-      .filter((line) => line !== "");
+      .filter((line) => line !== "")
+      .flatMap((line) => {
+        const [group, ...rest] = line.split(/\s+/);
+        return Number(group) === pgid && rest.length > 0 ? [rest.join(" ")] : [];
+      });
   },
 };
 
@@ -163,6 +168,14 @@ export class RealProcessPort implements ProcessPort {
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === "ESRCH") return;
+      if (code === "EPERM") {
+        // A zombie-only group (or one whose members are all exiting) refuses the group signal: there is nothing
+        // live to signal. Only a non-exiting member the process cannot signal is a typed failure.
+        const stats = this.ops.groupStats(child.pid);
+        if (stats === null) return;
+        const live = stats.filter((stat) => !stat.startsWith("Z") && !stat.startsWith("X"));
+        if (live.length === 0 || live.every((stat) => stat.includes("E"))) return;
+      }
       // The group signal is the only proof of membership; a refused group is never replaced by a PID snapshot.
       throw new Error(`process group ${child.pid} refused ${signal}`, { cause: error });
     }
@@ -172,5 +185,28 @@ export class RealProcessPort implements ProcessPort {
     if (!this.groupPresent(child.pid)) return false;
     this.identityMatches(child);
     return true;
+  }
+
+  probeGroup(child: Child): GroupProof {
+    let present: boolean;
+    try {
+      present = this.groupPresent(child.pid);
+    } catch {
+      return "unproven";
+    }
+    if (!present) return "gone";
+    const current = this.ops.probe(child.pid);
+    if (current.kind === "failure") return "unproven";
+    if (current.kind === "identity")
+      return child.identity !== null && current.identity === child.identity ? "alive" : "unproven";
+    let stats: string[] | null;
+    try {
+      stats = this.ops.groupStats(child.pid);
+    } catch {
+      return "unproven";
+    }
+    if (stats === null) return "gone";
+    const live = stats.filter((stat) => !stat.startsWith("Z") && !stat.startsWith("X"));
+    return live.length === 0 || live.every((stat) => stat.includes("E")) ? "gone" : "unproven";
   }
 }
