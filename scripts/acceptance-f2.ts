@@ -13,7 +13,15 @@
  */
 
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Manifest, negotiate, parseManifest } from "@patrolworks/contract";
@@ -36,6 +44,7 @@ import {
   runReferenceCycle,
   verifyPersonaBundle,
 } from "@patrolworks/orchestrator";
+import { ensureApiToken } from "@patrolworks/patrol";
 import { checkoutGitEnv, recordOptIn, systemClock } from "@patrolworks/platform";
 import { FakeEngine } from "@patrolworks/testing";
 
@@ -622,8 +631,60 @@ export const F2_STEPS: readonly F2Step[] = [
     expected:
       "a failed temp write unlinks the temp (never a foreign EEXIST); a failed cleanup is a typed failure",
     negativeProof: "fail the write (RLIMIT_FSIZE=0): a temp left behind fails the step",
-    prerequisites: "A0 (fix lands in its own PR, branch fix/api-token-temp-cleanup)",
-    check: () => red("red: #65 is not merged (carry-over, fix in its own PR)"),
+    prerequisites: "A0 (fix landed as #65, squash 00d40e3)",
+    check: async () => {
+      const fail = (reason: string): StepVerdict => ({
+        ok: false,
+        observed: "",
+        negative: "",
+        reason,
+      });
+      const dir = mkdtempSync(join(tmpdir(), "patrol-f2-c1-"));
+      try {
+        const temps = () =>
+          readdirSync(dir).filter((name) => name.startsWith(".api-token.create-"));
+        const file = join(dir, "api-token");
+        const first = await ensureApiToken(file);
+        if (first.kind !== "ok" || !first.created || !/^[0-9a-f]{64}$/.test(first.token))
+          return fail(`red: the first ensure did not create one token (${first.kind})`);
+        const second = await ensureApiToken(file);
+        if (second.kind !== "ok" || second.created || second.token !== first.token)
+          return fail(
+            `red: the second ensure did not converge on the first token (${second.kind})`,
+          );
+        if (temps().length !== 0) return fail("red: the converged ensures left a temp behind");
+        const observed = "ensure converged twice on one token with no temp left behind";
+        // Negative: the temp write fails after creating the file (RLIMIT_FSIZE=0 with SIGXFSZ
+        // ignored, as in test/apps/api-token.test.ts): the failure path unlinks our temp and
+        // publishes nothing.
+        const probe = join(dir, "probe.ts");
+        const apiToken = join(import.meta.dir, "../apps/patrol/src/api-token.ts");
+        writeFileSync(
+          probe,
+          `import { ensureApiToken } from ${JSON.stringify(apiToken)};\nconst result = await ensureApiToken(${JSON.stringify(join(dir, "clamped-token"))});\nconsole.log("kind=" + result.kind);\n`,
+        );
+        const done = Bun.spawnSync(
+          ["bash", "-c", `trap "" XFSZ; ulimit -f 0; exec bun ${JSON.stringify(probe)}`],
+          { stdout: "pipe", stderr: "pipe" },
+        );
+        const out = done.stdout.toString();
+        if (!out.includes("kind=failure"))
+          return fail(`red: the clamped write did not fail (${JSON.stringify(out.slice(-80))})`);
+        if (temps().length !== 0) return fail("red: the failed write left a temp behind");
+        if (existsSync(join(dir, "clamped-token")))
+          return fail("red: the failed write published a token file");
+        return {
+          ok: true,
+          observed,
+          negative: "RLIMIT_FSIZE=0 write failed with no temp and no token file",
+          reason: "green: a failed temp write unlinks the temp and publishes nothing",
+        };
+      } catch (error) {
+        return fail(`red: the C1 demo failed (${String(error)})`);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
   },
   {
     id: "C2",
