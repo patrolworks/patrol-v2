@@ -11,6 +11,9 @@
  * Usage: bun scripts/acceptance-f2.ts [--step ID]
  * Exit: 0 when every (selected) step is green, 1 when any step is red, 2 on invalid arguments.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { loadPersonaBundle } from "@patrolworks/orchestrator";
 
 export type StepVerdict = {
   ok: boolean;
@@ -45,7 +48,38 @@ export const F2_STEPS: readonly F2Step[] = [
     negativeProof:
       "near-miss: digest ok but an unknown key, or an agent path outside the bundle — must also refuse",
     prerequisites: "A0",
-    check: () => red("red: no plugin.json loader/validator exists (A1a not implemented)"),
+    check: async () => {
+      const root = join(import.meta.dir, "..", "test", "support", "persona-a1a");
+      const fail = (reason: string): StepVerdict => ({
+        ok: false,
+        observed: "",
+        negative: "",
+        reason,
+      });
+      // The observable result: the valid fixture loads and its computed digest is the declared one.
+      const valid = await loadPersonaBundle(join(root, "valid"));
+      if (valid.kind !== "ok") return fail(`red: the valid fixture did not load (${valid.kind})`);
+      const declared = (
+        JSON.parse(readFileSync(join(root, "valid", "plugin.json"), "utf8")) as {
+          digest?: unknown;
+        }
+      ).digest;
+      if (valid.digest !== declared)
+        return fail("red: the valid fixture loaded but the digest is not the declared one");
+      // The negative proof: an unknown key is refused, even with a correct digest (near-miss).
+      const invalid = await loadPersonaBundle(join(root, "invalid-unknown-key"));
+      const nearMiss = await loadPersonaBundle(join(root, "near-miss"));
+      if (invalid.kind !== "invalid-bundle" || nearMiss.kind !== "invalid-bundle")
+        return fail(
+          `red: refusal failed (unknown-key ${invalid.kind}, near-miss ${nearMiss.kind})`,
+        );
+      return {
+        ok: true,
+        observed: `valid fixture loads pinned (${valid.digest.slice(0, 12)}…)`,
+        negative: "unknown-key and digest-ok near-miss both invalid-bundle",
+        reason: "green: the loader accepts the richer plugin.json and refuses invalid content",
+      };
+    },
   },
   {
     id: "A1b",
