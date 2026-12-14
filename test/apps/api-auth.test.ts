@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, jest, test } from "bun:test";
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
@@ -424,6 +424,35 @@ test("the daemon entrypoint creates a missing token and refuses a malformed one 
     for (const child of children) {
       if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
     }
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("a spawn awaited only on close leaves no armed port guard behind (#64)", async () => {
+  const home = mkdtempSync(join(tmpdir(), "patrol-api-guard-"));
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown): void => {
+    unhandled.push(reason);
+  };
+  process.on("unhandledRejection", onUnhandled);
+  let spawned: ReturnType<typeof spawnApi> | undefined;
+  try {
+    const badPath = join(home, "bad-token");
+    writeFileSync(badPath, "abc\n");
+    jest.useFakeTimers();
+    spawned = spawnApi(badPath);
+    expect((await spawned.closed).code).toBe(1);
+    // Past the 15 s guard horizon: the port promise must have been disarmed by the close, so no
+    // rejection is delivered at all (before the fix this fired and Bun blamed a later test).
+    jest.advanceTimersByTime(16_000);
+    jest.useRealTimers();
+    await Bun.sleep(50);
+    expect(unhandled).toEqual([]);
+  } finally {
+    jest.useRealTimers();
+    process.off("unhandledRejection", onUnhandled);
+    spawned?.port.catch(() => undefined);
+    spawned?.child.kill("SIGKILL");
     rmSync(home, { recursive: true, force: true });
   }
 }, 30_000);
