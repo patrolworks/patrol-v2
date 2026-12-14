@@ -246,6 +246,8 @@ function spawnServe(
       clearTimeout(guard);
       rejectPort(error);
     });
+    // Same leak as #64: a spawn awaited only on close must not leave the guard armed.
+    child.once("close", () => clearTimeout(guard));
   });
   const closed = new Promise<{ code: number | null }>((resolveClosed) => {
     child.once("close", (code) => resolveClosed({ code }));
