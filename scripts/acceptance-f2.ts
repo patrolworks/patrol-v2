@@ -13,17 +13,20 @@
  */
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Manifest, negotiate, parseManifest } from "@patrolworks/contract";
 import {
   buildRunWiring,
+  computePersonaDigest,
   DisabledRuntime,
   harnessFor,
   loadPersonaBundle,
+  readPersonaBundle,
   runCard,
   runReferenceCycle,
+  verifyPersonaBundle,
 } from "@patrolworks/orchestrator";
 import { checkoutGitEnv, recordOptIn, systemClock } from "@patrolworks/platform";
 import { FakeEngine } from "@patrolworks/testing";
@@ -180,7 +183,46 @@ export const F2_STEPS: readonly F2Step[] = [
     expected: "every bundle digest equals computePersonaDigest (sorted paths, LF, digest excluded)",
     negativeProof: "flip one byte of a bundle: the digest check must fail",
     prerequisites: "A0",
-    check: () => red("red: only the developer bundle exists (A1b not implemented)"),
+    check: async () => {
+      const fail = (reason: string): StepVerdict => ({
+        ok: false,
+        observed: "",
+        negative: "",
+        reason,
+      });
+      const dir = join(import.meta.dir, "..", "content", "personas");
+      try {
+        const names = ["developer", "patrol-workflow", "reviewer"];
+        const digests: string[] = [];
+        for (const name of names) {
+          const verified = await verifyPersonaBundle(join(dir, name));
+          if (verified.kind !== "ok") return fail(`red: the ${name} bundle is ${verified.kind}`);
+          const read = await readPersonaBundle(join(dir, name));
+          if (read.kind !== "ok") return fail(`red: the ${name} bundle cannot be read`);
+          if (verified.digest !== computePersonaDigest(read.files))
+            return fail(`red: the ${name} digest is not canonical`);
+          digests.push(`${name}=${verified.digest.slice(0, 19)}…`);
+        }
+        const temp = mkdtempSync(join(tmpdir(), "patrol-a1b-"));
+        try {
+          cpSync(join(dir, "reviewer"), join(temp, "reviewer"), { recursive: true });
+          const file = join(temp, "reviewer", "agents", "reviewer.md");
+          writeFileSync(file, `${readFileSync(file, "utf8")}flip\n`);
+          if ((await verifyPersonaBundle(join(temp, "reviewer"))).kind !== "digest-mismatch")
+            return fail("red: a flipped byte did not change the digest");
+        } finally {
+          rmSync(temp, { recursive: true, force: true });
+        }
+        return {
+          ok: true,
+          observed: digests.join(", "),
+          negative: "one flipped byte of the reviewer bundle is a digest mismatch",
+          reason: "green: every initial persona digest is canonical; tamper is refused",
+        };
+      } catch (error) {
+        return fail(`red: the persona digest demo failed (${String(error)})`);
+      }
+    },
   },
   {
     id: "A5",
