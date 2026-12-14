@@ -55,3 +55,14 @@ is `not-promote`; an invalid arm (a leak, a malformed `scoreResult`) is `invalid
 - `promote`: the bundle is the reviewer for A5; record the report and the two digests with the line.
 - `not-promote` or `invalid`: the A5 line stays red; the reason names the failed condition. A borderline verdict may
   complete the run with the learned five for a memory read; it never re-runs the same cells to look for a better draw.
+
+## The first decision round (held-out, 2026-12-14)
+
+The first real round ran the four held-out cases and the clean control, three runs per arm, with the operator's harness
+(`haiku`, 30 calls, 193,812 tokens). Its verdict is **`invalid`**: arm A returned an invalid `scoreResult` in
+`ab-retained-adapter-argv`, and arm B in `ab-retained-token-env`. An invalid arm decides nothing, so **A5 stays red** —
+this round is recorded, not promoted, and the A5 line is not claimed.
+
+The report as the run produced it — cases, per-arm digests, call and token counts, the invalid reason and the registered
+threshold — is [docs/evidence/a5-report.json](../evidence/a5-report.json). Re-running the same cells to look for a better
+draw is out of bounds; what the next round changes is the prompt and the case contract, in their own increment.
