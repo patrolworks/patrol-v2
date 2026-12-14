@@ -17,6 +17,7 @@ export * from "./reconcile/round.ts";
 export * from "./reconcile/selection.ts";
 export * from "./reconcile/timing.ts";
 export * from "./reconcile/turn.ts";
+export * from "./run/prechecks.ts";
 export * from "./runtime/disabled.ts";
 export * from "./runtime/local-worktree.ts";
 export * from "./runtime/port.ts";
