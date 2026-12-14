@@ -53,6 +53,7 @@ test("0002 migrates a populated 0001 database forward (T15)", () => {
         { version: 1 },
         { version: 2 },
         { version: 3 },
+        { version: 4 },
       ]);
       expect(cardRow(store.q, "c1")?.brief).toBe("");
       expect(cardRow(store.q, "c1")?.base_sha).toBe("");
