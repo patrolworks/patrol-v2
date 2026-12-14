@@ -208,3 +208,18 @@ export async function revokeOptIn(home: string, repoPath: string): Promise<Revok
   writeTrust(home, remaining);
   return { kind: "revoked", remaining: remaining.length };
 }
+
+/**
+ * Resolves a revision to the 40-hex commit it names, under the same fixed git environment as the checkout lookup. Used
+ * wherever the product has to turn `HEAD` or a short name into the SHA an evidence file and the loop demand.
+ */
+export function resolveCommit(path: string, rev: string, home: string): string | null {
+  const done = Bun.spawnSync(["git", "-C", path, "rev-parse", "--verify", `${rev}^{commit}`], {
+    stdout: "pipe",
+    stderr: "pipe",
+    env: checkoutGitEnv(home),
+  });
+  if (done.exitCode !== 0) return null;
+  const sha = done.stdout.toString().trim();
+  return ROOT.test(sha) ? sha : null;
+}

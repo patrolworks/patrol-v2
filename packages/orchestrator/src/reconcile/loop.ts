@@ -11,6 +11,7 @@ import type { LoopContext } from "./context.ts";
 import { record } from "./events.ts";
 import { headOf } from "./git.ts";
 import { flush } from "./outbox.ts";
+import { CiUnavailable } from "./ports.ts";
 import { runTurn } from "./turn.ts";
 
 export type TickResult = { acted: boolean; reason: string | null };
@@ -97,11 +98,19 @@ export class ReconcileLoop {
         this.ctx.home,
         this.ctx.clock.now(),
       );
-      const verdict = await this.ctx.ci.verdict({
-        cardId: card.id,
-        stage: card.stage,
-        head: buildHead,
-      });
+      let verdict: "success" | "failure" | "pending" | "infra";
+      try {
+        verdict = await this.ctx.ci.verdict({
+          cardId: card.id,
+          stage: card.stage,
+          head: buildHead,
+        });
+      } catch (error) {
+        // No CI port in this phase: the card stays at `awaiting_ci`, no verdict is invented, and the run records
+        // `ci: not-run` in its evidence (F1d-real, #59 point 8).
+        if (error instanceof CiUnavailable) return { acted: false, reason: error.reason };
+        throw error;
+      }
       if (verdict === "pending") return { acted: false, reason: "CI is still running" };
       const decision = decide(
         { stage: card.stage, attempt: card.round },

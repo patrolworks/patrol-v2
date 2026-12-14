@@ -52,6 +52,7 @@ export type RunCardReport = {
  * head, the forge carries that head, and the artifact validated closed before it was written.
  */
 export async function runCard(input: RunCardInput): Promise<RunCardReport> {
+  const startedAtMs = input.clock.now();
   const gates: EvidenceGate[] = [];
   const refuse = (reason: string): RunCardReport => ({
     ok: false,
@@ -130,16 +131,17 @@ export async function runCard(input: RunCardInput): Promise<RunCardReport> {
     };
 
   const harnessVersion = await input.harness.version();
+  // The artifact carries its own verdict, as the acceptance instrument's does: the run reports the list it wrote.
   const built = buildRunEvidence({
     cardId: input.card.id,
     baseSha: input.card.baseSha,
     headSha,
-    gates,
+    gates: [...gates, { name: "evidence-valid", verdict: "pass" }],
     harnessName: input.harness.name,
     harnessVersion,
     personaName: persona.name,
     personaDigest: persona.digest,
-    startedAtMs: input.clock.now(),
+    startedAtMs,
     finishedAtMs: input.clock.now(),
   });
   if (built.kind !== "ok") {
@@ -152,8 +154,8 @@ export async function runCard(input: RunCardInput): Promise<RunCardReport> {
     ok: written.kind === "ok",
     state,
     headSha,
-    gates: [...built.evidence.gates],
-    evidence: built.evidence,
+    gates,
+    evidence: written.kind === "ok" ? built.evidence : null,
     refusal: written.kind === "ok" ? null : written.kind,
   };
 }

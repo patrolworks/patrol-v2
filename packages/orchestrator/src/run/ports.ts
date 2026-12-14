@@ -1,5 +1,11 @@
 import { initLocalForge, publishToLocalForge, readLocalForgeRef } from "../forge.ts";
-import type { BranchRef, CiPort, CiVerdict, ForgePort } from "../reconcile/ports.ts";
+import {
+  type BranchRef,
+  type CiPort,
+  CiUnavailable,
+  type CiVerdict,
+  type ForgePort,
+} from "../reconcile/ports.ts";
 
 /**
  * The local forge behind the loop's `ForgePort` (F1d-real, #59): one bare repository on disk, one conditional lease
@@ -42,6 +48,6 @@ export class LocalForgePort implements ForgePort {
  */
 export class NotRunCi implements CiPort {
   async verdict(_input: Parameters<CiPort["verdict"]>[0]): Promise<CiVerdict> {
-    throw new Error("there is no CI port before F4; the run records ci: not-run");
+    throw new CiUnavailable("there is no CI port before F4; the run records ci: not-run");
   }
 }

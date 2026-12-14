@@ -13,8 +13,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { run } from "@patrolworks/patrol";
+import { DisabledRuntime } from "@patrolworks/orchestrator";
+import { run, run as runCli } from "@patrolworks/patrol";
 import { INVALID_ARGUMENTS, USAGE, WITHHELD } from "@patrolworks/platform";
+import { StaticHarness } from "@patrolworks/testing";
 
 const VALID = `version: 1
 instance: example-host
@@ -272,6 +274,46 @@ test("trust records the checkout, and revoke takes it back with declared semanti
     expect(r.out("stdout")).toContain(`trusted ${repo.dir}`);
   } finally {
     rmSync(repo.dir, { recursive: true, force: true });
+    r.cleanup();
+  }
+});
+
+test("patrol run resolves the base and reports a wiring refusal, never 'invalid arguments' (#59 R2/R3)", async () => {
+  const r = rig();
+  const repo = checkout();
+  const brief = join(r.home, "brief.md");
+  writeFileSync(brief, "# Brief\n\nthe brief\n");
+  try {
+    const run = {
+      harness: new StaticHarness("stub", ["true"], {}, "0.0.0-test"),
+      runtime: new DisabledRuntime(),
+      personaDir: join(import.meta.dir, "../../content/personas/developer"),
+      storePath: join(r.home, "state.db"),
+      forgeDir: join(r.home, "forge.git"),
+      rubric: { categories: ["correctness"], sha256: "0".repeat(64) },
+    };
+    r.deps.cwd = repo.dir;
+    const withRun = { ...r.deps, run };
+    try {
+      // A base that is not a commit of this checkout is refused before the store exists.
+      expect(await runCli(["run", "c1", "--brief", brief, "--base", "nope"], withRun)).toBe(1);
+      expect(r.out("stdout")).toContain("error: the base is not a commit of this checkout");
+      expect(existsSync(join(r.home, "state.db"))).toBe(false);
+
+      // The composition root's refusal is reported with its reason and exit 1, not as invalid arguments.
+      const refused = {
+        ...withRun,
+        wiringRefusal: "the claude harness needs both its binary and its token file",
+      };
+      expect(await runCli(["run", "c1", "--brief", brief], refused)).toBe(1);
+      expect(r.out("stdout")).toContain(
+        "error: the claude harness needs both its binary and its token file",
+      );
+      expect(r.out("stderr")).not.toContain(INVALID_ARGUMENTS);
+    } finally {
+      rmSync(repo.dir, { recursive: true, force: true });
+    }
+  } finally {
     r.cleanup();
   }
 });

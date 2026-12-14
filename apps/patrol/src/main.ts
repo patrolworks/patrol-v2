@@ -7,7 +7,7 @@ import {
   type Store,
   StoreBoard,
 } from "@patrolworks/orchestrator";
-import { ConsoleSink, systemClock, writeInvalidArguments } from "@patrolworks/platform";
+import { ConsoleSink, checkoutOf, systemClock, writeInvalidArguments } from "@patrolworks/platform";
 import { startApiServer } from "./api-server.ts";
 import { doctorChecks, run } from "./cli.ts";
 
@@ -31,9 +31,11 @@ const cwd = process.cwd();
  * named its binary and token file, the off switch otherwise. `doctor` reports this mode, and `patrol run` uses the
  * pair (F1d-real, #59 point 3).
  */
+const checkout = checkoutOf(cwd, home);
+const repo = checkout === null ? cwd : checkout.topLevel;
 const wiring = await buildRunWiring({
   home,
-  repo: cwd,
+  repo,
   personaDir: join(import.meta.dir, "..", "..", "..", "content/personas/developer"),
   clock: systemClock,
   workRootDir: join(home, ".local", "share", "patrol", "worktrees"),
@@ -53,6 +55,7 @@ const deps: {
   cwd,
   version,
   mode: wiring.kind === "ready" ? wiring.mode : "disabled",
+  ...(wiring.kind === "refused" ? { wiringRefusal: wiring.reason } : {}),
   ...(wiring.kind === "ready"
     ? {
         run: {

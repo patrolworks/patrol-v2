@@ -20,6 +20,7 @@ import {
   readTrust,
   recordOptIn,
   renderDoctor,
+  resolveCommit,
   revokeOptIn,
   systemClock,
   writeInvalidArguments,
@@ -44,6 +45,8 @@ export type CliDeps = {
   mode: AgentRuntime["mode"];
   /** What `patrol run` needs; the composition root builds it (`buildRunWiring`), and its absence is a refusal. */
   run?: RunDeps | undefined;
+  /** The composition root's refusal to select a runtime; `patrol run` reports it instead of "invalid arguments". */
+  wiringRefusal?: string | undefined;
   sink: LogSink;
   /** The loopback API port, supplied by the composition root from `PATROL_API_PORT`; board/show require it. */
   apiPort?: string | undefined;
@@ -243,6 +246,13 @@ export type RunDeps = {
  * `runCard`: the pre-checks (opt-in, no remotes), the persona, the empty brief.
  */
 async function runCommand(args: readonly string[], deps: CliDeps): Promise<number> {
+  const wiringReason = deps.wiringRefusal;
+  if (wiringReason !== undefined) {
+    const logger = await output(deps);
+    if (logger.state === "closed") return 1;
+    logger.write("stdout", `error: ${wiringReason}\n`);
+    return 1;
+  }
   if (deps.run === undefined) {
     writeInvalidArguments(deps.sink);
     return 2;
@@ -274,12 +284,18 @@ async function runCommand(args: readonly string[], deps: CliDeps): Promise<numbe
     logger.write("stdout", "error: the brief is empty\n");
     return 1;
   }
+  // `--base` (or `HEAD`) is a revision, and the loop and the evidence both demand the 40-hex commit it names.
+  const resolvedBase = resolveCommit(deps.cwd, flag("--base") ?? "HEAD", deps.home);
+  if (resolvedBase === null) {
+    logger.write("stdout", "error: the base is not a commit of this checkout\n");
+    return 1;
+  }
   const report = await runCard({
     card: {
       id,
       title: flag("--title") ?? id,
       brief,
-      baseSha: flag("--base") ?? "HEAD",
+      baseSha: resolvedBase,
     },
     home: deps.home,
     repo: deps.cwd,
