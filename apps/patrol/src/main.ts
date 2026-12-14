@@ -10,7 +10,7 @@ import {
 import {
   ConsoleSink,
   checkoutOf,
-  defaultStorePath,
+  resolveStorePath,
   systemClock,
   writeInvalidArguments,
 } from "@patrolworks/platform";
@@ -70,7 +70,7 @@ const deps: {
           runtime: wiring.runtime,
           personaDir: join(import.meta.dir, "..", "..", "..", "content/personas/developer"),
           // The one default store: the daemon reads this same path, so the board shows what the run wrote (C3).
-          storePath: defaultStorePath(home),
+          storePath: resolveStorePath(home, process.env),
           forgeDir: join(home, ".local", "share", "patrol", "forge.git"),
           rubric: {
             categories: Object.keys(wiring.rubric.document.categories),
@@ -92,7 +92,7 @@ if (argv[0] === "serve") {
   }
   // The daemon is the store's one writer: it opens the writer (which migrates), then a read-only handle for the
   // board. Both close on shutdown; the board routes read only through the read-only handle (B5, T11).
-  const database = process.env.PATROL_DB ?? defaultStorePath(process.env.HOME ?? "");
+  const database = resolveStorePath(process.env.HOME ?? "", process.env);
   let writer: Store;
   let reader: Store;
   try {

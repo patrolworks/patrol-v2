@@ -38,7 +38,7 @@ import {
   StoreBoard,
   verifyPersonaBundle,
 } from "@patrolworks/orchestrator";
-import { checkoutGitEnv, defaultStorePath, recordOptIn, systemClock } from "@patrolworks/platform";
+import { checkoutGitEnv, recordOptIn, resolveStorePath, systemClock } from "@patrolworks/platform";
 import { FakeEngine } from "@patrolworks/testing";
 
 export type StepVerdict = {
@@ -653,7 +653,8 @@ export const F2_STEPS: readonly F2Step[] = [
       // pair the two compositions now name.
       const dir = mkdtempSync(join(tmpdir(), "patrol-c3-"));
       try {
-        const path = defaultStorePath(dir);
+        // Both sides of the line go through the one resolver: the run's writer and the daemon's reader.
+        const path = resolveStorePath(dir, {});
         const writer = openStore(path, { nowMs: 1 });
         writer.tx(() =>
           insertCard(writer.q, {
@@ -686,9 +687,29 @@ export const F2_STEPS: readonly F2Step[] = [
         } finally {
           oldReader.close();
         }
-        const ok = cards.map((card) => card.id).includes("c3-demo") && oldCards.length === 0;
+        // And the override: with `PATROL_DB` set, the run and the board must still name the same file.
+        const overridePath = resolveStorePath(dir, { PATROL_DB: join(dir, "override.db") });
+        const overrideWriter = openStore(overridePath, { nowMs: 1 });
+        overrideWriter.close();
+        const overrideAgrees =
+          overridePath === join(dir, "override.db") &&
+          resolveStorePath(dir, { PATROL_DB: join(dir, "override.db") }) === overridePath;
+        // The composition root must use the resolver twice and name no store file: this is what makes the step fail if
+        // the run goes back to a literal, or ignores the override.
+        const main = readFileSync(join(import.meta.dir, "..", "apps/patrol/src/main.ts"), "utf8");
+        const wiringIsOne =
+          (main.match(/resolveStorePath\(/g) ?? []).length === 2 &&
+          !main.includes("state.db") &&
+          !main.includes('"patrol.db"');
+        const ok =
+          cards.map((card) => card.id).includes("c3-demo") &&
+          oldCards.length === 0 &&
+          overrideAgrees &&
+          wiringIsOne;
         const observed = `default store ${path.split("/").pop()} shows ${cards.length} card(s): ${cards.map((card) => card.id).join(", ")}`;
-        const negative = `a second store path shows ${oldCards.length} card(s), so the board is not reading a copy`;
+        const negative =
+          `a second store path shows ${oldCards.length} card(s); the override agrees=${overrideAgrees}; ` +
+          `the composition root uses one resolver=${wiringIsOne}`;
         const reason = ok
           ? "with PATROL_DB unset, the board reads what the run wrote: one store, not two paths"
           : `red: the board shows ${cards.length} card(s) of the run's store`;
