@@ -3,10 +3,10 @@ import { dirname, join, resolve, sep } from "node:path";
 import {
   type Clock,
   canonicalRepo,
+  checkoutGitEnv,
   optInFor,
   type ProcessPort,
   readTrust,
-  UNIT_PATH,
   type Unit,
   unitEnv,
 } from "@patrolworks/platform";
@@ -66,7 +66,7 @@ const git = (repo: string, args: readonly string[], home: string): string => {
   const done = Bun.spawnSync(["git", "-C", repo, ...args], {
     stdout: "pipe",
     stderr: "pipe",
-    env: { PATH: UNIT_PATH, HOME: home, GIT_TERMINAL_PROMPT: "0" },
+    env: checkoutGitEnv(home),
   });
   if (done.exitCode !== 0)
     throw new Error(`git ${args.join(" ")} failed: ${done.stderr.toString()}`);
@@ -139,7 +139,7 @@ export class LocalWorktree implements TurnRuntime {
       {
         stdout: "ignore",
         stderr: "ignore",
-        env: { PATH: UNIT_PATH, HOME: this.options.home },
+        env: checkoutGitEnv(this.options.home),
       },
     );
     if (base.exitCode !== 0) throw new RuntimeRefusal("the base is not a commit", "base");

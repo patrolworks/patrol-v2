@@ -1,14 +1,25 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { type TaskEnvelope, taskEnvelopeSchema } from "@patrolworks/kernel";
 import {
   type Clock,
+  checkoutGitEnv,
+  checkoutOf,
   type EvidenceGate,
+  type Logger,
   optInFor,
   type ProcessPort,
   type RunEvidence,
   readTrust,
-  UNIT_PATH,
+  redact as redactSecrets,
   validateEvidence,
 } from "@patrolworks/platform";
 import {
@@ -87,7 +98,7 @@ export async function writeRunEvidence(
     return { kind: "ok" };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return { kind: "failure", reason: message.slice(0, 300) };
+    return { kind: "failure", reason: message };
   }
 }
 
@@ -112,6 +123,10 @@ export interface AcceptanceDeps {
   /** Stub mode for the group-stop leg (`long` normally; tests inject a malformed-pids mode). */
   longMode?: string;
   deadlineMs?: number;
+  /** Known secret values redacted from every recorded reason, on top of the platform patterns (audit #53). */
+  secrets?: readonly string[];
+  /** When given, each gate line is written through this logger (already redacting) as the leg completes. */
+  logger?: Logger;
 }
 
 export type AcceptanceGateReport = EvidenceGate & { reason?: string };
@@ -130,9 +145,12 @@ function gitText(repo: string, args: readonly string[], home: string): string {
   const done = Bun.spawnSync(["git", "-C", repo, ...args], {
     stdout: "pipe",
     stderr: "pipe",
-    env: { PATH: UNIT_PATH, HOME: home, GIT_TERMINAL_PROMPT: "0" },
+    env: checkoutGitEnv(home),
   });
-  if (done.exitCode !== 0) throw new Error("git failed");
+  if (done.exitCode !== 0) {
+    const firstLine = (done.stderr.toString().split("\n")[0] ?? "").trim();
+    throw new Error(`git ${args[0] ?? "?"} exited ${done.exitCode}: ${firstLine}`);
+  }
   return done.stdout.toString().trim();
 }
 
@@ -193,16 +211,6 @@ const sanitizeName = (value: string): string => value.replace(/[^a-zA-Z0-9_-]/g,
  * file is written. The report's `ok` is true only when every gate passed and the evidence file was written.
  */
 export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceReport> {
-  const startedAtMs = Math.round(deps.wallNow());
-  const gates: AcceptanceGateReport[] = [];
-  const gate = (name: string, ok: boolean, reason?: string): boolean => {
-    gates.push({
-      name,
-      verdict: ok ? "pass" : "fail",
-      ...(ok || reason === undefined ? {} : { reason }),
-    });
-    return ok;
-  };
   const redact = (text: string): string => {
     let out = text;
     const paths = [
@@ -215,10 +223,42 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
       dirname(deps.evidencePath),
     ].sort((a, b) => b.length - a.length);
     for (const path of paths) out = out.split(path).join("<path>");
-    return out.slice(0, 300);
+    // Known secrets and credential shapes are redacted by the platform policy, not only the known paths (#53).
+    // Redact the WHOLE text first; truncation happens only here, after — a secret crossing the cut never
+    // survives as a fragment (codex R2).
+    return redactSecrets(out, deps.secrets ?? []).slice(0, 300);
   };
   const errorReason = (error: unknown): string =>
     redact(error instanceof Error ? error.message : String(error)) || "unknown error";
+  // The wall clock is inside the failure discipline (audit #51, codex R1): a throwing read is retained as
+  // a typed failure and DENIES the evidence — it never degrades to a 0/1970 timestamp that could pass.
+  let wallFailure: string | null = null;
+  let startedAtMs = 0;
+  const safeWallNow = (): number => {
+    try {
+      return Math.round(deps.wallNow());
+    } catch (error) {
+      wallFailure ??= errorReason(error);
+      return startedAtMs;
+    }
+  };
+  startedAtMs = safeWallNow();
+  const gates: AcceptanceGateReport[] = [];
+  const gate = (name: string, ok: boolean, reason?: string): boolean => {
+    const verdict = ok ? "pass" : "fail";
+    // Every recorded reason passes the one redactor (audit #53): no leg can leak by construction.
+    const clean = ok || reason === undefined ? reason : redact(reason);
+    gates.push({
+      name,
+      verdict,
+      ...(ok || clean === undefined ? {} : { reason: clean }),
+    });
+    deps.logger?.write(
+      ok ? "stdout" : "stderr",
+      `gate ${name} ${verdict}${ok ? "" : `: ${clean ?? "no reason recorded"}`}\n`,
+    );
+    return ok;
+  };
   const deadlineMs = deps.deadlineMs ?? 120_000;
   const cardId = deps.cardId;
   const safeCard = sanitizeName(cardId);
@@ -251,38 +291,47 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     gate("persona-digest", false, errorReason(error));
   }
 
-  // Resolve the target facts the runtime and evidence need.
+  // Resolve the target facts through the same hermetic checkout lookup the doctor uses (audit #50):
+  // `--show-toplevel` first, multi-root or non-repo is unknown — never a path-only guess.
+  const checkout = checkoutOf(deps.targetRepo, deps.operatorHome);
+  const topLevel = checkout?.topLevel ?? deps.targetRepo;
+  const rootCommit = checkout?.root ?? "";
+  let baseCause = "";
   try {
-    baseSha = gitText(deps.targetRepo, ["rev-parse", "HEAD"], deps.operatorHome);
-  } catch {
+    baseSha = gitText(topLevel, ["rev-parse", "HEAD"], deps.operatorHome);
+  } catch (error) {
     baseSha = "";
+    baseCause = errorReason(error);
   }
-  const rootCommit = ((): string => {
-    try {
-      return gitText(deps.targetRepo, ["rev-list", "--max-parents=0", "HEAD"], deps.operatorHome);
-    } catch {
-      return "";
-    }
-  })();
 
-  mkdirSync(deps.workRootDir, { recursive: true, mode: 0o700 });
+  // The work root setup is a leg-internal step (audit #51): a failure here fails the runtime legs typed
+  // below instead of throwing past every gate. Each run gets its own subdir (audit #54), so a reused
+  // work root with leftovers from an earlier run cannot fail this run's no-orphans verdict.
+  let runDir: string | null = null;
+  try {
+    mkdirSync(deps.workRootDir, { recursive: true, mode: 0o700 });
+    runDir = mkdtempSync(join(deps.workRootDir, "run-"));
+  } catch {
+    runDir = null;
+  }
+  const effectiveRoot = runDir ?? deps.workRootDir;
   const stubPath = deps.stubPath;
 
   const runtime = new LocalWorktree({
     home: deps.operatorHome,
-    repo: deps.targetRepo,
+    repo: topLevel,
     baseSha,
     harness: { argv: [process.execPath, stubPath], env: { PATROL_ACCEPTANCE_MODE: "commit" } },
     clock: deps.clock,
     process: deps.process,
-    rootDir: deps.workRootDir,
+    rootDir: effectiveRoot,
     stopBudgetMs: 2_000,
   });
   const request = (roundId: string): TurnRequest => ({
     cardId,
     roundId,
     stage: "build",
-    workspace: deps.targetRepo,
+    workspace: topLevel,
     task: acceptanceTask(cardId, baseSha, personaName, personaDigest),
     env: {},
     deadlineMs,
@@ -292,17 +341,17 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
   // and the runtime can create and destroy a probe sandbox against it.
   try {
     const trust = await readTrust(deps.operatorHome);
-    const record =
-      trust.kind === "ok"
-        ? optInFor(trust.records, deps.targetRepo, rootCommit === "" ? undefined : rootCommit)
-        : null;
     if (trust.kind === "invalid") {
       gate("trust-record", false, `trust record invalid: ${trust.reason}`);
-    } else if (record === null) {
+    } else if (rootCommit === "") {
+      // Audit #52: an unreadable root is `unknown`, never "match on path alone" — the same rule the
+      // doctor applies. A record for this path at any root must not satisfy the gate.
+      gate("trust-record", false, "root commit unreadable: the opt-in cannot be proven");
+    } else if (trust.kind !== "ok" || optInFor(trust.records, topLevel, rootCommit) === null) {
       gate("trust-record", false, "no opt-in record for this repository under the operator home");
     } else {
       const probe = `probe-${safeCard}`;
-      await runtime.create({ name: probe, repo: deps.targetRepo, baseSha });
+      await runtime.create({ name: probe, repo: topLevel, baseSha });
       await runtime.destroy(probe);
       gate("trust-record", true);
     }
@@ -332,14 +381,14 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     const initialized = await initLocalForge(deps.forgeDir);
     const first = await publishToLocalForge({
       forgeDir: deps.forgeDir,
-      workDir: deps.targetRepo,
+      workDir: topLevel,
       sha: headSha,
       branch,
       expectedSha: null,
     });
     const again = await publishToLocalForge({
       forgeDir: deps.forgeDir,
-      workDir: deps.targetRepo,
+      workDir: topLevel,
       sha: headSha,
       branch,
       expectedSha: headSha,
@@ -369,12 +418,12 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
   try {
     await runtime.create({
       name: stopName,
-      repo: deps.targetRepo,
+      repo: topLevel,
       baseSha,
       env: { PATROL_ACCEPTANCE_MODE: deps.longMode ?? "long" },
     });
     await runtime.startTurn(stopName, stopName, [process.execPath, stubPath], deadlineMs);
-    const pidsPath = join(deps.workRootDir, stopName, ".patrol/pids.json");
+    const pidsPath = join(effectiveRoot, stopName, ".patrol/pids.json");
     const waitUntil = deps.clock.now() + 15_000;
     let pids: { pid: number; child: number | null } | null = null;
     let announced = false;
@@ -395,8 +444,8 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     const groupGone = state.group_alive === false && killedPids.every((pid) => !pidAlive(pid));
     await runtime.destroy(stopName);
     const sandboxGone =
-      !existsSync(join(deps.workRootDir, stopName)) &&
-      !existsSync(join(deps.workRootDir, `${stopName}.home`));
+      !existsSync(join(effectiveRoot, stopName)) &&
+      !existsSync(join(effectiveRoot, `${stopName}.home`));
     const okStop = stopped === true && groupGone && sandboxGone;
     gate(
       "group-stop",
@@ -413,7 +462,7 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
 
   // Gate 6: no orphans — stopped pids stay dead and no sandbox directory survives under the work root.
   try {
-    const leftovers = readdirSync(deps.workRootDir);
+    const leftovers = readdirSync(effectiveRoot);
     const okOrphans = killedPids.every((pid) => !pidAlive(pid)) && leftovers.length === 0;
     gate(
       "no-orphans",
@@ -438,7 +487,7 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
       personaName,
       personaDigest,
       startedAtMs,
-      finishedAtMs: Math.round(deps.wallNow()),
+      finishedAtMs: safeWallNow(),
     });
   const proven =
     personaOk &&
@@ -446,15 +495,20 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     SHA40.test(baseSha) &&
     headSha !== null &&
     SHA40.test(headSha);
-  if (!proven) {
+  if (wallFailure !== null) {
+    // A failed clock read denies the evidence outright (codex R1): timestamps from the 0 fallback would
+    // validate as a real 1970 span and could record evidence-valid=pass on a run whose clock never worked.
+    gate("evidence-valid", false, `clock failed: ${wallFailure}`);
+  } else if (!proven) {
     gate(
       "evidence-valid",
       false,
-      `no evidence written: persona=${personaOk} base=${SHA40.test(baseSha) && rootCommit !== ""} head=${headSha !== null}`,
+      `no evidence written: persona=${personaOk} base=${SHA40.test(baseSha) && rootCommit !== ""} head=${headSha !== null}${baseCause === "" ? "" : ` (${baseCause})`}`,
     );
   } else {
     try {
       const tentative = buildWith("pass");
+      if (wallFailure !== null) throw new Error(`clock failed: ${wallFailure}`);
       if (tentative.kind !== "ok")
         throw new Error(`evidence does not validate: ${tentative.errors.join("; ")}`);
       const written = await writeRunEvidence(deps.evidencePath, tentative.evidence);
@@ -464,14 +518,28 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
       evidence = tentative.evidence;
       gate("evidence-valid", true);
     } catch (error) {
-      const failed = buildWith("fail");
-      if (failed.kind === "ok") {
-        evidence = failed.evidence;
-        await writeRunEvidence(deps.evidencePath, evidence);
+      // A clock failure surfacing during the build denies the fail-verdict write too: no 1970 evidence.
+      if (wallFailure === null) {
+        const failed = buildWith("fail");
+        if (failed.kind === "ok" && wallFailure === null) {
+          evidence = failed.evidence;
+          await writeRunEvidence(deps.evidencePath, evidence);
+        }
       }
-      gate("evidence-valid", false, errorReason(error));
+      gate(
+        "evidence-valid",
+        false,
+        wallFailure !== null ? `clock failed: ${wallFailure}` : errorReason(error),
+      );
     }
   }
 
+  if (runDir !== null) {
+    try {
+      rmSync(runDir, { recursive: true, force: true });
+    } catch {
+      // Best-effort cleanup of this run's own empty subdir; the no-orphans verdict already recorded.
+    }
+  }
   return { gates, evidence, headSha, ok: gates.every((entry) => entry.verdict === "pass") };
 }
