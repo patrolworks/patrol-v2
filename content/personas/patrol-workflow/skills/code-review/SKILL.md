@@ -6,8 +6,9 @@ description: Use when scoring a code change candidate against the rubric.
 
 # Code review
 
-1. Read the rubric (`.patrol/rubric.json`, also summarized in the task) and examine the change in `candidate.diff.txt`
-   (and `build-report.md`, `checks.json`) against `plan.md`, `spec.md` and the repository at `expected_head_sha`, which
+1. Read the rubric (`.patrol/rubric.json`, also summarized in the task) and examine the change in
+   `.patrol/inputs/patch/changes.patch.txt` (and `.patrol/inputs/build-report/build-report.md`) against
+   `.patrol/inputs/plan/plan.md`, `.patrol/inputs/spec/spec.md` and the repository at `expected_head_sha`, which
    contains the change.
 2. For every category of the rubric, give an integer from 0 to 4 using its anchors, and one line of evidence
    (`file:line` or a quote). Use every category, and no other.
