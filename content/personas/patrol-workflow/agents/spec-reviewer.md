@@ -21,7 +21,7 @@ Copy `execution_id`, `stage`, `inputs` and `candidate` exactly from the task env
   "summary": "One or two sentences.",
   "skills_used": ["spec-review"],
   "observed_head_sha": "<40 hex>",
-  "inputs": [{ "kind": "rubric", "id": "a-rubric-1", "sha256": "<64 hex>" }],
+  "inputs": [{"kind":"brief","id":"brief.md","sha256":"<64 hex>"},{"kind":"spec","id":"spec.md","sha256":"<64 hex>"}],
   "categories": { "<category id>": { "score": 3, "evidence": "src/app.py:12 handles the empty case" } },
   "findings": [
     {

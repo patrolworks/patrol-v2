@@ -1,22 +1,19 @@
 {
   "name": "patrol-workflow",
   "version": "1.0.0",
-  "digest": "sha256:949a0158c5d240a6b17108a47abe50a6922bd299f45219749ccf76785abf658b",
+  "digest": "sha256:4f7decc64dd8ac26647075efd8d59e652a302063028d1301f4d42d42ca5355c3",
   "agents": {
     "analyst": "agents/analyst.md",
     "spec-reviewer": "agents/spec-reviewer.md",
     "architect": "agents/architect.md",
     "architecture-reviewer": "agents/architecture-reviewer.md",
     "developer": "agents/developer.md",
-    "code-reviewer": "agents/code-reviewer.md",
-    "scout": "agents/scout.md"
+    "code-reviewer": "agents/code-reviewer.md"
   },
   "skills": {
     "architecture-review": "skills/architecture-review/SKILL.md",
     "code-review": "skills/code-review/SKILL.md",
-    "evidence": "skills/evidence/SKILL.md",
     "implementation": "skills/implementation/SKILL.md",
-    "improvement-triage": "skills/improvement-triage/SKILL.md",
     "planning": "skills/planning/SKILL.md",
     "repository-conventions": "skills/repository-conventions/SKILL.md",
     "spec-review": "skills/spec-review/SKILL.md",

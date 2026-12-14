@@ -28,7 +28,7 @@ invalid result is a failed turn, whatever the exit code.
   "rubric_sha256": "<64 hex>",
   "summary": "One or two sentences.",
   "observed_head_sha": "<40 hex>",
-  "inputs": [{ "kind": "rubric", "id": "rubric.json", "sha256": "<64 hex>" }],
+  "inputs": [{"kind":"brief","id":"brief.md","sha256":"<64 hex>"},{"kind":"spec","id":"spec.md","sha256":"<64 hex>"}],
   "categories": { "<category id>": { "score": 3, "evidence": "src/app.py:12 handles the empty case" } },
   "findings": [
     {

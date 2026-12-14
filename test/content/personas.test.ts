@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { producerResultSchema, scoreResultSchema } from "@patrolworks/kernel";
 import {
   computePersonaDigest,
   loadPersonaBundle,
@@ -52,5 +53,44 @@ test("flipping one byte of a bundle is a digest mismatch, never a silent pass (A
     expect(verified.kind).toBe("digest-mismatch");
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const sanitize = (block: string): string =>
+  block
+    .replaceAll('"<64 hex>"', `"${"0".repeat(64)}"`)
+    .replaceAll('"<40 hex>"', `"${"0".repeat(40)}"`);
+
+const resultBlock = (text: string): unknown => {
+  const match = /```json\n([\s\S]*?)\n```/.exec(text);
+  if (match?.[1] === undefined) throw new Error("the persona has no JSON result example");
+  return JSON.parse(sanitize(match[1]));
+};
+
+test("every result example parses against the kernel schema and names the real task inputs (R2)", () => {
+  const kinds = new Set(["brief", "spec", "plan", "patch", "build-report"]);
+  const agents = join(DIR, "patrol-workflow", "agents");
+  const names = readdirSync(agents).filter((item) => item.endsWith(".md"));
+  expect(names.sort()).toEqual([
+    "analyst.md",
+    "architect.md",
+    "architecture-reviewer.md",
+    "code-reviewer.md",
+    "developer.md",
+    "spec-reviewer.md",
+  ]);
+  for (const name of names) {
+    const example = resultBlock(readFileSync(join(agents, name), "utf8"));
+    const stage = (example as { stage: string }).stage;
+    const parsed = stage.endsWith("-review")
+      ? scoreResultSchema.safeParse(example)
+      : producerResultSchema.safeParse(example);
+    if (!parsed.success)
+      throw new Error(
+        `${name}: ${parsed.error.issues.map((issue: { message: string }) => issue.message).join("; ")}`,
+      );
+    const inputs = parsed.data.inputs;
+    expect(inputs.length).toBeGreaterThan(0);
+    for (const input of inputs) expect(kinds.has(input.kind)).toBe(true);
   }
 });
