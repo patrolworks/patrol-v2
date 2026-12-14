@@ -1,0 +1,8 @@
+{
+  "name": "fixture",
+  "version": "0.0.0",
+  "agents": {
+    "dev": "agents/dev.md"
+  },
+  "digest": "sha256:d6987aadf2c841f89d6d0786abeb3c91f7b61e614469312640ec77b9f267a53c"
+}

@@ -109,6 +109,37 @@ test("a run refuses a repository that carries a remote, before any worktree (#59
   }
 }, 60_000);
 
+test("a run refuses an invalid persona bundle before opening the store (A1a)", async () => {
+  const home = mkdtempSync(join(tmpdir(), "patrol-runcard-home4-"));
+  const target = repo();
+  const work = mkdtempSync(join(tmpdir(), "patrol-runcard-work4-"));
+  try {
+    recordOptIn(home, target.dir, target.root);
+    const report = await runCard({
+      card: { id: "c4", title: "T", brief: "the brief", baseSha: target.base },
+      home,
+      repo: target.dir,
+      storePath: join(work, "state.db"),
+      forgeDir: join(work, "forge.git"),
+      evidencePath: join(work, "evidence.json"),
+      personaDir: join(import.meta.dir, "../support/persona-a1a/invalid-unknown-key"),
+      harness: new StaticHarness("stub", ["true"], {}, "0.0.0-test"),
+      runtime: new FakeTurnRuntime("hello"),
+      clock,
+      rubric: { categories: ["correctness"], sha256: "c".repeat(64) },
+    });
+    expect(report.refusal).toContain("persona");
+    expect(report.gates).toEqual([]);
+    expect(existsSync(join(work, "state.db"))).toBe(false);
+    expect(existsSync(join(work, "evidence.json"))).toBe(false);
+    expect(existsSync(join(work, "forge.git"))).toBe(false);
+  } finally {
+    rmSync(target.dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+    rmSync(work, { recursive: true, force: true });
+  }
+}, 60_000);
+
 test("a run reaches awaiting_ci, publishes the branch and writes the evidence with ci: not-run (#59 R1)", async () => {
   const home = mkdtempSync(join(tmpdir(), "patrol-runcard-happy-home-"));
   const target = repo();
