@@ -9,7 +9,7 @@
  */
 import type { ReviewRules, TaskEnvelope } from "@patrolworks/kernel";
 import type { AbCase } from "./cases.ts";
-import { type CallRecord, type Scored, score } from "./scorer.ts";
+import { type CallRecord, LEAK, type Scored, score } from "./scorer.ts";
 
 /** One arm: the opaque label and the reviewer persona the harness runs. */
 export type Arm = { label: string; name: string; digest: string; text: string };
@@ -29,7 +29,7 @@ export const RUNS = 3;
  * learned five are the personas' own examples — memory, not evidence — and stay out of the decision.
  */
 export function decisionCases(cases: readonly AbCase[]): AbCase[] {
-  return cases.filter((item) => item.control === true || item.group === "held-out");
+  return cases.filter((item) => item.clean === true || item.group === "held-out");
 }
 
 /** The plan: every case, both arms, three runs, round-robin so a drift in the harness cannot favour one arm. */
@@ -74,8 +74,59 @@ export type Threshold = {
   tokenCap: number;
 };
 
-/** The threshold registered before the calls (brief A5): +2 held-out, each in 2 of 3 runs, no extra noise. */
-export const THRESHOLD: Threshold = { margin: 2, runs: 2, tokenCap: 120_000 };
+/**
+ * The threshold registered before the calls (brief A5): +2 held-out, each in 2 of 3 runs, no extra noise. The cap is
+ * the measured pass (the invalid haiku run spent 163,414 tokens) with room to spare; a smaller cap cannot bind.
+ */
+export const MEASURED_PASS_TOKENS = 163_414;
+export const THRESHOLD: Threshold = { margin: 2, runs: 2, tokenCap: 200_000 };
+
+/**
+ * The pre-flight the run must pass before it spends a call (lead decision): the cases carry their four producer
+ * outputs, the leak rule does not fire on the prompts the run will stage, and the cap is above the measured pass. A
+ * failed pre-flight is a typed refusal with zero calls, never a run that finds out mid-way.
+ */
+export type PreflightResult = { ok: true } | { ok: false; reason: string };
+
+export type PreflightInput = {
+  cases: readonly AbCase[];
+  arms: readonly Arm[];
+  threshold: Threshold;
+  /** The strings the reviewer will read: the rubric document, the persona texts and every staged task. */
+  prompts: readonly string[];
+  inputsOf: (item: AbCase) => Readonly<Record<string, string>>;
+};
+
+export function preflight(input: PreflightInput): PreflightResult {
+  // The model-facing material must not name the harness's own bookkeeping: "control" and "no defect" would tell a
+  // reviewer which case has nothing to find.
+  const BOOKKEEPING = /\b(control|no defect)\b/i;
+  for (const item of input.cases) {
+    const inputs = input.inputsOf(item);
+    for (const name of ["brief", "spec", "plan", "patch", "build-report"]) {
+      const text = inputs[name] ?? "";
+      if (text.trim() === "")
+        return { ok: false, reason: `the case ${item.id} has an empty ${name} input` };
+      if (BOOKKEEPING.test(text))
+        return {
+          ok: false,
+          reason: `the case ${item.id} names the harness's bookkeeping in its ${name}`,
+        };
+    }
+  }
+  for (const prompt of input.prompts)
+    if (LEAK.test(prompt))
+      return {
+        ok: false,
+        reason: "the leak rule fires on a prompt the run stages; it would invalidate an arm",
+      };
+  if (input.threshold.tokenCap < MEASURED_PASS_TOKENS)
+    return {
+      ok: false,
+      reason: `the token cap ${input.threshold.tokenCap} is below the measured pass ${MEASURED_PASS_TOKENS}`,
+    };
+  return { ok: true };
+}
 
 export type CaseOutcome = {
   caseId: string;
@@ -114,7 +165,7 @@ export type AbReport = {
 };
 
 const groupOf = (item: AbCase): CaseOutcome["group"] =>
-  item.control === true ? "control" : (item.group ?? "learned");
+  item.clean === true ? "control" : (item.group ?? "learned");
 
 const caught = (hits: number, threshold: Threshold): boolean => hits >= threshold.runs;
 

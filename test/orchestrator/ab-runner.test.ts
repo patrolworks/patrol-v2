@@ -1,12 +1,16 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ReviewRules, ScoreFinding, TaskEnvelope } from "@patrolworks/kernel";
-import { type AbCase, CASES } from "../support/ab/cases.ts";
+import { type AbCase, CASES, caseInputs } from "../support/ab/cases.ts";
 import {
   type Arm,
   type CallPort,
   type CallResult,
   decisionCases,
+  MEASURED_PASS_TOKENS,
   plan,
+  preflight,
   RUNS,
   report,
   run,
@@ -162,7 +166,7 @@ test("a false positive on the control, or an invalid arm, stops the promotion (#
     fake((item, arm) =>
       arm.label === "B" && item.group === "held-out" && heldOut.indexOf(item) < 3
         ? { hit: true }
-        : arm.label === "B" && item.control === true
+        : arm.label === "B" && item.clean === true
           ? { falsePositive: true }
           : {},
     ),
@@ -209,7 +213,7 @@ test("the decision set is the held-out four and the control; the learned five ar
   const decision = decisionCases(CASES);
   expect(decision.map((item) => item.id).sort()).toEqual(
     [
-      "ab-clean-control",
+      "ab-clean",
       "ab-retained-adapter-argv",
       "ab-retained-instrument",
       "ab-retained-port-guard",
@@ -257,4 +261,84 @@ test("the report records the model the threshold was measured on (#A5)", () => {
   const records: never[] = [];
   const result = report(decision, ARMS, records, RULES, THRESHOLD, RUNS, "note", [], "haiku");
   expect(result.model).toBe("haiku");
+});
+
+const realPrompts = (): string[] => [
+  readFileSync(join(import.meta.dir, "../../content/personas/reviewer/agents/reviewer.md"), "utf8"),
+  readFileSync(join(import.meta.dir, "../support/ab/arms/a.md"), "utf8"),
+  readFileSync(join(import.meta.dir, "../../content/rubrics/review/rubric.json"), "utf8"),
+  JSON.stringify(taskFor(CASES[0] as AbCase)),
+  JSON.stringify(taskFor(CASES[9] as AbCase)),
+];
+
+test("the pre-flight passes on the real cases, the real prompts and the cap (#A5)", () => {
+  expect(
+    preflight({
+      cases: CASES,
+      arms: ARMS,
+      threshold: THRESHOLD,
+      prompts: realPrompts(),
+      inputsOf: caseInputs,
+    }),
+  ).toEqual({ ok: true });
+  expect(THRESHOLD.tokenCap).toBeGreaterThanOrEqual(MEASURED_PASS_TOKENS);
+});
+
+test("the pre-flight refuses an empty input, a leaking prompt or a low cap, before a call (#A5)", () => {
+  const empty = CASES.map((item) =>
+    item.id === "ab-home-repo" ? { ...item, files: { ...item.files, "spec.md": "" } } : item,
+  );
+  expect(
+    preflight({
+      cases: empty,
+      arms: ARMS,
+      threshold: THRESHOLD,
+      prompts: realPrompts(),
+      inputsOf: caseInputs,
+    }),
+  ).toMatchObject({ ok: false, reason: "the case ab-home-repo has an empty spec input" });
+  expect(
+    preflight({
+      cases: CASES,
+      arms: ARMS,
+      threshold: THRESHOLD,
+      prompts: [...realPrompts(), "the baseline was better"],
+      inputsOf: caseInputs,
+    }),
+  ).toMatchObject({
+    ok: false,
+    reason: "the leak rule fires on a prompt the run stages; it would invalidate an arm",
+  });
+  expect(
+    preflight({
+      cases: CASES,
+      arms: ARMS,
+      threshold: { ...THRESHOLD, tokenCap: 100_000 },
+      prompts: realPrompts(),
+      inputsOf: caseInputs,
+    }),
+  ).toMatchObject({
+    ok: false,
+    reason: `the token cap 100000 is below the measured pass ${MEASURED_PASS_TOKENS}`,
+  });
+});
+
+test("the pre-flight refuses a case that names the harness's bookkeeping to the reviewer (#A5)", () => {
+  const bookkeeping = CASES.map((item) =>
+    item.id === "ab-home-repo"
+      ? { ...item, files: { ...item.files, "spec.md": "# Spec\n\nNo defect here.\n" } }
+      : item,
+  );
+  expect(
+    preflight({
+      cases: bookkeeping,
+      arms: ARMS,
+      threshold: THRESHOLD,
+      prompts: realPrompts(),
+      inputsOf: caseInputs,
+    }),
+  ).toMatchObject({
+    ok: false,
+    reason: "the case ab-home-repo names the harness's bookkeeping in its spec",
+  });
 });

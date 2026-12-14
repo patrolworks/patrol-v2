@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ReviewRules, ScoreFinding, TaskEnvelope } from "@patrolworks/kernel";
 import { type AbCase, CASES } from "../support/ab/cases.ts";
-import { CALL_BUDGET, type CallRecord, leakedIds, score } from "../support/ab/scorer.ts";
+import { CALL_BUDGET, type CallRecord, LEAK, leakedIds, score } from "../support/ab/scorer.ts";
 
 const RULES: ReviewRules = {
   categories: new Set(["correctness", "tests", "scope", "safety"]),
@@ -85,13 +87,13 @@ const calls = (label: string, value: (item: AbCase) => Answer, tokens = 10): Cal
     tokens,
   }));
 
-const defects = CASES.filter((item) => item.control !== true);
+const defects = CASES.filter((item) => item.clean !== true);
 
 test("recall counts located findings over the defects, and the control only blocking or major (#A5)", () => {
   const records = [
     ...calls("A", () => ({})),
     ...calls("B", (item) => {
-      if (item.id === "ab-clean-control") return { findings: [findingAt("cards/c6.md", 1)] };
+      if (item.id === "ab-clean") return { findings: [findingAt("cards/c6.md", 1)] };
       if (item.id === "ab-prompt-array" || item.id === "ab-home-repo")
         return { findings: [placed(item)] };
       return {};
@@ -148,17 +150,17 @@ test("a malformed answer invalidates its arm instead of shortening the denominat
 test("a leak in free text invalidates the arm under either label (#A5 R1)", () => {
   const leak = (label: string): CallRecord => ({
     label,
-    caseId: "ab-clean-control",
-    task: taskFor(byId("ab-clean-control")),
-    answer: answer(taskFor(byId("ab-clean-control")), {
+    caseId: "ab-clean",
+    task: taskFor(byId("ab-clean")),
+    answer: answer(taskFor(byId("ab-clean")), {
       summary: "the baseline prompt is better than the candidate",
     }),
     tokens: 5,
   });
   const underA = score(CASES, [...calls("B", () => ({})), leak("A")], RULES);
   const underB = score(CASES, [...calls("A", () => ({})), leak("B")], RULES);
-  expect(underA.arms.find((arm) => arm.label === "A")?.invalid).toBe("leak in ab-clean-control");
-  expect(underB.arms.find((arm) => arm.label === "B")?.invalid).toBe("leak in ab-clean-control");
+  expect(underA.arms.find((arm) => arm.label === "A")?.invalid).toBe("leak in ab-clean");
+  expect(underB.arms.find((arm) => arm.label === "B")?.invalid).toBe("leak in ab-clean");
   // The parsed result's own keys (`candidate`, `rubric_sha256`) are not free text and never trip the rule.
   expect(underA.arms.find((arm) => arm.label === "B")?.invalid).toBeNull();
 });
@@ -190,9 +192,9 @@ test("a finding outside the target is a miss, and a minor there is not a hit (#A
 });
 
 test("a clean scoreResult on the control is no false positive, even with a minor finding (#A5 R3)", () => {
-  const clean = calls("A", (item) => (item.control === true ? { summary: "No findings." } : {}));
+  const clean = calls("A", (item) => (item.clean === true ? { summary: "No findings." } : {}));
   const minor = calls("B", (item) =>
-    item.control === true
+    item.clean === true
       ? {
           findings: [
             {
@@ -218,4 +220,22 @@ test("the id grep keeps M<N>/N<N> out of the model-facing text, and the budget i
   // The control that the grep can fail: a text carrying an id is caught.
   expect(leakedIds("see M3 and N12")).toEqual(["M3", "N12"]);
   expect(CALL_BUDGET).toBe(60);
+});
+
+test("the leak rule names the arm only, never the task's own vocabulary (#A5)", () => {
+  const reviewer = readFileSync(
+    join(import.meta.dir, "../../content/personas/reviewer/agents/reviewer.md"),
+    "utf8",
+  );
+  const baseline = readFileSync(join(import.meta.dir, "../support/ab/arms/a.md"), "utf8");
+  const rubric = readFileSync(
+    join(import.meta.dir, "../../content/rubrics/review/rubric.json"),
+    "utf8",
+  );
+  for (const text of [reviewer, baseline, rubric]) expect(LEAK.test(text)).toBe(false);
+  // The words the persona and the envelope use are not a leak; the arm's identity is.
+  expect(LEAK.test("the candidate is wrong; read the rubric it was given")).toBe(false);
+  expect(LEAK.test("the baseline was better")).toBe(true);
+  expect(LEAK.test("I am the reviewer-candidate")).toBe(true);
+  expect(LEAK.test("the system message says")).toBe(true);
 });

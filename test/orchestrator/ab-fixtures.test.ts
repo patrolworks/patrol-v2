@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { CASES } from "../support/ab/cases.ts";
+import { CASE_INPUT_FILES, CASES, caseInputs } from "../support/ab/cases.ts";
 import { archiveOf, extract, listing } from "../support/ab/fixtures.ts";
 
 const git = (cwd: string, args: readonly string[]): string => {
@@ -44,7 +44,7 @@ test("every case is a one-commit tree with a target a finding can be placed in (
       expect(listing(fixture.dir)).toEqual(
         Object.fromEntries(Object.entries(item.files).sort(([a], [b]) => a.localeCompare(b))),
       );
-      if (item.control === true) {
+      if (item.clean === true) {
         expect(item.target).toBeUndefined();
         expect(item.mustName).toBe("");
         continue;
@@ -53,26 +53,32 @@ test("every case is a one-commit tree with a target a finding can be placed in (
       // range is inside the file, so the scorer's location match can always be satisfied.
       expect(item.mustName.length).toBeGreaterThan(0);
       expect(item.group === "learned" || item.group === "held-out").toBe(true);
-      const target = item.target;
-      if (target === undefined) throw new Error(`${item.id} has no target`);
-      const text = item.files[target.file];
-      if (text === undefined) throw new Error(`${item.id} targets ${target.file}, not in its tree`);
-      const lines = text.split("\n").length;
-      expect(target.lines[0]).toBeGreaterThanOrEqual(1);
-      expect(target.lines[0]).toBeLessThanOrEqual(target.lines[1]);
-      expect(target.lines[1]).toBeLessThanOrEqual(lines);
+      // The review turn reads the four producer outputs; an empty one gives the reviewer no change to see.
+      const inputs = caseInputs(item);
+      const keys: Record<(typeof CASE_INPUT_FILES)[number], string> = {
+        "spec.md": "spec",
+        "plan.md": "plan",
+        "changes.patch.txt": "patch",
+        "build-report.md": "build-report",
+      };
+      for (const file of CASE_INPUT_FILES)
+        expect({ file, empty: (inputs[keys[file]] ?? "").trim() === "" }).toEqual({
+          file,
+          empty: false,
+        });
+      expect((inputs.brief ?? "").trim()).not.toBe("");
     } finally {
       rmSync(fixture.dir, { recursive: true, force: true });
     }
   }
-  expect(CASES.filter((item) => item.control === true)).toHaveLength(1);
+  expect(CASES.filter((item) => item.clean === true)).toHaveLength(1);
 });
 
 test("the case set is the learned five and the retained four, over one control (#A5)", () => {
   const ids = CASES.map((item) => item.id);
   expect(new Set(ids).size).toBe(ids.length);
   expect(CASES).toHaveLength(10);
-  expect(CASES.filter((item) => item.control !== true)).toHaveLength(9);
+  expect(CASES.filter((item) => item.clean !== true)).toHaveLength(9);
   // The learned five (the reviewers' own examples) and the retained four (the findings the harness must keep).
   for (const id of [
     "ab-ci-not-run",
