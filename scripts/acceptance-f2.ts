@@ -346,7 +346,7 @@ export const F2_STEPS: readonly F2Step[] = [
     negativeProof:
       "one more held-out case is not the margin; a false positive on the control, an invalid arm or a token overrun is not-promote; the control's clean runs stay clean",
     prerequisites:
-      "A1a, A1b, R and the persona bundle (all green); the operator's claude binary and token file for the real report (`bun scripts/ab-report.ts --held-out --model haiku --out report.json`); the learned five are memory, out of the decision",
+      "A1a, A1b, R and the persona bundle (all green); the operator's claude binary and token file for the real report (`bun scripts/ab-report.ts --held-out --model haiku --out report.json`); the pre-flight passes (the four outputs per case, a clean leak rule, the cap); the learned five are memory, out of the decision",
     check: () =>
       red(
         "red: the real A/B report is missing (run scripts/ab-report.ts with the operator's harness)",

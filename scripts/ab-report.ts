@@ -31,12 +31,13 @@ import {
   recordOptIn,
   systemClock,
 } from "@patrolworks/platform";
-import { type AbCase, CASES } from "../test/support/ab/cases.ts";
+import { type AbCase, CASES, caseInputs } from "../test/support/ab/cases.ts";
 import {
   type AbReport,
   type Arm,
   decisionCases,
   plan,
+  preflight,
   RUNS,
   report,
   run,
@@ -125,17 +126,6 @@ const withUsage = (adapter: HarnessAdapter, model: string): HarnessAdapter => ({
     return { argv: [...command.argv, "--output-format", "json"], env: command.env };
   },
 });
-
-const readCase = (item: AbCase): Record<string, string> => {
-  const card = Object.entries(item.files).find(([path]) => path.startsWith("cards/"));
-  return {
-    brief: card?.[1] ?? `# Card\n\n${item.defect}\n`,
-    spec: item.files["spec.md"] ?? "",
-    plan: item.files["plan.md"] ?? "",
-    patch: item.files["changes.patch.txt"] ?? "",
-    "build-report": item.files["build-report.md"] ?? "",
-  };
-};
 
 export type StagedInput = readonly [kind: string, filename: string, text: string];
 
@@ -268,6 +258,25 @@ export async function abReport(options: AbOptions): Promise<AbRun> {
     options.heldOut === true
       ? "lead decision (15/12): the promotion uses the four held-out cases and the clean control (30 calls); the learned five measure memory and are out of the decision"
       : "the full harness: ten cases x two arms x three runs (60 calls)";
+  const first = cases[0];
+  if (first === undefined) return { refusal: "the decision set is empty; no call was made" };
+  const prompts = [
+    JSON.stringify(rubric.rubric.document),
+    baseline,
+    candidate,
+    ...arms.map((arm) =>
+      JSON.stringify(
+        reviewTask(
+          { caseId: first.id, label: arm.label, run: 1 },
+          arm,
+          "0".repeat(40),
+          STAGED_INPUTS(caseInputs(first)),
+        ),
+      ),
+    ),
+  ];
+  const checked = preflight({ cases, arms, threshold: THRESHOLD, prompts, inputsOf: caseInputs });
+  if (!checked.ok) return { refusal: `preflight: ${checked.reason}; no call was made` };
   const home = mkdtempSync(join(tmpdir(), "patrol-ab-home-"));
   const workRoot = mkdtempSync(join(tmpdir(), "patrol-ab-work-"));
   const repos: {
@@ -317,7 +326,7 @@ export async function abReport(options: AbOptions): Promise<AbRun> {
       const harness = entry?.harnesses.get(arm.label);
       if (entry === undefined || runtime === undefined || harness === undefined)
         throw new Error(`no runtime for ${call.caseId}/${arm.label}`);
-      const inputs = readCase(entry.item);
+      const inputs = caseInputs(entry.item);
       const staged = STAGED_INPUTS(inputs);
       const task = reviewTask(call, arm, entry.base, staged);
       const sandbox = `ab-${call.caseId}-${arm.label}-${call.run}`;
