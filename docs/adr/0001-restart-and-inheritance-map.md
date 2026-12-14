@@ -240,19 +240,19 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `contract/database/migrate.ts:1-37` | do not bring | - | - | the shared PostgreSQL convention; the core is SQLite and extensions keep their own databases |
 | `contract/database/testing.ts:1-32` | do not bring | - | - | the shared PostgreSQL convention; the core is SQLite and extensions keep their own databases |
 | `contract/database/version:1-1` | do not bring | - | - | the shared PostgreSQL convention; the core is SQLite and extensions keep their own databases |
-| `contract/module/README.md:1-55` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/example.json:1-71` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/fakes/consumer/patrol.module.json:1-42` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/fakes/fake.ts:1-76` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/fakes/fakes.test.ts:1-56` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/fakes/index.ts:1-25` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/fakes/provider-scoped/patrol.module.json:1-45` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/fakes/provider-static/patrol.module.json:1-48` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/invalid.example.json:1-26` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/manifest.test.ts:1-68` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/manifest.ts:1-295` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/module.schema.json:1-299` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
-| `contract/module/version:1-1` | rewrite | contract | F2 | the manifest and its fakes, bounded to the ADR 0005 shape |
+| `contract/module/README.md:1-55` | rewrite | contract | F2 | the manifest doc of ADR 0005; the backend install/health sections are dropped |
+| `contract/module/example.json:1-71` | rewrite | contract | F2 | a strict extension manifest (offers/uses); services/health/listen are dropped |
+| `contract/module/fakes/consumer/patrol.module.json:1-42` | rewrite | contract | F2 | a consumer fixture manifest (uses, local names, kinds) |
+| `contract/module/fakes/fake.ts:1-76` | rewrite | contract | F2 | the fixture/negotiation fake; no backend module |
+| `contract/module/fakes/fakes.test.ts:1-56` | rewrite | contract | F2 | the negotiation table over the fixtures |
+| `contract/module/fakes/index.ts:1-25` | rewrite | contract | F2 | the fixture exports |
+| `contract/module/fakes/provider-scoped/patrol.module.json:1-45` | rewrite | contract | F2 | a scoped provider offer fixture |
+| `contract/module/fakes/provider-static/patrol.module.json:1-48` | rewrite | contract | F2 | a static provider offer fixture |
+| `contract/module/invalid.example.json:1-26` | rewrite | contract | F2 | the closed-parse refusal fixtures (unknown key, extension id, bad version/kind) |
+| `contract/module/manifest.test.ts:1-68` | rewrite | contract | F2 | the closed parse, version and extension-id refusals |
+| `contract/module/manifest.ts:1-295` | rewrite | contract | F2 | the closed Zod parser; the backend health/services/listen/database/lifecycle fields are dropped |
+| `contract/module/module.schema.json:1-299` | rewrite | contract | F2 | the Zod parser is the schema; the backend JSON schema is dropped with the reason above; the version refusal stays |
+| `contract/module/version:1-1` | rewrite | contract | F2 | the contract package semver and the version-refusal test |
 | `contract/redact/redact.test.ts:1-367` | rewrite | platform | F0 | the redaction cases; the secret-check cases are gitleaks with the v0 rules |
 | `contract/redact/redact.ts:1-235` | port | platform | F0 | the family redaction policy, behind the v0 redacting logger |
 | `contract/redact/version:1-1` | port | platform | F0 | the family redaction policy, behind the v0 redacting logger |
@@ -669,3 +669,11 @@ Destinations `omni`, `tracepatrol` and `contextpatrol` are extension repositorie
 | `scripts/secrets.ts:1-72` | do not bring | - | - | v0's src/secrets.ts is the source (A6) |
 | `tsconfig.base.json:1-19` | do not bring | - | - | tooling; v0's tooling is the base |
 | `tsconfig.json:1-7` | do not bring | - | - | tooling; v0's tooling is the base |
+
+## The A4a disposition (F2)
+
+The 13 `contract/module` rows above were decided in A4a: the predecessor's backend-module manifest is **evidence**
+only. Its strict-parse style, its version refusal and its fixture-driven tests survive in
+`packages/contract` (`@patrolworks/contract`); the deployable backend fields (`health`, `services`, `listen`,
+`database`, `lifecycle`) do not become extension fields. The telemetry envelope has **no source file at the pins**
+(the #56 finding): it is specified by ADR 0005 and the F7 design note, never by a `contract/module` file.
