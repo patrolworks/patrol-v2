@@ -56,8 +56,9 @@ const toProblem = (row: Row): Problem =>
   }) as Problem;
 
 /**
- * Records one occurrence in the caller's transaction. The uniqueness of `replay_key` is the database's, not the caller's:
- * a concurrent replay loses the insert and answers the winner's row.
+ * Records one occurrence in the caller's transaction. The write is guarded twice: the lookup here answers the row a
+ * replay already has, and the `unique` index on `replay_key` refuses a second row for a caller that skipped the
+ * transaction. The lookup is the guard; the index is the backstop, not the other way round.
  */
 export function recordProblem(q: Querier, input: RecordProblem): Recorded {
   // The input is parsed against the contract **before any query**: an invalid occurrence throws nothing into the table and
