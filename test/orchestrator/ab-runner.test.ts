@@ -166,7 +166,7 @@ test("a false positive on the control, or an invalid arm, stops the promotion (#
     fake((item, arm) =>
       arm.label === "B" && item.group === "held-out" && heldOut.indexOf(item) < 3
         ? { hit: true }
-        : arm.label === "B" && item.control === true
+        : arm.label === "B" && item.clean === true
           ? { falsePositive: true }
           : {},
     ),
@@ -213,7 +213,7 @@ test("the decision set is the held-out four and the control; the learned five ar
   const decision = decisionCases(CASES);
   expect(decision.map((item) => item.id).sort()).toEqual(
     [
-      "ab-clean-control",
+      "ab-clean",
       "ab-retained-adapter-argv",
       "ab-retained-instrument",
       "ab-retained-port-guard",
@@ -320,5 +320,25 @@ test("the pre-flight refuses an empty input, a leaking prompt or a low cap, befo
   ).toMatchObject({
     ok: false,
     reason: `the token cap 100000 is below the measured pass ${MEASURED_PASS_TOKENS}`,
+  });
+});
+
+test("the pre-flight refuses a case that names the harness's bookkeeping to the reviewer (#A5)", () => {
+  const bookkeeping = CASES.map((item) =>
+    item.id === "ab-home-repo"
+      ? { ...item, files: { ...item.files, "spec.md": "# Spec\n\nNo defect here.\n" } }
+      : item,
+  );
+  expect(
+    preflight({
+      cases: bookkeeping,
+      arms: ARMS,
+      threshold: THRESHOLD,
+      prompts: realPrompts(),
+      inputsOf: caseInputs,
+    }),
+  ).toMatchObject({
+    ok: false,
+    reason: "the case ab-home-repo names the harness's bookkeeping in its spec",
   });
 });

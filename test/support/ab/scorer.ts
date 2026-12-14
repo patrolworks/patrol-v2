@@ -128,7 +128,7 @@ export function scoreArm(
       if (LEAK.test(freeText(result))) {
         error = `leak in ${record.caseId}`;
       } else if (result.status === "scored") {
-        if (item.control === true) falsePositive = result.findings.some(isFinding);
+        if (item.clean === true) falsePositive = result.findings.some(isFinding);
         else found = result.findings.some((finding) => isHit(finding, item.target));
       }
     } catch {
@@ -137,8 +137,8 @@ export function scoreArm(
     if (error !== null) invalid ??= error;
     scored.push({ ...record, found, falsePositive, invalid: error });
   }
-  const defects = scored.filter((call) => byId.get(call.caseId)?.control !== true);
-  const controls = scored.filter((call) => byId.get(call.caseId)?.control === true);
+  const defects = scored.filter((call) => byId.get(call.caseId)?.clean !== true);
+  const controls = scored.filter((call) => byId.get(call.caseId)?.clean === true);
   return {
     label,
     calls: scored.length,

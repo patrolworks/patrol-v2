@@ -44,7 +44,7 @@ test("every case is a one-commit tree with a target a finding can be placed in (
       expect(listing(fixture.dir)).toEqual(
         Object.fromEntries(Object.entries(item.files).sort(([a], [b]) => a.localeCompare(b))),
       );
-      if (item.control === true) {
+      if (item.clean === true) {
         expect(item.target).toBeUndefined();
         expect(item.mustName).toBe("");
         continue;
@@ -71,14 +71,14 @@ test("every case is a one-commit tree with a target a finding can be placed in (
       rmSync(fixture.dir, { recursive: true, force: true });
     }
   }
-  expect(CASES.filter((item) => item.control === true)).toHaveLength(1);
+  expect(CASES.filter((item) => item.clean === true)).toHaveLength(1);
 });
 
 test("the case set is the learned five and the retained four, over one control (#A5)", () => {
   const ids = CASES.map((item) => item.id);
   expect(new Set(ids).size).toBe(ids.length);
   expect(CASES).toHaveLength(10);
-  expect(CASES.filter((item) => item.control !== true)).toHaveLength(9);
+  expect(CASES.filter((item) => item.clean !== true)).toHaveLength(9);
   // The learned five (the reviewers' own examples) and the retained four (the findings the harness must keep).
   for (const id of [
     "ab-ci-not-run",

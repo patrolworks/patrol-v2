@@ -29,7 +29,7 @@ export const RUNS = 3;
  * learned five are the personas' own examples — memory, not evidence — and stay out of the decision.
  */
 export function decisionCases(cases: readonly AbCase[]): AbCase[] {
-  return cases.filter((item) => item.control === true || item.group === "held-out");
+  return cases.filter((item) => item.clean === true || item.group === "held-out");
 }
 
 /** The plan: every case, both arms, three runs, round-robin so a drift in the harness cannot favour one arm. */
@@ -98,11 +98,21 @@ export type PreflightInput = {
 };
 
 export function preflight(input: PreflightInput): PreflightResult {
+  // The model-facing material must not name the harness's own bookkeeping: "control" and "no defect" would tell a
+  // reviewer which case has nothing to find.
+  const BOOKKEEPING = /\b(control|no defect)\b/i;
   for (const item of input.cases) {
     const inputs = input.inputsOf(item);
-    for (const name of ["brief", "spec", "plan", "patch", "build-report"])
-      if ((inputs[name] ?? "").trim() === "")
+    for (const name of ["brief", "spec", "plan", "patch", "build-report"]) {
+      const text = inputs[name] ?? "";
+      if (text.trim() === "")
         return { ok: false, reason: `the case ${item.id} has an empty ${name} input` };
+      if (BOOKKEEPING.test(text))
+        return {
+          ok: false,
+          reason: `the case ${item.id} names the harness's bookkeeping in its ${name}`,
+        };
+    }
   }
   for (const prompt of input.prompts)
     if (LEAK.test(prompt))
@@ -155,7 +165,7 @@ export type AbReport = {
 };
 
 const groupOf = (item: AbCase): CaseOutcome["group"] =>
-  item.control === true ? "control" : (item.group ?? "learned");
+  item.clean === true ? "control" : (item.group ?? "learned");
 
 const caught = (hits: number, threshold: Threshold): boolean => hits >= threshold.runs;
 

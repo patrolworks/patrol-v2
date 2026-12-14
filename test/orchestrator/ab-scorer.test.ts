@@ -87,13 +87,13 @@ const calls = (label: string, value: (item: AbCase) => Answer, tokens = 10): Cal
     tokens,
   }));
 
-const defects = CASES.filter((item) => item.control !== true);
+const defects = CASES.filter((item) => item.clean !== true);
 
 test("recall counts located findings over the defects, and the control only blocking or major (#A5)", () => {
   const records = [
     ...calls("A", () => ({})),
     ...calls("B", (item) => {
-      if (item.id === "ab-clean-control") return { findings: [findingAt("cards/c6.md", 1)] };
+      if (item.id === "ab-clean") return { findings: [findingAt("cards/c6.md", 1)] };
       if (item.id === "ab-prompt-array" || item.id === "ab-home-repo")
         return { findings: [placed(item)] };
       return {};
@@ -150,17 +150,17 @@ test("a malformed answer invalidates its arm instead of shortening the denominat
 test("a leak in free text invalidates the arm under either label (#A5 R1)", () => {
   const leak = (label: string): CallRecord => ({
     label,
-    caseId: "ab-clean-control",
-    task: taskFor(byId("ab-clean-control")),
-    answer: answer(taskFor(byId("ab-clean-control")), {
+    caseId: "ab-clean",
+    task: taskFor(byId("ab-clean")),
+    answer: answer(taskFor(byId("ab-clean")), {
       summary: "the baseline prompt is better than the candidate",
     }),
     tokens: 5,
   });
   const underA = score(CASES, [...calls("B", () => ({})), leak("A")], RULES);
   const underB = score(CASES, [...calls("A", () => ({})), leak("B")], RULES);
-  expect(underA.arms.find((arm) => arm.label === "A")?.invalid).toBe("leak in ab-clean-control");
-  expect(underB.arms.find((arm) => arm.label === "B")?.invalid).toBe("leak in ab-clean-control");
+  expect(underA.arms.find((arm) => arm.label === "A")?.invalid).toBe("leak in ab-clean");
+  expect(underB.arms.find((arm) => arm.label === "B")?.invalid).toBe("leak in ab-clean");
   // The parsed result's own keys (`candidate`, `rubric_sha256`) are not free text and never trip the rule.
   expect(underA.arms.find((arm) => arm.label === "B")?.invalid).toBeNull();
 });
@@ -192,9 +192,9 @@ test("a finding outside the target is a miss, and a minor there is not a hit (#A
 });
 
 test("a clean scoreResult on the control is no false positive, even with a minor finding (#A5 R3)", () => {
-  const clean = calls("A", (item) => (item.control === true ? { summary: "No findings." } : {}));
+  const clean = calls("A", (item) => (item.clean === true ? { summary: "No findings." } : {}));
   const minor = calls("B", (item) =>
-    item.control === true
+    item.clean === true
       ? {
           findings: [
             {

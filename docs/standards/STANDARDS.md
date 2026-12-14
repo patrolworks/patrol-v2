@@ -178,6 +178,9 @@ lessons are added below them.
 - **Seen again (F2 A5, PR #94):** the A/B spent thirty calls on cases whose patch input was empty, and the leak rule
   fired on the task's own vocabulary; a pre-flight now proves the four inputs, the prompts and the cap before the
   first call.
+- **Seen again (F2 A5, PR #96):** the A/B's cases stated the defect and its exact line in the spec and the plan, so
+  both arms were handed the answer; the cases describe the feature, the patch adds the code, and the pre-flight
+  refuses the words `control` and `no defect`.
 
 ### 2026-12-12: a broken ancestor read as "absent" (v0 PR #1)
 
