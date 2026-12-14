@@ -114,6 +114,23 @@ create table requests (
 create index events_card_seq on events (card_id, seq);
 `,
   },
+  {
+    version: 3,
+    name: "0003_problems",
+    sql: `
+create table problems (
+  id integer primary key autoincrement,
+  failure_class text not null,
+  cause text not null check (cause in ('absent','weak','not_delivered','violated')),
+  card_id text not null,
+  sha text,
+  source text not null,
+  replay_key text not null unique,
+  occurred_at text not null
+);
+create index problems_by_class on problems (failure_class, id);
+`,
+  },
 ];
 
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>

@@ -49,6 +49,13 @@ export {
   specGates,
 } from "./gates.ts";
 export {
+  causeFor,
+  FAILURE_CAUSES,
+  type FailureCause,
+  type Problem,
+  problemSchema,
+} from "./problems.ts";
+export {
   type BuildExecution,
   type BuildQuotaHold,
   buildQuotaView,
