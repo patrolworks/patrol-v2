@@ -6,9 +6,11 @@ description: Use when writing an implementation plan from an approved specificat
 
 # Planning
 
-1. Read `spec.md` and `issue.md` in `.patrol/inputs`. Inspect the modules, interfaces, tests and dependencies it touches.
+1. Read `spec.md` and `issue.md` in `.patrol/inputs`. Inspect the modules, interfaces, tests and dependencies it
+   touches.
 2. Write `the repository root/plan.md`: a short technical solution, then one `### Task N: <name>` section per task, in
-   dependency order. Each task lists the files it touches, the requirements it implements (`R1`, `R2` ...) and the test that
+   dependency order. Each task lists the files it touches, the requirements it implements (`R1`, `R2` ...) and the test
+   that
    proves it. Every requirement of the spec must appear in some task.
 3. `"scope"` lists every path the build may touch, as globs relative to the repository root: `**` crosses directories,
    `*` does not. Example: `src/app/**`, `tests/test_login.py`. Anything else will be rejected. Keep it narrow.

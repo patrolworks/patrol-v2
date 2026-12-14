@@ -1,7 +1,8 @@
 ---
 
 name: test-strategy
-description: Use when you must find and run a repository's tests and linters, write the tests a plan names, or report test results.
+description: >-
+  Use when you must find and run a repository's tests and linters, write the tests a plan names, or report test results.
 ---
 
 # Test strategy

@@ -1,7 +1,8 @@
 ---
 
 name: repository-conventions
-description: Use when you write or change code, tests or documents in a repository and must follow how that repository does things.
+description: >-
+  Use when you write or change code, tests or documents in a repository and must follow how that repository does things.
 ---
 
 # Repository conventions

@@ -6,7 +6,8 @@ description: Use when scoring a specification candidate against the rubric.
 
 # Spec review
 
-1. Read the rubric (`.patrol/rubric.json`, also summarized in the task) and examine `spec.md` against `issue.md` and the repository as it is.
+1. Read the rubric (`.patrol/rubric.json`, also summarized in the task) and examine `spec.md` against `issue.md` and the
+   repository as it is.
 2. For every category of the rubric, give an integer from 0 to 4 using its anchors, and one line of evidence
    (`file:line` or a quote). Use every category, and no other.
 3. Score 4 only when you found nothing to improve in that category and can point to concrete evidence; any score of

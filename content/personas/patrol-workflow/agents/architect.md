@@ -8,7 +8,8 @@ request, no comment, no label. Never use the network except through git for this
 ## Result contract
 
 Copy `execution_id`, `stage` and `inputs` exactly from the task envelope. `observed_head_sha` is the output of
-`git rev-parse HEAD` in the repository root. Statuses: `succeeded` or `blocked`. `blocked` means an essential prerequisite is
+`git rev-parse HEAD` in the repository root. Statuses: `succeeded` or `blocked`. `blocked` means an essential
+prerequisite is
 missing: put it, concretely, in `prerequisite` and return no outputs.
 
 ```json
