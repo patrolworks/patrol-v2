@@ -29,18 +29,21 @@ export type F2Step = {
   expected: string;
   negativeProof: string;
   prerequisites: string;
-  check: () => StepVerdict;
+  check: () => Promise<StepVerdict>;
 };
 
-const red = (reason: string): StepVerdict => ({ ok: false, observed: "", negative: "", reason });
+const red = (reason: string): Promise<StepVerdict> =>
+  Promise.resolve({ ok: false, observed: "", negative: "", reason });
 
 export const F2_STEPS: readonly F2Step[] = [
   {
     id: "A1a",
     title: "plugin loader and validator (richer plugin.json)",
     demo: "bun scripts/acceptance-f2.ts --step A1a",
-    expected: "an invalid plugin.json is refused and nothing is written (zero persistent effect)",
-    negativeProof: "drop the refusal: the invalid bundle must load, failing the step",
+    expected:
+      "`patrol run` refuses an invalid bundle in personaDir before the turn: no worktree, no row, no evidence (zero effect)",
+    negativeProof:
+      "near-miss: digest ok but an unknown key, or an agent path outside the bundle — must also refuse",
     prerequisites: "A0",
     check: () => red("red: no plugin.json loader/validator exists (A1a not implemented)"),
   },
@@ -58,10 +61,11 @@ export const F2_STEPS: readonly F2Step[] = [
     title: "personas (reviewer, implementer, spec, plan) with digests + A/B",
     demo: "bun scripts/acceptance-f2.ts --step A5",
     expected:
-      "4 personas digest-pinned; A/B on the F1-brief baseline recalls +2 defects with FP flat (threshold pre-registered, 3 runs per cell)",
-    negativeProof: "score the clean controls: any finding is a false positive and fails the step",
+      "4 personas digest-pinned; B beats A on the pre-registered held-out with FP/refusals not above A (3 runs per cell)",
+    negativeProof:
+      "B ahead on recall but above A on FP/refusals fails; clean-control findings fail",
     prerequisites:
-      "A1a, A1b (loader+content; spec/plan drafted in proposals/personas-spec-plan.md), A2 for the classes",
+      "A1a, A1b (loader+content; spec/plan drafted in proposals/personas-spec-plan.md), A2 for the classes; a real rubric (apps/patrol/src/main.ts:67 is a placeholder); the A1a agents map",
     check: () => red("red: no personas and no A/B harness exist (A5 not implemented)"),
   },
   {
@@ -123,10 +127,11 @@ export const F2_STEPS: readonly F2Step[] = [
   },
   {
     id: "C2",
-    title: "carry-over maxRepairs: both rules reach runCard (issue #74)",
+    title: "carry-over maxRepairs: the configured limit reaches runCard (issue #74)",
     demo: "bun scripts/acceptance-f2.ts --step C2",
-    expected: "max_review_attempts and maxRepairs from deps.run.rules both reach runCard",
-    negativeProof: "a repair past the limit that runs silently fails the step",
+    expected: "`patrol run` with maxRepairs: 0 from the config performs 0 repair turns",
+    negativeProof:
+      "near-miss 2 -> 2: a third repair turn fails the step (today even 0 passes: the value is dropped at apps/patrol/src/cli.ts:317)",
     prerequisites:
       "A0 (fix lands in its own PR; rule typed at apps/patrol/src/cli.ts:242, dropped at :315-318)",
     check: () => red("red: maxRepairs never reaches runCard (carry-over, fix in its own PR)"),
@@ -135,8 +140,10 @@ export const F2_STEPS: readonly F2Step[] = [
     id: "C3",
     title: "carry-over state.db vs patrol.db: board inspects run state",
     demo: "bun scripts/acceptance-f2.ts --step C3",
-    expected: "`patrol board` shows what `patrol run` wrote (one store, not two paths)",
-    negativeProof: "board empty while the run wrote state fails the step",
+    expected:
+      "with PATROL_DB unset, `patrol board` shows what `patrol run` wrote (one store, not two paths)",
+    negativeProof:
+      "board empty while the run wrote state fails the step (apps/patrol/src/main.ts:84 masks an unset PATROL_DB)",
     prerequisites: "A0 (fix lands in its own PR; apps/patrol/src/main.ts:65 vs :84)",
     check: () => red("red: run and serve use different stores (carry-over, fix in its own PR)"),
   },
@@ -144,20 +151,21 @@ export const F2_STEPS: readonly F2Step[] = [
 
 export type StepResult = { id: string; green: boolean; reason: string };
 
-export function runF2Acceptance(steps: readonly F2Step[] = F2_STEPS): {
+export async function runF2Acceptance(steps: readonly F2Step[] = F2_STEPS): Promise<{
   ok: boolean;
   results: StepResult[];
-} {
-  const results = steps.map((step) => {
-    const verdict = step.check();
+}> {
+  const results: StepResult[] = [];
+  for (const step of steps) {
+    const verdict = await step.check();
     // A green verdict without both evidences is a no-op claiming success: keep it red.
     const green = verdict.ok && verdict.observed !== "" && verdict.negative !== "";
     const reason =
       verdict.ok && !green
         ? "red: green claimed without result and negative-proof evidence"
         : verdict.reason;
-    return { id: step.id, green, reason };
-  });
+    results.push({ id: step.id, green, reason });
+  }
   return { ok: results.every((result) => result.green), results };
 }
 
@@ -181,7 +189,7 @@ if (import.meta.main) {
   }
 
   const selected = only === null ? F2_STEPS : F2_STEPS.filter((step) => step.id === only);
-  const report = runF2Acceptance(selected);
+  const report = await runF2Acceptance(selected);
   for (const result of report.results) {
     process.stdout.write(`step ${result.id} ${result.green ? "green" : "red"}: ${result.reason}\n`);
   }

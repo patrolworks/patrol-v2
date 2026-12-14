@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { F2_STEPS, runF2Acceptance } from "../../scripts/acceptance-f2.ts";
 
-test("every F2 matrix line is a named red step today (A0)", () => {
+test("every F2 matrix line is a named red step today (A0)", async () => {
   expect(F2_STEPS.map((step) => step.id)).toEqual([
     "A1a",
     "A1b",
@@ -15,7 +15,7 @@ test("every F2 matrix line is a named red step today (A0)", () => {
     "C2",
     "C3",
   ]);
-  const report = runF2Acceptance();
+  const report = await runF2Acceptance();
   expect(report.ok).toBe(false);
   expect(report.results).toHaveLength(F2_STEPS.length);
   for (const result of report.results) {
@@ -24,8 +24,8 @@ test("every F2 matrix line is a named red step today (A0)", () => {
   }
 });
 
-test("a green claim without result and negative-proof evidence stays red (A0)", () => {
-  const report = runF2Acceptance([
+test("a green claim without result and negative-proof evidence stays red (A0)", async () => {
+  const report = await runF2Acceptance([
     {
       id: "noop",
       title: "no-op",
@@ -33,11 +33,33 @@ test("a green claim without result and negative-proof evidence stays red (A0)", 
       expected: "none",
       negativeProof: "none",
       prerequisites: "none",
-      check: () => ({ ok: true, observed: "", negative: "", reason: "green" }),
+      check: async () => ({ ok: true, observed: "", negative: "", reason: "green" }),
     },
   ]);
   expect(report.ok).toBe(false);
   expect(report.results[0]?.reason).toBe(
     "red: green claimed without result and negative-proof evidence",
   );
+});
+
+test("only the step with full evidence flips green (A0)", async () => {
+  const report = await runF2Acceptance(
+    F2_STEPS.map((step) =>
+      step.id === "A2"
+        ? {
+            ...step,
+            check: async () => ({
+              ok: true,
+              observed: "replay added no occurrence",
+              negative: "second occurrence marked not_delivered",
+              reason: "green",
+            }),
+          }
+        : step,
+    ),
+  );
+  expect(report.ok).toBe(false);
+  for (const result of report.results) {
+    expect(result.green).toBe(result.id === "A2");
+  }
 });
