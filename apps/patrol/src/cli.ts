@@ -12,7 +12,9 @@ import {
   patrolConfigDir,
   readConfig,
   readTrust,
+  recordOptIn,
   renderDoctor,
+  revokeOptIn,
   writeInvalidArguments,
   writeUsage,
   writeWithheld,
@@ -167,6 +169,49 @@ async function doctor(args: readonly string[], deps: CliDeps): Promise<number> {
 }
 
 /**
+ * `patrol trust <repo>` and `patrol trust --revoke <repo>` (F1d-real, #59 point 9): the only writer of the opt-in.
+ *
+ * Grant resolves the checkout's top level and its root commit under the fixed git environment (`checkoutOf`), shows
+ * both, and writes the record atomically at `0600`; it is idempotent. A path that is not a git checkout is a typed
+ * refusal with zero effect. Revoke takes the record back: an absent file or no record for this path is a refusal, and
+ * an invalid trust file is refused and left untouched (`revokeOptIn`); the last removal leaves `records: []`.
+ */
+async function trust(args: readonly string[], deps: CliDeps): Promise<number> {
+  const revoke = args[0] === "--revoke";
+  const rest = revoke ? args.slice(1) : args;
+  if (rest.length !== 1 || (rest[0] as string).trim() === "") {
+    writeInvalidArguments(deps.sink);
+    return 2;
+  }
+  const target = resolve(deps.cwd, rest[0] as string);
+  const logger = await output(deps);
+  if (logger.state === "closed") return 1;
+  const checkout = checkoutOf(target, deps.home);
+  if (checkout === null) {
+    logger.write("stdout", "error: not a git repository (no top level and root commit)\n");
+    return 1;
+  }
+  if (revoke) {
+    const result = await revokeOptIn(deps.home, checkout.topLevel);
+    if (result.kind === "invalid") {
+      logger.write("stdout", `error: trust record invalid: ${result.reason}\n`);
+      return 1;
+    }
+    if (result.kind === "absent" || result.kind === "not-recorded") {
+      logger.write("stdout", "error: no opt-in record for this checkout\n");
+      return 1;
+    }
+    logger.write("stdout", `revoked ${checkout.topLevel}\n`);
+    logger.write("stdout", `remaining ${result.remaining}\n`);
+    return 0;
+  }
+  recordOptIn(deps.home, checkout.topLevel, checkout.root);
+  logger.write("stdout", `trusted ${checkout.topLevel}\n`);
+  logger.write("stdout", `root ${checkout.root}\n`);
+  return 0;
+}
+
+/**
  * Renders untrusted text (card titles come from repositories) safe for a terminal: every C0/C1 control and
  * DEL becomes a literal `\xNN`, so a planted escape sequence prints as text and never acts. Readable text
  * survives untouched.
@@ -295,6 +340,7 @@ export async function run(argv: readonly string[], deps: CliDeps): Promise<numbe
   if (command === "config")
     return configCheck(rest[0] === "check" ? rest.slice(1) : ["invalid"], deps);
   if (command === "doctor") return doctor(rest, deps);
+  if (command === "trust") return trust(rest, deps);
   if (command === "board") {
     if (rest.length > 0) {
       writeInvalidArguments(deps.sink);

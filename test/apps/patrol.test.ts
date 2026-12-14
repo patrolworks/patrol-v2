@@ -1,5 +1,15 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "@patrolworks/patrol";
@@ -199,6 +209,53 @@ test("an unreadable secret source closes the output", async () => {
     expect(await run(["--version"], r.deps)).toBe(1);
     expect(r.out("stderr")).toContain(WITHHELD);
   } finally {
+    r.cleanup();
+  }
+});
+
+test("trust records the checkout, and revoke takes it back with declared semantics (#59 point 9)", async () => {
+  const r = rig();
+  const repo = checkout();
+  const trust = join(r.home, ".config/patrol/trust.json");
+  try {
+    r.write(VALID);
+    // A path that is not a git checkout is refused with zero effect.
+    expect(await run(["trust", r.home], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain("error: not a git repository");
+    expect(existsSync(trust)).toBe(false);
+
+    // Grant: the top level and the root are shown, and the record is written 0600 for that path and root.
+    expect(await run(["trust", repo.dir], r.deps)).toBe(0);
+    expect(r.out("stdout")).toContain(`trusted ${repo.dir}`);
+    expect(r.out("stdout")).toContain(`root ${repo.root}`);
+    expect(statSync(trust).mode & 0o777).toBe(0o600);
+    const written = JSON.parse(readFileSync(trust, "utf8")) as {
+      version: number;
+      records: { path: string; root: string }[];
+    };
+    expect(written).toEqual({ version: 1, records: [{ path: repo.dir, root: repo.root }] });
+
+    // Grant is idempotent: the same checkout twice is one record.
+    expect(await run(["trust", join(repo.dir, "nested")], r.deps)).toBe(0);
+    expect((JSON.parse(readFileSync(trust, "utf8")) as { records: unknown[] }).records.length).toBe(
+      1,
+    );
+
+    // Revoke: the record goes, the file stays as an empty list, and a second revoke is a refusal with zero effect.
+    expect(await run(["trust", "--revoke", repo.dir], r.deps)).toBe(0);
+    expect(r.out("stdout")).toContain("revoked ");
+    expect(r.out("stdout")).toContain("remaining 0");
+    expect(JSON.parse(readFileSync(trust, "utf8"))).toEqual({ version: 1, records: [] });
+    expect(await run(["trust", "--revoke", repo.dir], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain("error: no opt-in record for this checkout");
+
+    // An invalid trust file is refused and left byte for byte as it was.
+    writeFileSync(trust, "{not json", { mode: 0o600 });
+    expect(await run(["trust", "--revoke", repo.dir], r.deps)).toBe(1);
+    expect(r.out("stdout")).toContain("error: trust record invalid: trust.json is not JSON");
+    expect(readFileSync(trust, "utf8")).toBe("{not json");
+  } finally {
+    rmSync(repo.dir, { recursive: true, force: true });
     r.cleanup();
   }
 });

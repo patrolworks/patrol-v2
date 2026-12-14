@@ -182,3 +182,29 @@ export function checkoutOf(path: string, home: string): Checkout | null {
   const root = found.stdout.toString().trim();
   return ROOT.test(root) ? { topLevel, root } : null;
 }
+
+export type RevokeResult =
+  | { kind: "revoked"; remaining: number }
+  | { kind: "not-recorded" }
+  | { kind: "absent" }
+  | { kind: "invalid"; reason: string };
+
+/**
+ * Removes the operator's opt-in for one checkout (F1d-real, #59 point 9). The declared semantics:
+ *
+ * - a trust file that is invalid is a refusal and the file is left byte for byte as it was, never rewritten;
+ * - an absent file, or no record for this path, is `not-recorded`/`absent`, also with zero effect;
+ * - the record for this path is removed whatever its root, so a repository moved back to the same path cannot keep a
+ *   stale root alive; the remaining records are written atomically and `0600`, and the last removal leaves
+ *   `records: []` rather than deleting the file (an empty list is a state the doctor reads as `no`).
+ */
+export async function revokeOptIn(home: string, repoPath: string): Promise<RevokeResult> {
+  const read = await readTrust(home);
+  if (read.kind === "invalid") return { kind: "invalid", reason: read.reason };
+  if (read.kind === "absent") return { kind: "absent" };
+  const canonical = canonicalRepo(repoPath);
+  const remaining = read.records.filter((record) => record.path !== canonical);
+  if (remaining.length === read.records.length) return { kind: "not-recorded" };
+  writeTrust(home, remaining);
+  return { kind: "revoked", remaining: remaining.length };
+}
