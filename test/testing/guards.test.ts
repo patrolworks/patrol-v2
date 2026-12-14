@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   assertImportDirection,
   assertKernelEntropy,
+  assertNoChildProcessNamespace,
   assertNoHistoryWords,
   assertNoLocale,
   assertNoSpread,
@@ -55,6 +56,7 @@ test("the live tree passes every code guard", () => {
   expect(assertImportDirection(root)).toEqual([]);
   expect(assertNoSwallowedCatch(root)).toEqual([]);
   expect(assertOutputBoundary(root)).toEqual([]);
+  expect(assertNoChildProcessNamespace(root)).toEqual([]);
   expect(assertKernelEntropy(root)).toEqual([]);
 });
 
@@ -75,6 +77,24 @@ test("the contract imports no Patrol package (A4a)", () => {
     expect(assertImportDirection(dir).join(" ")).toContain("contract imports kernel");
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a namespace import of node:child_process fails the guard", () => {
+  // `import * as cp from "node:child_process"` hides every spawn behind an alias the env check cannot see (#60).
+  red(
+    assertNoChildProcessNamespace,
+    'import * as cp from "node:child_process";\n',
+    "namespace import",
+  );
+  // The named import is the shape the product must use: the guard says nothing about it.
+  const named = tree(
+    'import { execFileSync } from "node:child_process";\nexport const run = (a: string) => execFileSync(a);\n',
+  );
+  try {
+    expect(assertNoChildProcessNamespace(named)).toEqual([]);
+  } finally {
+    rmSync(named, { recursive: true, force: true });
   }
 });
 

@@ -117,3 +117,11 @@ test("an EPERM with a live and an exiting member is still a typed failure", () =
   expect(() => port.groupAlive(groupChild(4249))).toThrow(/cannot signal/);
   expect(calls).toEqual([-4249]);
 });
+
+test("signalGroup applies the same all-exiting rule as the probe (#48)", () => {
+  // An EPERM group whose members are all exiting (macOS `E`) has nothing live to signal: the signal returns quietly,
+  // like the probe's "gone", and it is never a typed refusal.
+  const { port, calls } = epermPort(["Z", "?NE"]);
+  expect(() => port.signalGroup(groupChild(4250), "SIGTERM")).not.toThrow();
+  expect(calls).toEqual([-4250]);
+});
