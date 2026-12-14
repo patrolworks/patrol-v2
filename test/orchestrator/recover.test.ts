@@ -203,7 +203,7 @@ test("a record whose group is already gone recovers cleanly and removes the sand
   try {
     const real = runtime(r, "slow");
     await real.create({ name: "s1", repo: r.repo, baseSha: r.base });
-    await real.startTurn("s1", "t1", { argv: ["sh", "-c", "true"], env: {} }, 5_000);
+    await real.startTurn("s1", "t1", { argv: ["sh", "-c", "sleep 0.2"], env: {} }, 5_000);
     const until = performance.now() + 10_000;
     while ((await real.turnState("s1", "t1")).state !== "exited") {
       if (performance.now() > until) throw new Error("the leader did not exit");
