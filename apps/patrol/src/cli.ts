@@ -1,5 +1,11 @@
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { AgentRuntime, CardSummary } from "@patrolworks/orchestrator";
+import {
+  type AgentRuntime,
+  type CardSummary,
+  type HarnessAdapter,
+  runCard,
+} from "@patrolworks/orchestrator";
 import {
   type Check,
   checkoutOf,
@@ -12,7 +18,11 @@ import {
   patrolConfigDir,
   readConfig,
   readTrust,
+  recordOptIn,
   renderDoctor,
+  resolveCommit,
+  revokeOptIn,
+  systemClock,
   writeInvalidArguments,
   writeUsage,
   writeWithheld,
@@ -33,6 +43,10 @@ export type CliDeps = {
   version: string;
   /** The mode of the runtime the composition root would run a card with; the doctor reports it, never a literal. */
   mode: AgentRuntime["mode"];
+  /** What `patrol run` needs; the composition root builds it (`buildRunWiring`), and its absence is a refusal. */
+  run?: RunDeps | undefined;
+  /** The composition root's refusal to select a runtime; `patrol run` reports it instead of "invalid arguments". */
+  wiringRefusal?: string | undefined;
   sink: LogSink;
   /** The loopback API port, supplied by the composition root from `PATROL_API_PORT`; board/show require it. */
   apiPort?: string | undefined;
@@ -167,6 +181,143 @@ async function doctor(args: readonly string[], deps: CliDeps): Promise<number> {
 }
 
 /**
+ * `patrol trust <repo>` and `patrol trust --revoke <repo>` (F1d-real, #59 point 9): the only writer of the opt-in.
+ *
+ * Grant resolves the checkout's top level and its root commit under the fixed git environment (`checkoutOf`), shows
+ * both, and writes the record atomically at `0600`; it is idempotent. A path that is not a git checkout is a typed
+ * refusal with zero effect. Revoke takes the record back: an absent file or no record for this path is a refusal, and
+ * an invalid trust file is refused and left untouched (`revokeOptIn`); the last removal leaves `records: []`.
+ */
+async function trust(args: readonly string[], deps: CliDeps): Promise<number> {
+  const revoke = args[0] === "--revoke";
+  const rest = revoke ? args.slice(1) : args;
+  if (rest.length !== 1 || (rest[0] as string).trim() === "") {
+    writeInvalidArguments(deps.sink);
+    return 2;
+  }
+  const target = resolve(deps.cwd, rest[0] as string);
+  const logger = await output(deps);
+  if (logger.state === "closed") return 1;
+  const checkout = checkoutOf(target, deps.home);
+  if (checkout === null) {
+    logger.write("stdout", "error: not a git repository (no top level and root commit)\n");
+    return 1;
+  }
+  if (revoke) {
+    const result = await revokeOptIn(deps.home, checkout.topLevel);
+    if (result.kind === "invalid") {
+      logger.write("stdout", `error: trust record invalid: ${result.reason}\n`);
+      return 1;
+    }
+    if (result.kind === "absent" || result.kind === "not-recorded") {
+      logger.write("stdout", "error: no opt-in record for this checkout\n");
+      return 1;
+    }
+    logger.write("stdout", `revoked ${checkout.topLevel}\n`);
+    logger.write("stdout", `remaining ${result.remaining}\n`);
+    return 0;
+  }
+  // Grant reads the trust file first: `recordOptIn` throws on a file it cannot parse or that is not `0600`, and the
+  // command must refuse with the same typed line as `--revoke` instead of a raw exception.
+  const current = await readTrust(deps.home);
+  if (current.kind === "invalid") {
+    logger.write("stdout", `error: trust record invalid: ${current.reason}\n`);
+    return 1;
+  }
+  recordOptIn(deps.home, checkout.topLevel, checkout.root);
+  logger.write("stdout", `trusted ${checkout.topLevel}\n`);
+  logger.write("stdout", `root ${checkout.root}\n`);
+  return 0;
+}
+
+/** What `patrol run` wires: the harness, the runtime, the persona bundle and where the artifact and the store live. */
+export type RunDeps = {
+  harness: HarnessAdapter;
+  runtime: AgentRuntime;
+  personaDir: string;
+  storePath: string;
+  forgeDir: string;
+  rubric: { categories: readonly string[]; sha256: string };
+};
+
+/**
+ * `patrol run <card> [--brief FILE] [--base SHA] [--title TEXT]`: one card through the F1 loop, published to the
+ * local forge, with the run's evidence written where the operator asks (F1d-real, #59). Every refusal comes from
+ * `runCard`: the pre-checks (opt-in, no remotes), the persona, the empty brief.
+ */
+async function runCommand(args: readonly string[], deps: CliDeps): Promise<number> {
+  const wiringReason = deps.wiringRefusal;
+  if (wiringReason !== undefined) {
+    const logger = await output(deps);
+    if (logger.state === "closed") return 1;
+    logger.write("stdout", `error: ${wiringReason}\n`);
+    return 1;
+  }
+  if (deps.run === undefined) {
+    writeInvalidArguments(deps.sink);
+    return 2;
+  }
+  const [id, ...rest] = args;
+  if (id === undefined || id.trim() === "" || id.startsWith("--")) {
+    writeInvalidArguments(deps.sink);
+    return 2;
+  }
+  const flag = (name: string): string | null => {
+    const at = rest.indexOf(name);
+    return at >= 0 ? (rest[at + 1] ?? null) : null;
+  };
+  const briefPath = flag("--brief");
+  if (briefPath === null) {
+    writeInvalidArguments(deps.sink);
+    return 2;
+  }
+  const logger = await output(deps);
+  if (logger.state === "closed") return 1;
+  let brief: string;
+  try {
+    brief = readFileSync(briefPath, "utf8");
+  } catch {
+    logger.write("stdout", "error: the brief file cannot be read\n");
+    return 1;
+  }
+  if (brief.trim() === "") {
+    logger.write("stdout", "error: the brief is empty\n");
+    return 1;
+  }
+  // `--base` (or `HEAD`) is a revision, and the loop and the evidence both demand the 40-hex commit it names.
+  const resolvedBase = resolveCommit(deps.cwd, flag("--base") ?? "HEAD", deps.home);
+  if (resolvedBase === null) {
+    logger.write("stdout", "error: the base is not a commit of this checkout\n");
+    return 1;
+  }
+  const report = await runCard({
+    card: {
+      id,
+      title: flag("--title") ?? id,
+      brief,
+      baseSha: resolvedBase,
+    },
+    home: deps.home,
+    repo: deps.cwd,
+    storePath: deps.run.storePath,
+    forgeDir: deps.run.forgeDir,
+    evidencePath: join(deps.run.storePath, "..", "evidence.json"),
+    personaDir: deps.run.personaDir,
+    harness: deps.run.harness,
+    runtime: deps.run.runtime,
+    clock: systemClock,
+    rubric: deps.run.rubric,
+  });
+  for (const gate of report.gates) logger.write("stdout", `gate ${gate.name} ${gate.verdict}\n`);
+  if (report.refusal !== null) {
+    logger.write("stdout", `error: ${report.refusal}\n`);
+    return 1;
+  }
+  logger.write("stdout", `head ${report.headSha ?? "-"}\n`);
+  return report.ok ? 0 : 1;
+}
+
+/**
  * Renders untrusted text (card titles come from repositories) safe for a terminal: every C0/C1 control and
  * DEL becomes a literal `\xNN`, so a planted escape sequence prints as text and never acts. Readable text
  * survives untouched.
@@ -295,6 +446,8 @@ export async function run(argv: readonly string[], deps: CliDeps): Promise<numbe
   if (command === "config")
     return configCheck(rest[0] === "check" ? rest.slice(1) : ["invalid"], deps);
   if (command === "doctor") return doctor(rest, deps);
+  if (command === "trust") return trust(rest, deps);
+  if (command === "run") return runCommand(rest, deps);
   if (command === "board") {
     if (rest.length > 0) {
       writeInvalidArguments(deps.sink);
