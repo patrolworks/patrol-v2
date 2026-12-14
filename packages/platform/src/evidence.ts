@@ -12,7 +12,14 @@ export type EvidenceJob = {
   duration_ms: number;
 };
 
-export type GateVerdict = "pass" | "fail";
+/**
+ * A gate's verdict. `not-run` says the gate did not run in this phase, and only F1's `ci` gate may say it: there is no
+ * CI port before F4, and a run evidence file must never claim a `success` it did not observe (class 13).
+ */
+export type GateVerdict = "pass" | "fail" | "not-run";
+
+/** The one gate that may be `not-run` in this phase. */
+export const NOT_RUN_GATE = "ci";
 
 export type EvidenceGate = { name: string; verdict: GateVerdict };
 
@@ -138,8 +145,12 @@ function gateErrors(value: unknown): string[] {
     if (!closed(gate, GATE_KEYS))
       errors.push(`gates[${index}] must contain exactly ${GATE_KEYS.join(", ")}`);
     if (!nonEmpty(gate.name)) errors.push(`gates[${index}].name is required`);
-    if (gate.verdict !== "pass" && gate.verdict !== "fail")
-      errors.push(`gates[${index}].verdict must be pass or fail`);
+    if (gate.verdict !== "pass" && gate.verdict !== "fail" && gate.verdict !== "not-run")
+      errors.push(`gates[${index}].verdict must be pass, fail or not-run`);
+    if (gate.verdict === "not-run" && gate.name !== NOT_RUN_GATE)
+      errors.push(
+        `gates[${index}] may be not-run only for the ${NOT_RUN_GATE} gate, found '${gate.name}'`,
+      );
   });
   return errors;
 }

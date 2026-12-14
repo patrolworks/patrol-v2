@@ -87,8 +87,15 @@
             "required": ["name", "verdict"],
             "properties": {
               "name": { "type": "string", "minLength": 1 },
-              "verdict": { "enum": ["pass", "fail"] }
-            }
+              "verdict": { "enum": ["pass", "fail", "not-run"] }
+            },
+            "allOf": [
+              {
+                "comment": "only the ci gate may be not-run in F1: there is no CI port before F4",
+                "if": { "properties": { "verdict": { "const": "not-run" } }, "required": ["verdict"] },
+                "then": { "properties": { "name": { "const": "ci" } } }
+              }
+            ]
           }
         },
         "harness": {
