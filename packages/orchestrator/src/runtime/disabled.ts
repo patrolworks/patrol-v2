@@ -1,6 +1,7 @@
 import {
   type AgentRuntime,
   type HarnessCommand,
+  type RecoveredSandbox,
   RuntimeRefusal,
   type SandboxSpec,
   type TurnState,
@@ -30,6 +31,12 @@ export class DisabledRuntime implements AgentRuntime {
   }
   workspace(_name: string): string {
     this.refuse();
+  }
+  turnIdentity(_name: string, _turnId: string): never {
+    this.refuse();
+  }
+  recover(_name: string): Promise<RecoveredSandbox> {
+    return Promise.resolve().then(() => this.refuse());
   }
   startTurn(
     _name: string,

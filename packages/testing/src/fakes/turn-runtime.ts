@@ -63,6 +63,17 @@ export class FakeTurnRuntime implements TurnRuntime {
     return this.sandbox(name).dir;
   }
 
+  turnIdentity(name: string, _turnId: string): { pid: number; identity: string | null } | null {
+    const sandbox = this.sandboxes.get(name);
+    return sandbox === undefined ? null : { pid: 1000, identity: "fake:1000" };
+  }
+
+  async recover(name: string): Promise<{ result: string | null }> {
+    if (!this.sandboxes.has(name)) return { result: null };
+    this.sandboxes.delete(name);
+    return { result: null };
+  }
+
   async startTurn(
     name: string,
     _turnId: string,

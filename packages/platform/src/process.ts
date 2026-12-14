@@ -163,6 +163,14 @@ export class RealProcessPort implements ProcessPort {
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === "ESRCH") return;
+      if (code === "EPERM") {
+        // A zombie-only group (or one whose members are all exiting) refuses the group signal: there is nothing
+        // live to signal. Only a non-exiting member the process cannot signal is a typed failure.
+        const stats = this.ops.groupStats(child.pid);
+        if (stats === null) return;
+        const live = stats.filter((stat) => !stat.startsWith("Z") && !stat.startsWith("X"));
+        if (live.length === 0 || live.every((stat) => stat.includes("E"))) return;
+      }
       // The group signal is the only proof of membership; a refused group is never replaced by a PID snapshot.
       throw new Error(`process group ${child.pid} refused ${signal}`, { cause: error });
     }

@@ -28,6 +28,12 @@ export type TurnResult = {
 
 export type SandboxPhase = "missing" | "ready" | "failed";
 
+/** What a crash recovery left: the result file it found before removing the sandbox, or null. */
+export type RecoveredSandbox = { result: string | null };
+
+/** A live turn's persisted identity, recorded after the spawn, never part of the dispatch transaction. */
+export type TurnIdentity = { pid: number; identity: string | null };
+
 export type SandboxSpec = {
   name: string;
   repo: string;
@@ -83,6 +89,14 @@ export interface AgentRuntime {
    * live handle: it is never stored or used after `destroy` (class 22, A11).
    */
   workspace(name: string): string;
+  /** The live turn's pid and start-time identity; null when the sandbox or the turn is absent. */
+  turnIdentity(name: string, turnId: string): TurnIdentity | null;
+  /**
+   * Adopts a sandbox this process did not spawn: reads its `0600` record, proves the identity from the process
+   * table before any signal, stops the owned group with the bounded budget, proves it gone, reads the result and
+   * removes the worktree and home. An unprovable identity is a typed `group` refusal and no signal (A11).
+   */
+  recover(name: string): Promise<RecoveredSandbox>;
   startTurn(
     name: string,
     turnId: string,

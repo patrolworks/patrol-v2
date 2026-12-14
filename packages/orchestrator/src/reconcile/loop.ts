@@ -1,12 +1,5 @@
 import { decide } from "@patrolworks/kernel";
-import {
-  activeCards,
-  type CardRow,
-  roundRow,
-  setRoundState,
-  setTurnState,
-  turnByKey,
-} from "../store/rows.ts";
+import { activeCards, type CardRow, roundRow } from "../store/rows.ts";
 import type { LoopContext } from "./context.ts";
 import { record } from "./events.ts";
 import { headOf } from "./git.ts";
@@ -52,7 +45,7 @@ export class ReconcileLoop {
     throw new Error(`the loop did not settle within ${max} ticks`);
   }
 
-  private unsettled(card: CardRow): TickResult {
+  private async unsettled(card: CardRow): Promise<TickResult> {
     const nowMs = this.ctx.clock.now();
     const attempt = card.round === 0 ? 1 : card.round;
     const round = roundRow(this.ctx.store.q, `${card.id}:${card.stage}:${attempt}`);
@@ -64,23 +57,8 @@ export class ReconcileLoop {
       (round.lease_until ?? 0) > nowMs
     )
       return { acted: false, reason: "another loop owns the round" };
-    this.ctx.store.tx(() => {
-      // F1b2a has no recovery: the turn is uncertain and is surfaced, never adopted or re-run (C4, A11).
-      const key = `${card.id}:${card.stage}:${card.round === 0 ? 1 : card.round}:0:A`;
-      const turn = turnByKey(this.ctx.store.q, key);
-      if (turn !== null) {
-        setTurnState(this.ctx.store.q, turn.id, "uncertain");
-        setRoundState(this.ctx.store.q, turn.round_id, "uncertain");
-      }
-      this.ctx.store.q.run(
-        "update cards set state = 'blocked', blocked_reason = ?, updated_at_ms = ? where id = ?",
-        `card ${card.id} was running with no live turn`,
-        nowMs,
-        card.id,
-      );
-      record(this.ctx.store.q, card.id, ["decision.made", "card.state"], nowMs);
-    });
-    return { acted: true, reason: `card ${card.id} was running with no live turn` };
+    // The restart reconciliation: the turn this process did not spawn is recovered and adopted or re-run once.
+    return runTurn(this.ctx, card, this.live, attempt);
   }
 
   private async awaitCi(card: CardRow): Promise<TickResult> {
