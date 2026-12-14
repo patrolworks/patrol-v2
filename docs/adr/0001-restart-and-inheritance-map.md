@@ -677,3 +677,14 @@ only. Its strict-parse style, its version refusal and its fixture-driven tests s
 `packages/contract` (`@patrolworks/contract`); the deployable backend fields (`health`, `services`, `listen`,
 `database`, `lifecycle`) do not become extension fields. The telemetry envelope has **no source file at the pins**
 (the #56 finding): it is specified by ADR 0005 and the F7 design note, never by a `contract/module` file.
+
+## The A4b disposition (F2)
+
+The engine port lands in `platform` (`src/engine/port.ts`) with the fake and the shared contract in `testing`, the
+Docker adapter and the Apple skeleton; the reference extension is the local OCI layout under
+`test/support/reference-extension`, and the reference cycle lives in `orchestrator` (the engine never imports the
+contract). The Docker job is path-filtered (`ci-engine.yml`); the Apple suite is `workflow_dispatch` on a maintainer
+SHA, a dedicated runner/user/namespace, the self-test in the first 30 s and no prune (`docs/runbooks/apple-engine.md`).
+The predecessor rows (`contract/runtime/*`, `src/engine/*`, `test/engine/*`) keep the v1.1 (namespaces, secrets by env
+file); the newer behaviour wins per case. After two review rounds or 2x the estimate, the ADR amendment moves the
+remaining real-engine hardening (the Apple suite run, the layout promotion) to F3.

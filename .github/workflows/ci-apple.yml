@@ -1,0 +1,29 @@
+name: apple
+# The Apple suite is isolated and authorized: workflow_dispatch only, a SHA the maintainer names, a dedicated
+# runner label, the engine self-test in the first 30 s and no prune. It never runs on a pull request or a fork.
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: The 40-hex commit the maintainer authorized
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: apple-${{ inputs.sha }}
+  cancel-in-progress: false
+jobs:
+  apple:
+    runs-on: [self-hosted, macos, patrol-apple]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+      - name: engine self-test (first 30 s)
+        timeout-minutes: 1
+        run: container --version && container system status
+      - run: bun install --frozen-lockfile
+      - run: PATROL_APPLE=1 bun test test/engine/apple.test.ts

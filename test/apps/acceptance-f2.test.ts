@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { F2_STEPS, runF2Acceptance } from "../../scripts/acceptance-f2.ts";
 
-test("the A1a line is green and every other F2 matrix line is red (A1a)", async () => {
+test("the implemented F2 lines are green and the others are red (A1a + A4a/A4b)", async () => {
   expect(F2_STEPS.map((step) => step.id)).toEqual([
     "A1a",
     "A1b",
@@ -19,7 +19,7 @@ test("the A1a line is green and every other F2 matrix line is red (A1a)", async 
   expect(report.ok).toBe(false);
   expect(report.results).toHaveLength(F2_STEPS.length);
   for (const result of report.results) {
-    if (result.id === "A1a") {
+    if (["A1a", "A4a", "A4b"].includes(result.id)) {
       expect(result.green).toBe(true);
     } else {
       expect(result.green).toBe(false);
@@ -64,7 +64,7 @@ test("only the step with full evidence flips green (A0)", async () => {
   );
   expect(report.ok).toBe(false);
   for (const result of report.results) {
-    // A1a is green from its real check; the flip under test is A2's alone.
-    expect(result.green).toBe(result.id === "A1a" || result.id === "A2");
+    // A1a/A4a/A4b are green from their real checks; the flip under test is A2's alone.
+    expect(result.green).toBe(["A1a", "A4a", "A4b"].includes(result.id) || result.id === "A2");
   }
 });
