@@ -393,7 +393,11 @@ async function apiGet(deps: CliDeps, path: string): Promise<ApiReply> {
 }
 
 function cardLine(card: CardSummary): string {
-  return `${card.id} ${card.state} ${card.stage} r${card.round} ${neutralizeControlChars(card.title)}`;
+  const reason =
+    typeof card.blockedReason === "string"
+      ? ` (reason: ${neutralizeControlChars(card.blockedReason)})`
+      : "";
+  return `${card.id} ${card.state} ${card.stage} r${card.round} ${neutralizeControlChars(card.title)}${reason}`;
 }
 
 async function boardCommand(deps: CliDeps): Promise<number> {

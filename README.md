@@ -55,6 +55,11 @@ bun run patrol show <card>             # one card, read from the API: needs PATR
 daemon's port in `PATROL_API_PORT`, and they fail with a typed line (`api port not configured`, `api token missing`,
 `api unauthorized`) instead of guessing.
 
+When a blocked card has a stored reason, `/board` and `/cards/<id>` include it as `blockedReason` and the CLI
+prints it alongside the card. The API masks the bearer token, values from `$HOME/.config/patrol/secrets.env` and
+recognized credential formats before limiting the reason to 512 UTF-16 code units. If the secrets file cannot be
+read or parsed, a response containing reasons fails with HTTP 500. The CLI escapes terminal control characters.
+
 `bun run patrol serve` starts the API daemon on loopback. One variable is required and one is optional, and it
 refuses, rather than guessing, when either is invalid:
 

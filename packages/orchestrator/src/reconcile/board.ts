@@ -31,6 +31,7 @@ type CardQuery = {
   stage: string;
   round: number;
   updated_at_ms: number;
+  blocked_reason: string | null;
 };
 
 const summary = (row: CardQuery): CardSummary => {
@@ -44,6 +45,9 @@ const summary = (row: CardQuery): CardSummary => {
     stage: row.stage as Stage,
     round: row.round,
     updatedAtMs: row.updated_at_ms,
+    ...(row.state === "blocked" && row.blocked_reason !== null
+      ? { blockedReason: row.blocked_reason }
+      : {}),
   };
 };
 
@@ -57,14 +61,14 @@ export class StoreBoard implements BoardReader {
   async board(): Promise<readonly CardSummary[]> {
     return this.q
       .all<CardQuery>(
-        "select id, repo, title, state, stage, round, updated_at_ms from cards order by updated_at_ms desc, id asc",
+        "select id, repo, title, state, stage, round, updated_at_ms, blocked_reason from cards order by updated_at_ms desc, id asc",
       )
       .map(summary);
   }
 
   async show(id: string): Promise<CardSummary | null> {
     const row = this.q.get<CardQuery>(
-      "select id, repo, title, state, stage, round, updated_at_ms from cards where id = ?",
+      "select id, repo, title, state, stage, round, updated_at_ms, blocked_reason from cards where id = ?",
       id,
     );
     return row === null ? null : summary(row);
