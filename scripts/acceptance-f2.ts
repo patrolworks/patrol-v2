@@ -23,11 +23,13 @@ import {
   computePersonaDigest,
   DisabledRuntime,
   harnessFor,
+  improvementCards,
   loadPersonaBundle,
   loadRubric,
   openStore,
   problemsOfClass,
   readPersonaBundle,
+  recordOccurrence,
   recordProblem,
   rubricRules,
   runCard,
@@ -414,7 +416,48 @@ export const F2_STEPS: readonly F2Step[] = [
     expected: "the repeat produces exactly one stub card",
     negativeProof: "deliver twice: two cards fail the step (duplicate-delivery proof)",
     prerequisites: "A2 (the second occurrence triggers the card)",
-    check: () => red("red: no card queue exists (A3 not implemented)"),
+    check: async () => {
+      // The frozen line: the repeat produces exactly one stub card, and delivering it twice adds none.
+      const dir = mkdtempSync(join(tmpdir(), "patrol-a3-step-"));
+      const store = openStore(join(dir, "patrol.db"), { nowMs: 1 });
+      try {
+        const deliver = (replayKey: string) =>
+          store.tx(() =>
+            recordOccurrence(store.q, {
+              failure_class: "21",
+              card_id: "a3-demo",
+              sha: null,
+              source: "build-review",
+              replay_key: replayKey,
+              occurred_at: "2026-12-14T00:00:00.000Z",
+            }),
+          );
+        deliver("a3-demo:1");
+        const first = improvementCards(store.q).length;
+        deliver("a3-demo:2");
+        const afterRepeat = improvementCards(store.q).length;
+        deliver("a3-demo:2");
+        const afterReplay = improvementCards(store.q).length;
+        const card = improvementCards(store.q)[0] ?? null;
+        const ok = first === 0 && afterRepeat === 1 && afterReplay === 1 && card !== null;
+        const observed = `cards first=${first} repeat=${afterRepeat} replay=${afterReplay} ${JSON.stringify(card)}`;
+        const negative = "the same repeat delivered twice added no card (1, not 2)";
+        const reason = ok
+          ? "the repeat produced exactly one queued stub, and the second delivery added none"
+          : `red: cards ${first} -> ${afterRepeat} -> ${afterReplay}`;
+        return { ok, observed, negative, reason };
+      } catch (error) {
+        return {
+          ok: false,
+          observed: "",
+          negative: "",
+          reason: `red: the A3 demo failed (${String(error)})`,
+        };
+      } finally {
+        store.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
   },
   {
     id: "A4a",

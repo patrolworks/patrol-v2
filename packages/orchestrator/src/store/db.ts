@@ -131,6 +131,21 @@ create table problems (
 create index problems_by_class on problems (failure_class, id);
 `,
   },
+  {
+    version: 4,
+    name: "0004_improvement_cards",
+    sql: `
+create table improvement_cards (
+  id text primary key,
+  failure_class text not null,
+  first_problem_id text not null,
+  status text not null check (status in ('queued')),
+  created_at_ms integer not null
+);
+create unique index improvement_cards_one_queued_per_class
+  on improvement_cards (failure_class) where status = 'queued';
+`,
+  },
 ];
 
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>

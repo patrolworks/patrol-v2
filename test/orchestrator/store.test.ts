@@ -22,6 +22,7 @@ test("open secures the paths, migrates once and sets the declared pragmas", () =
       { version: 1 },
       { version: 2 },
       { version: 3 },
+      { version: 4 },
     ]);
     store.close();
     const again = openStore(path, { nowMs: 2000 });
@@ -29,6 +30,7 @@ test("open secures the paths, migrates once and sets the declared pragmas", () =
       { version: 1 },
       { version: 2 },
       { version: 3 },
+      { version: 4 },
     ]);
     again.close();
   } finally {
