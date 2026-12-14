@@ -1,11 +1,20 @@
 import { expect, test } from "bun:test";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildRunWiring, computePersonaDigest } from "@patrolworks/orchestrator";
 import { systemClock } from "@patrolworks/platform";
 
 const PERSONA = join(import.meta.dir, "../../content/personas/developer");
+const RUBRIC = join(import.meta.dir, "../../content/rubrics/review");
 
 test("the composition root selects the real runtime only when the harness is configured (#59)", async () => {
   const home = mkdtempSync(join(tmpdir(), "patrol-wiring-"));
@@ -14,6 +23,7 @@ test("the composition root selects the real runtime only when the harness is con
       home,
       repo: home,
       personaDir: PERSONA,
+      rubricDir: RUBRIC,
       clock: systemClock,
       workRootDir: join(home, "w"),
     };
@@ -36,6 +46,53 @@ test("the composition root selects the real runtime only when the harness is con
     });
     expect(ready).toMatchObject({ kind: "ready", mode: "local-trusted" });
     if (ready.kind === "ready") expect(ready.harness.name).toBe("claude");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a rubric digest mismatch is refused before the mode, with zero effect (R)", async () => {
+  const home = mkdtempSync(join(tmpdir(), "patrol-wiring-rubric-"));
+  try {
+    const dir = join(home, "rubric");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "rubric.json"),
+      readFileSync(join(RUBRIC, "rubric.json"), "utf8").replace(
+        "the code does what the plan says",
+        "the code does what the plans says",
+      ),
+    );
+    const workRootDir = join(home, "w");
+    const refused = await buildRunWiring({
+      home,
+      repo: home,
+      personaDir: PERSONA,
+      rubricDir: dir,
+      clock: systemClock,
+      workRootDir,
+      env: {},
+    });
+    expect(refused).toMatchObject({ kind: "refused", reason: "rubric digest-mismatch" });
+    expect(existsSync(workRootDir)).toBe(false);
+    // The verified content rubric is ready, and the ready wiring carries it whole, not only its keys.
+    const ready = await buildRunWiring({
+      home,
+      repo: home,
+      personaDir: PERSONA,
+      rubricDir: RUBRIC,
+      clock: systemClock,
+      workRootDir,
+      env: {},
+    });
+    if (ready.kind !== "ready") throw new Error(`the wiring is ${ready.kind}`);
+    expect(Object.keys(ready.rubric.document.categories).sort()).toEqual([
+      "correctness",
+      "safety",
+      "scope",
+      "tests",
+    ]);
+    expect(ready.rubric.digest).toMatch(/^[0-9a-f]{64}$/);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -64,6 +121,7 @@ test("the run loads the persona text through the agents map, never a hardcoded p
       home,
       repo: home,
       personaDir: dir,
+      rubricDir: RUBRIC,
       clock: systemClock,
       workRootDir: join(home, "w"),
       env: { claudeBinary: process.execPath, claudeTokenFile: tokenFile },

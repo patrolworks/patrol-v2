@@ -11,6 +11,7 @@ import {
   type ReviewRules,
   type ScoreResult,
   type Stage,
+  scoreOfFindings,
   sha256Hex,
   type TaskEnvelope,
 } from "./contracts.ts";
@@ -333,6 +334,92 @@ test("a four with a finding is normalized to three", async () => {
   const result = parseResult(raw({ findings: both }), scoreTask(), SCORE_RULES) as ScoreResult;
   expect(result.categories.scope?.score).toBe(3);
   expect(result.categories.tests?.score).toBe(3);
+});
+
+test("the scale is the worst finding: a major caps at two and a blocking at one", async () => {
+  const categories = {
+    tests: { score: 4, evidence: "t.py:1" },
+    scope: { score: 4, evidence: "diff" },
+  };
+  const major = parseResult(
+    raw({
+      categories,
+      findings: [{ severity: "major", category: "tests", summary: "no negative case" }],
+    }),
+    scoreTask(),
+    SCORE_RULES,
+  ) as ScoreResult;
+  expect(major.categories.tests?.score).toBe(2);
+  const blocking = parseResult(
+    raw({
+      categories,
+      findings: [
+        {
+          severity: "blocking",
+          category: "scope",
+          summary: "touches the whole tree",
+          location: "src/a.ts:1",
+        },
+      ],
+    }),
+    scoreTask(),
+    SCORE_RULES,
+  ) as ScoreResult;
+  expect(blocking.categories.scope?.score).toBe(1);
+});
+
+test("scoreOfFindings is the scale, with no finding at four and the worst at one", () => {
+  expect(scoreOfFindings([], "tests")).toBe(4);
+  expect(
+    scoreOfFindings(
+      [{ severity: "minor", category: "tests", summary: "x", location: null }],
+      "tests",
+    ),
+  ).toBe(3);
+  expect(
+    scoreOfFindings(
+      [{ severity: "major", category: "tests", summary: "x", location: null }],
+      "tests",
+    ),
+  ).toBe(2);
+  expect(
+    scoreOfFindings(
+      [
+        { severity: "minor", category: "tests", summary: "x", location: null },
+        { severity: "blocking", category: "tests", summary: "y", location: "a.ts:1" },
+      ],
+      "tests",
+    ),
+  ).toBe(1);
+  expect(
+    scoreOfFindings(
+      [{ severity: "blocking", category: "scope", summary: "y", location: "a.ts:1" }],
+      "tests",
+    ),
+  ).toBe(4);
+});
+
+test("a declared zero stays zero: the missing artifact is the reviewer's declaration", async () => {
+  const categories = {
+    tests: { score: 0, evidence: "no test file exists" },
+    scope: { score: 4, evidence: "diff" },
+  };
+  const result = parseResult(
+    raw({
+      categories,
+      findings: [
+        {
+          severity: "blocking",
+          category: "tests",
+          summary: "the test file is missing",
+          location: "tests/",
+        },
+      ],
+    }),
+    scoreTask(),
+    SCORE_RULES,
+  ) as ScoreResult;
+  expect(result.categories.tests?.score).toBe(0);
 });
 
 test("a three without a finding is accepted as it is", async () => {

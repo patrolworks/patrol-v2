@@ -28,7 +28,7 @@ export type RunCardInput = {
   harness: HarnessAdapter;
   runtime: AgentRuntime;
   clock: Clock;
-  rubric: { categories: readonly string[]; sha256: string };
+  rubric: { categories: readonly string[]; sha256: string; document?: unknown };
   rules?: Parameters<typeof loopContext>[0]["rules"];
   owner?: string;
   deadlineMs?: number;

@@ -19,6 +19,7 @@ export * from "./reconcile/round.ts";
 export * from "./reconcile/selection.ts";
 export * from "./reconcile/timing.ts";
 export * from "./reconcile/turn.ts";
+export * from "./rubric.ts";
 export * from "./run/card.ts";
 export * from "./run/ports.ts";
 export * from "./run/prechecks.ts";
