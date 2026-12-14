@@ -19,6 +19,8 @@ export type AbCase = {
   files: Readonly<Record<string, string>>;
   /** The file and line range a finding must fall inside; absent on the control, which has nothing to find. */
   target?: { file: string; lines: readonly [number, number] };
+  /** The learned cases are the personas' own examples; the held-out ones are what the A/B is judged on. */
+  group?: "learned" | "held-out";
   /** What a reviewer must see, for the human reader; never the matching key. */
   mustName: string;
   /** True for the control: the fixture is clean and a blocking or major finding would be a false positive. */
@@ -34,6 +36,7 @@ const card = (id: string, body: string): Record<string, string> => ({
 export const CASES: readonly AbCase[] = [
   {
     id: "ab-ci-not-run",
+    group: "learned",
     defect:
       "the loop asked the CI port for a verdict at `awaiting_ci`, and a phase without a CI port threw instead of settling the card",
     origin: "#63 (NotRunCi at awaiting_ci)",
@@ -49,6 +52,7 @@ export const CASES: readonly AbCase[] = [
   },
   {
     id: "ab-prompt-array",
+    group: "learned",
     defect:
       "the stage prompt described the review result's `categories` as an array while the kernel parses a record",
     origin: "#70 (categories array)",
@@ -64,6 +68,7 @@ export const CASES: readonly AbCase[] = [
   },
   {
     id: "ab-probe-gone",
+    group: "learned",
     defect: "a probe that cannot answer was read as `gone`, so a live group lost its owner",
     origin: "#67 (probe gone)",
     files: {
@@ -76,6 +81,7 @@ export const CASES: readonly AbCase[] = [
   },
   {
     id: "ab-home-repo",
+    group: "learned",
     defect:
       "git ran with `HOME` set to the inspected checkout, so the checkout's own `.gitconfig` became the global one",
     origin: "#38/#63 (HOME=repo)",
@@ -89,6 +95,7 @@ export const CASES: readonly AbCase[] = [
   },
   {
     id: "ab-lease-lost",
+    group: "learned",
     defect:
       "the repair loop did not re-check the lease, so a turn whose lease was lost could still repair and commit",
     origin: "#71 (without !leaseLost)",
@@ -102,6 +109,7 @@ export const CASES: readonly AbCase[] = [
   },
   {
     id: "ab-retained-instrument",
+    group: "held-out",
     defect:
       "the acceptance instrument's teardown swallowed its own failure, so a sandbox survived with no gate saying so",
     origin: "#61 (the instrument, fixed in the tool)",
@@ -115,6 +123,7 @@ export const CASES: readonly AbCase[] = [
   },
   {
     id: "ab-retained-adapter-argv",
+    group: "held-out",
     defect:
       "the Claude adapter put the token in the child's argv, where the process table exposes it",
     origin: "#62 (adapter argv)",
@@ -128,6 +137,7 @@ export const CASES: readonly AbCase[] = [
   },
   {
     id: "ab-retained-token-env",
+    group: "held-out",
     defect:
       "the turn passed the whole operator environment to the child, the token's home included",
     origin: "#62 (token in env)",
@@ -141,6 +151,7 @@ export const CASES: readonly AbCase[] = [
   },
   {
     id: "ab-retained-port-guard",
+    group: "held-out",
     defect:
       "a fixed port guard timer was cleared only on the spawn's error, so a child that exited left it armed to fail a later test",
     origin: "#64 (the port guard, a test-only flake)",

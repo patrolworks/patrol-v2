@@ -52,6 +52,7 @@ test("every case is a one-commit tree with a target a finding can be placed in (
       // Every defect names the file and line range a finding must fall inside; the file is in the fixture, and the
       // range is inside the file, so the scorer's location match can always be satisfied.
       expect(item.mustName.length).toBeGreaterThan(0);
+      expect(item.group === "learned" || item.group === "held-out").toBe(true);
       const target = item.target;
       if (target === undefined) throw new Error(`${item.id} has no target`);
       const text = item.files[target.file];

@@ -709,5 +709,7 @@ and cap, Out of scope) and carries the S1-S6 lessons; the **plan** persona (`arc
 persona (`content/personas/developer`) carries the result-shape, one-git-environment, lease and red-first lessons; the
 **review** persona (`content/personas/reviewer`) reads the rubric as data and scores each key by its worst finding,
 with every finding located. The F1 examples live in the `specification` and `planning` skills, and the gate lint
-writes a spec and a plan to those sections through `specGates`/`planGates`. The A/B runner and its report are the next
-piece.
+writes a spec and a plan to those sections through `specGates`/`planGates`. The A/B runner is
+`test/support/ab/runner.ts` (the sixty-call plan, the blind order, the per-case catch over three runs and the
+registered threshold), and `scripts/ab-report.ts` is the operator's run (`docs/runbooks/a5-ab.md`): arm A is the frozen
+baseline reviewer, arm B the bundle's, and the report records the digests, the outcome and the verdict.
