@@ -28,13 +28,14 @@ PATROL_CLAUDE_BIN=/absolute/claude PATROL_CLAUDE_TOKEN_FILE=/absolute/token \
 - Each case is a one-commit repository; each call is one sandbox with `.patrol/task.json`, the inputs and the whole
   rubric, as the loop stages them. The turn's answer is `.patrol/result.json`; the token usage is the CLI's
   `--output-format json` line, captured by the script.
-- The report names both arm digests, every case outcome, the threshold and the verdict. `diagnostics` lists one entry
-  per invalid call in either arm — its label, case, typed cause code, a safe one-line message, and the UTF-8 size and
-  sha256 of the captured answer (null when nothing arrived). The cause is `missing-or-empty` for an absent or blank
-  result, `leak` for a leaked free text, or the kernel parser's own code (`size`, `syntax`, `schema`, `identity`,
-  `inputs`) with its message; `unknown-case` and `unknown` cover the rest. Parser messages are flattened to one line,
-  secrets are masked by the family policy and machine paths are replaced with `[path]` before they enter the report,
-  and the raw answer is never copied into it. The report holds no machine path and no secret.
+- The report names both arm digests, every case outcome, the threshold and the verdict, and `instrument` records what
+  wrote it: the repository commit (`head`), the package `version` and the UTC time of the run (`at`). `diagnostics`
+  lists one entry per invalid call in either arm — its label, case, typed cause code, a safe one-line message, and the
+  UTF-8 size and sha256 of the captured answer (null when nothing arrived). The cause is `missing-or-empty` for an
+  absent or blank result, `leak` for a leaked free text, or the kernel parser's own code (`size`, `syntax`, `schema`,
+  `identity`, `inputs`) with its message; `unknown-case` and `unknown` cover the rest. Parser messages are flattened to
+  one line, secrets are masked by the family policy and machine paths are replaced with `[path]` before they enter the
+  report, and the raw answer is never copied into it. The report holds no machine path and no secret.
 
 ## The pre-flight (before any call)
 

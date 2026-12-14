@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   abReport,
   captureAnswer,
+  instrumentOf,
   reviewTask,
   STAGED_INPUTS,
   spawnTurn,
@@ -118,4 +119,17 @@ test("an unreadable result file is captured as missing, never thrown (#A5 diag)"
   expect(missing).toEqual({ answer: "", missing: true });
   const present = await captureAnswer(async () => new TextEncoder().encode("{}\n"));
   expect(present).toEqual({ answer: "{}\n", missing: false });
+});
+
+test("the instrument metadata names the repository commit, the version and the run's UTC time (#A5)", () => {
+  const fixed = instrumentOf(undefined, () => new Date("2026-12-15T12:00:00.000Z"));
+  expect(fixed.head).toMatch(/^[0-9a-f]{40}$/);
+  expect(fixed.version).toMatch(/^\d+\.\d+\.\d+/);
+  expect(fixed.at).toBe("2026-12-15T12:00:00.000Z");
+  const bare = mkdtempSync(join(tmpdir(), "patrol-ab-instrument-"));
+  try {
+    expect(instrumentOf(bare)).toMatchObject({ head: null, version: "" });
+  } finally {
+    rmSync(bare, { recursive: true, force: true });
+  }
 });

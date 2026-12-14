@@ -396,3 +396,22 @@ test("the report lists a typed diagnostic for every invalid call, in both arms (
   expect(published).not.toContain("/srv/machine");
   expect(published).not.toContain("reviewed");
 });
+
+test("the report carries the instrument metadata it was given, and an empty one by default (#A5)", () => {
+  const decision = decisionCases(CASES);
+  const instrument = { head: "e".repeat(40), version: "0.0.0", at: "2026-12-15T12:00:00.000Z" };
+  const result = report(
+    decision,
+    ARMS,
+    [],
+    RULES,
+    THRESHOLD,
+    RUNS,
+    "note",
+    [],
+    "haiku",
+    instrument,
+  );
+  expect(result.instrument).toEqual(instrument);
+  expect(report(decision, ARMS, [], RULES).instrument).toEqual({ head: null, version: "", at: "" });
+});

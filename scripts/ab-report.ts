@@ -36,6 +36,7 @@ import {
   type AbReport,
   type Arm,
   decisionCases,
+  type Instrument,
   plan,
   preflight,
   RUNS,
@@ -126,6 +127,31 @@ const withUsage = (adapter: HarnessAdapter, model: string): HarnessAdapter => ({
     return { argv: [...command.argv, "--output-format", "json"], env: command.env };
   },
 });
+
+/**
+ * The provenance the report records: the repository commit and package version the instrument runs from, and the UTC
+ * time of the run. A directory that is not a git checkout keeps `head: null`; a missing package.json keeps the
+ * version empty; the report is still written with what was proven.
+ */
+export function instrumentOf(repo: string = ROOT, now: () => Date = () => new Date()): Instrument {
+  let head: string | null = null;
+  const rev = spawnSync("git", ["-C", repo, "rev-parse", "HEAD"], {
+    encoding: "utf8",
+    env: checkoutGitEnv(process.env.HOME ?? ""),
+  });
+  const sha = (rev.stdout ?? "").trim();
+  if (rev.status === 0 && /^[0-9a-f]{40}$/.test(sha)) head = sha;
+  let version = "";
+  try {
+    const pkg = JSON.parse(readFileSync(join(repo, "package.json"), "utf8")) as {
+      version?: unknown;
+    };
+    if (typeof pkg.version === "string") version = pkg.version;
+  } catch {
+    // No package.json: the commit and the time still name the run.
+  }
+  return { head, version, at: now().toISOString() };
+}
 
 /**
  * Reads the call's result file. An absent or unreadable result is carried as a missing answer, never thrown, so the
@@ -377,7 +403,18 @@ export async function abReport(options: AbOptions): Promise<AbRun> {
         await runtime.destroy(sandbox);
       }
     });
-    const result = report(cases, arms, records, rules, THRESHOLD, RUNS, note, memory, model);
+    const result = report(
+      cases,
+      arms,
+      records,
+      rules,
+      THRESHOLD,
+      RUNS,
+      note,
+      memory,
+      model,
+      instrumentOf(),
+    );
     writeFileSync(options.out, `${JSON.stringify(result, null, 2)}\n`);
     return { report: result, out: options.out };
   } finally {
