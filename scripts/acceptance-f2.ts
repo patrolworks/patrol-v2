@@ -49,7 +49,12 @@ import {
   StoreBoard,
   verifyPersonaBundle,
 } from "@patrolworks/orchestrator";
-import { ensureApiToken, run as runCli } from "@patrolworks/patrol";
+import {
+  createApiServer,
+  ensureApiToken,
+  neutralizeControlChars,
+  run as runCli,
+} from "@patrolworks/patrol";
 import {
   checkoutGitEnv,
   RealProcessPort,
@@ -806,12 +811,69 @@ export const F2_STEPS: readonly F2Step[] = [
           return fail("red: #48 — the all-exiting group signalled more than once");
         items.push("#48 all-exiting quiet");
 
+        // 7. #48 part 2 — a blocked card's reason is redacted and bounded before it leaves the API, a card that is not
+        // blocked carries no reason, and a secret source that fails closes the route instead of serving it raw.
+        const token = "a".repeat(64);
+        const secret = "sk-hidden-value";
+        const longReason = `Bearer ${token} ${secret} ${"x".repeat(600)}`;
+        const blockedCard = {
+          id: "a6-blocked",
+          repo: "/repo",
+          title: "blocked",
+          state: "blocked" as const,
+          stage: "build" as const,
+          round: 1,
+          updatedAtMs: 1000,
+          blockedReason: longReason,
+        };
+        const { blockedReason: _dropped, ...openBase } = blockedCard;
+        const openCard = { ...openBase, id: "a6-open", state: "ready" as const };
+        const board = {
+          board: async () => [blockedCard, openCard],
+          show: async () => null,
+          eventsSince: async () => [],
+        };
+        const handle = await createApiServer({
+          token,
+          board,
+          reasonSecrets: { read: async () => ({ kind: "values" as const, values: [secret] }) },
+        });
+        const answer = await fetch(`http://127.0.0.1:${handle.port}/board`, {
+          headers: { Host: `127.0.0.1:${handle.port}`, Authorization: `Bearer ${token}` },
+        });
+        await handle.stop();
+        const body = (await answer.json()) as { cards: { id: string; blockedReason?: string }[] };
+        const projected = body.cards.find((card) => card.id === "a6-blocked")?.blockedReason ?? "";
+        const open = body.cards.find((card) => card.id === "a6-open");
+        if (answer.status !== 200) return fail(`red: #48 — the board answered ${answer.status}`);
+        if (projected.includes(token) || projected.includes(secret))
+          return fail("red: #48 — the blocked reason reached the operator unredacted");
+        if (projected.length > 512) return fail("red: #48 — the blocked reason was not bounded");
+        if (open === undefined || open.blockedReason !== undefined)
+          return fail("red: #48 — a card that is not blocked carries a reason");
+        // The fail-closed half: a secret source that cannot be read closes the route rather than serving the reason raw.
+        const failing = await createApiServer({
+          token,
+          board,
+          reasonSecrets: { read: async () => ({ kind: "failure" as const, reason: "unreadable" }) },
+        });
+        const closed = await fetch(`http://127.0.0.1:${failing.port}/board`, {
+          headers: { Host: `127.0.0.1:${failing.port}`, Authorization: `Bearer ${token}` },
+        });
+        await failing.stop();
+        if (closed.status === 200)
+          return fail("red: #48 — an unreadable secret source still served the blocked reason");
+        // And the CLI escapes what a terminal would execute.
+        if (neutralizeControlChars("a\u001b[31mb") !== "a\\x1b[31mb")
+          return fail("red: #48 — the CLI does not escape control characters");
+        items.push("#48 part 2 redacted, bounded, projected and fail-closed");
+
         return {
           ok: true,
           observed: items.join("; "),
           negative:
-            "each item's own negative was exercised: a namespace import refused, a relative harness import absent, a teardown with a leftover gated and with none silent, a second ensure with no temp, an EPERM group with no refusal",
-          reason: `green: ${items.length} debt items checked in process (part 2 of #48 lands with #104)`,
+            "each item's own negative was exercised: a namespace import refused, a relative harness import absent, a teardown with a leftover gated and with none silent, a second ensure with no temp, an EPERM group with no refusal, a blocked reason redacted and capped at 512 with no reason on an unblocked card and a closed route when the secret source fails",
+          reason: `green: ${items.length} debt items checked in process, over the real API and CLI`,
         };
       } catch (error) {
         return fail(`red: the A6 demo failed (${String(error)})`);
