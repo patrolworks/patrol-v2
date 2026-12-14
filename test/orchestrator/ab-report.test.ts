@@ -8,6 +8,7 @@ import {
   STAGED_INPUTS,
   spawnTurn,
   usageOf,
+  withModel,
 } from "../../scripts/ab-report.ts";
 import { CASES } from "../support/ab/cases.ts";
 import type { Arm } from "../support/ab/runner.ts";
@@ -99,4 +100,12 @@ test("the turn spawn captures the CLI's usage line and its own private HOME, end
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("both arms get the one measured model in their command, and the report records it (#A5)", () => {
+  const base = { argv: ["/bin/claude", "-p", "the prompt"], env: { A: "1" } };
+  const haiku = withModel(base, "haiku");
+  expect(haiku.argv).toEqual(["/bin/claude", "-p", "the prompt", "--model", "haiku"]);
+  expect(haiku.env).toEqual({ A: "1" });
+  expect(withModel(base, " ")).toEqual(base);
 });

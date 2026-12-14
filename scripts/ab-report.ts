@@ -35,6 +35,7 @@ import { type AbCase, CASES } from "../test/support/ab/cases.ts";
 import {
   type AbReport,
   type Arm,
+  decisionCases,
   plan,
   RUNS,
   report,
@@ -52,6 +53,10 @@ export type AbOptions = {
   binary: string | undefined;
   tokenFile: string | undefined;
   out: string;
+  /** The promotion decision's set (the four held-out cases and the control); otherwise the full ten. */
+  heldOut?: boolean;
+  /** The model both arms run on (`--model`); the threshold holds for the measured model, recorded with it. */
+  model?: string;
 };
 
 export type AbRun = { refusal: string } | { report: AbReport; out: string };
@@ -105,12 +110,18 @@ export function usageOf(log: string): number {
   return tokens;
 }
 
-/** The adapter's command with the CLI's JSON envelope, so the turn log carries the usage the report records. */
-const withUsage = (adapter: HarnessAdapter): HarnessAdapter => ({
+/** The model both arms share, added to the command when one is named; never different per arm. */
+export function withModel(command: HarnessCommand, model: string): HarnessCommand {
+  if (model.trim() === "") return command;
+  return { argv: [...command.argv, "--model", model], env: command.env };
+}
+
+/** The adapter's command with the model and the CLI's JSON envelope, so the report has the usage it records. */
+const withUsage = (adapter: HarnessAdapter, model: string): HarnessAdapter => ({
   name: `${adapter.name}-ab`,
   version: () => adapter.version(),
   command: async (task): Promise<HarnessCommand> => {
-    const command = await adapter.command(task);
+    const command = withModel(await adapter.command(task), model);
     return { argv: [...command.argv, "--output-format", "json"], env: command.env };
   },
 });
@@ -229,6 +240,7 @@ export async function abReport(options: AbOptions): Promise<AbRun> {
   if (rubric.kind !== "ok")
     return { refusal: `the review rubric is ${rubric.kind}; no call was made` };
   const rules = rubricRules(rubric.rubric);
+  const model = options.model?.trim() ?? "";
   const armText = (path: string): string => readFileSync(path, "utf8");
   const baseline = armText(BASELINE);
   const candidate = armText(CANDIDATE);
@@ -248,6 +260,14 @@ export async function abReport(options: AbOptions): Promise<AbRun> {
       text: candidate,
     },
   ];
+  // The lead's decision (15/12): the promotion uses the held-out four and the control — thirty calls — and the
+  // learned five are memory, out of the decision and recorded as such.
+  const cases = options.heldOut === true ? decisionCases(CASES) : CASES;
+  const memory = CASES.filter((item) => !cases.includes(item)).map((item) => item.id);
+  const note =
+    options.heldOut === true
+      ? "lead decision (15/12): the promotion uses the four held-out cases and the clean control (30 calls); the learned five measure memory and are out of the decision"
+      : "the full harness: ten cases x two arms x three runs (60 calls)";
   const home = mkdtempSync(join(tmpdir(), "patrol-ab-home-"));
   const workRoot = mkdtempSync(join(tmpdir(), "patrol-ab-work-"));
   const repos: {
@@ -258,7 +278,7 @@ export async function abReport(options: AbOptions): Promise<AbRun> {
     harnesses: Map<string, HarnessAdapter>;
   }[] = [];
   try {
-    for (const item of CASES) {
+    for (const item of cases) {
       const built = caseRepo(item, home);
       recordOptIn(home, built.repo, built.root);
       const runtimes = new Map<string, LocalWorktree>();
@@ -271,6 +291,7 @@ export async function abReport(options: AbOptions): Promise<AbRun> {
             persona: { name: arm.name, text: arm.text, digest: `sha256:${arm.digest}` },
             clock: systemClock,
           }),
+          model,
         );
         harnesses.set(arm.label, harness);
         runtimes.set(
@@ -290,7 +311,7 @@ export async function abReport(options: AbOptions): Promise<AbRun> {
       repos.push({ item, repo: built.repo, base: built.base, runtimes, harnesses });
     }
     const byId = new Map(repos.map((entry) => [entry.item.id, entry]));
-    const records = await run(plan(CASES, arms), arms, async (call, arm) => {
+    const records = await run(plan(cases, arms), arms, async (call, arm) => {
       const entry = byId.get(call.caseId);
       const runtime = entry?.runtimes.get(arm.label);
       const harness = entry?.harnesses.get(arm.label);
@@ -333,7 +354,7 @@ export async function abReport(options: AbOptions): Promise<AbRun> {
         await runtime.destroy(sandbox);
       }
     });
-    const result = report(CASES, arms, records, rules, THRESHOLD, RUNS);
+    const result = report(cases, arms, records, rules, THRESHOLD, RUNS, note, memory, model);
     writeFileSync(options.out, `${JSON.stringify(result, null, 2)}\n`);
     return { report: result, out: options.out };
   } finally {
@@ -346,9 +367,11 @@ export async function abReport(options: AbOptions): Promise<AbRun> {
 if (import.meta.main) {
   const outAt = process.argv.indexOf("--out");
   const out = outAt === -1 ? "" : (process.argv[outAt + 1] ?? "");
+  const modelAt = process.argv.indexOf("--model");
+  const model = modelAt === -1 ? "" : (process.argv[modelAt + 1] ?? "");
   if (out === "") {
     process.stderr.write(
-      "usage: PATROL_CLAUDE_BIN=... PATROL_CLAUDE_TOKEN_FILE=... bun scripts/ab-report.ts --out report.json\n",
+      "usage: PATROL_CLAUDE_BIN=... PATROL_CLAUDE_TOKEN_FILE=... bun scripts/ab-report.ts [--held-out] [--model haiku] --out report.json\n",
     );
     process.exit(2);
   }
@@ -356,12 +379,14 @@ if (import.meta.main) {
     binary: process.env.PATROL_CLAUDE_BIN,
     tokenFile: process.env.PATROL_CLAUDE_TOKEN_FILE,
     out,
+    heldOut: process.argv.includes("--held-out"),
+    model,
   });
   if ("refusal" in result) {
     process.stderr.write(`${result.refusal}\n`);
     process.exit(2);
   }
   process.stdout.write(
-    `${result.report.verdict}: ${result.report.reason} (${result.report.calls} calls)\n`,
+    `${result.report.verdict}: ${result.report.reason} (${result.report.calls} calls, model ${result.report.model || "default"})\n`,
   );
 }

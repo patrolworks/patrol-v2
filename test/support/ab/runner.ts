@@ -9,7 +9,7 @@
  */
 import type { ReviewRules, TaskEnvelope } from "@patrolworks/kernel";
 import type { AbCase } from "./cases.ts";
-import { CALL_BUDGET, type CallRecord, type Scored, score } from "./scorer.ts";
+import { type CallRecord, type Scored, score } from "./scorer.ts";
 
 /** One arm: the opaque label and the reviewer persona the harness runs. */
 export type Arm = { label: string; name: string; digest: string; text: string };
@@ -21,8 +21,16 @@ export type CallResult = { answer: string; task: TaskEnvelope; tokens: number };
 /** The one port: the operator's harness in the report run, a fake in the tests. */
 export type CallPort = (call: PlannedCall, arm: Arm) => Promise<CallResult>;
 
-/** Three runs per cell, two arms, ten cases: the sixty calls the line budgets. */
+/** Three runs per cell, two arms: the full harness is ten cases, the decision is five (see `decisionCases`). */
 export const RUNS = 3;
+
+/**
+ * The promotion decision's case set (lead decision, 15/12): the four held-out cases and the clean control. The
+ * learned five are the personas' own examples — memory, not evidence — and stay out of the decision.
+ */
+export function decisionCases(cases: readonly AbCase[]): AbCase[] {
+  return cases.filter((item) => item.control === true || item.group === "held-out");
+}
 
 /** The plan: every case, both arms, three runs, round-robin so a drift in the harness cannot favour one arm. */
 export function plan(cases: readonly AbCase[], arms: readonly Arm[], runs = RUNS): PlannedCall[] {
@@ -90,6 +98,12 @@ export type ArmReport = {
 
 export type AbReport = {
   cases: readonly string[];
+  /** The learned cases left out of the decision: memory, recorded so the report says what it did not measure. */
+  memory: readonly string[];
+  /** The decision the lead registered, recorded in the report it governs. */
+  note: string;
+  /** The model both arms ran on: the registered threshold holds for the measured model, never another. */
+  model: string;
   runs: number;
   calls: number;
   arms: readonly ArmReport[];
@@ -116,6 +130,9 @@ export function report(
   rules: ReviewRules,
   threshold: Threshold = THRESHOLD,
   runs = RUNS,
+  note = "",
+  memory: readonly string[] = [],
+  model = "",
 ): AbReport {
   const scored: Scored = score(cases, records, rules);
   const outcomes: CaseOutcome[] = [];
@@ -163,6 +180,9 @@ export function report(
   if (invalid !== undefined)
     return {
       cases: cases.map((item) => item.id),
+      memory,
+      note,
+      model,
       runs,
       calls: records.length,
       arms: armReports,
@@ -175,6 +195,9 @@ export function report(
   if (a === undefined || b === undefined)
     return {
       cases: cases.map((item) => item.id),
+      memory,
+      note,
+      model,
       runs,
       calls: records.length,
       arms: armReports,
@@ -189,6 +212,9 @@ export function report(
   const tokens = armReports.reduce((sum, arm) => sum + arm.tokens, 0);
   const fail = (reason: string): AbReport => ({
     cases: cases.map((item) => item.id),
+    memory,
+    note,
+    model,
     runs,
     calls: records.length,
     arms: armReports,
@@ -208,10 +234,14 @@ export function report(
   if (noise(b) > noise(a)) return fail(`B made ${noise(b)} false positives and A ${noise(a)}`);
   if (tokens > threshold.tokenCap)
     return fail(`the pass spent ${tokens} tokens, above the cap of ${threshold.tokenCap}`);
-  if (records.length !== CALL_BUDGET)
-    return fail(`the pass made ${records.length} calls, not ${CALL_BUDGET}`);
+  const expected = cases.length * arms.length * runs;
+  if (records.length !== expected)
+    return fail(`the pass made ${records.length} calls, not ${expected} (cases x arms x runs)`);
   return {
     cases: cases.map((item) => item.id),
+    memory,
+    note,
+    model,
     runs,
     calls: records.length,
     arms: armReports,

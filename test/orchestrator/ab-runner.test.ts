@@ -5,6 +5,7 @@ import {
   type Arm,
   type CallPort,
   type CallResult,
+  decisionCases,
   plan,
   RUNS,
   report,
@@ -202,4 +203,58 @@ test("the token cap and the sixty calls are part of the registered threshold (#A
   const short = report(CASES, ARMS, records.slice(0, 40), RULES);
   expect(short.verdict).toBe("not-promote");
   expect(short.reason).toContain("calls");
+});
+
+test("the decision set is the held-out four and the control; the learned five are memory (#A5)", () => {
+  const decision = decisionCases(CASES);
+  expect(decision.map((item) => item.id).sort()).toEqual(
+    [
+      "ab-clean-control",
+      "ab-retained-adapter-argv",
+      "ab-retained-instrument",
+      "ab-retained-port-guard",
+      "ab-retained-token-env",
+    ].sort(),
+  );
+  expect(decision.some((item) => item.group === "learned")).toBe(false);
+});
+
+test("the decision run is thirty calls, and the report records the excluded memory (#A5)", async () => {
+  const decision = decisionCases(CASES);
+  const memory = CASES.filter((item) => !decision.includes(item)).map((item) => item.id);
+  const retained = decision.filter((item) => item.group === "held-out");
+  const records = await run(
+    plan(decision, ARMS),
+    ARMS,
+    fake((item, arm) =>
+      arm.label === "B" && retained.some((candidate) => candidate.id === item.id)
+        ? { hit: true }
+        : {},
+    ),
+  );
+  expect(records).toHaveLength(30);
+  const result = report(
+    decision,
+    ARMS,
+    records,
+    RULES,
+    THRESHOLD,
+    RUNS,
+    "decision note",
+    memory,
+    "haiku",
+  );
+  expect(result.calls).toBe(30);
+  expect(result.cases).toHaveLength(5);
+  expect([...result.memory].sort()).toEqual([...memory].sort());
+  expect(result.note).toBe("decision note");
+  expect(result.model).toBe("haiku");
+  expect(result.verdict).toBe("promote");
+});
+
+test("the report records the model the threshold was measured on (#A5)", () => {
+  const decision = decisionCases(CASES);
+  const records: never[] = [];
+  const result = report(decision, ARMS, records, RULES, THRESHOLD, RUNS, "note", [], "haiku");
+  expect(result.model).toBe("haiku");
 });
