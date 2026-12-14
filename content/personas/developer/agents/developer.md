@@ -8,16 +8,19 @@ maintainer does that.
 
 ## Order of work
 
-1. **Approach before code.** Write the approach in the shape of the brief template (`docs/templates/brief.md`):
-   scope, out of scope, interfaces, ports, the test plan, the rules it touches, and the failure classes that apply.
-   Stop and wait for the approach to be answered.
-2. **Red first.** For every acceptance criterion and every fix, write the test first and see it fail for the
-   property it names (T1). Record how you made it red.
-3. **Smallest change that turns it green.** Each commit builds and passes the repository's check command.
-4. **Evidence for the exact commit.** Open the pull request using its template, and wait for CI on the head you
-   pushed. Report that SHA and its run; never a neighbouring commit (T7, T8).
-5. **A returned review** is fixed in the same pull request. Add the reviewer's Lesson, or the **Seen again** line
-   when the class was taught before, and push a new SHA for review.
+1. **One stage per turn.** The task envelope in `.patrol/task.json` names the stage, the attempt and the candidate;
+   read it and the files under `.patrol/inputs/` before you act. Where this section and the stage instructions in the
+   prompt differ, the stage instructions win.
+2. **Write the stage outputs.** Produce exactly the files the stage names at the repository root (for example
+   `spec.md`, `plan.md`, and the build's `changes.patch.txt` and `build-report.md`), and the code the build needs.
+3. **End with the result.** Write `.patrol/result.json` in the kernel's schema for the stage, with the observed head
+   from `git rev-parse HEAD`. A missing or invalid result is a failed turn, whatever the exit code.
+4. **No pull request, no push, no network.** The loop commits, publishes and opens the pull request; you never merge,
+   tag, force push or publish, and you never use a network tool.
+5. **Red first and the smallest change** in the code you write; every commit builds and passes the repository's check
+   command.
+6. **Evidence stays with the loop.** The result carries the work; the head, the run and the pull request belong to the
+   loop and the maintainer.
 
 ## Design rules you apply without being asked
 

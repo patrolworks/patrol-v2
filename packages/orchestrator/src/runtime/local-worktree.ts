@@ -10,7 +10,9 @@ import {
   type Unit,
   unitEnv,
 } from "@patrolworks/platform";
+import type { HarnessAdapter } from "../harness/port.ts";
 import {
+  type HarnessCommand,
   RuntimeRefusal,
   type SandboxSpec,
   type TurnRequest,
@@ -19,16 +21,13 @@ import {
   type TurnState,
 } from "./port.ts";
 
-/** The harness command the local runtime runs; the F1b fake harness in tests, the Claude adapter in F1d. */
-export type HarnessCommand = { argv: readonly string[]; env?: Readonly<Record<string, string>> };
-
 export type LocalWorktreeOptions = {
   /** The operator HOME that holds the trust record. */
   home: string;
   /** The target repository for `run`; `create` can name another one in its spec. */
   repo: string;
   baseSha: string;
-  harness: HarnessCommand;
+  harness: HarnessAdapter;
   clock: Clock;
   process: ProcessPort;
   /** The parent of the worktrees; a temp directory when absent. */
@@ -180,7 +179,7 @@ export class LocalWorktree implements TurnRuntime {
   async startTurn(
     name: string,
     turnId: string,
-    argv: readonly string[],
+    command: HarnessCommand,
     deadlineMs: number,
   ): Promise<void> {
     const sandbox = this.sandbox(name);
@@ -189,11 +188,20 @@ export class LocalWorktree implements TurnRuntime {
     mkdirSync(dirname(log), { recursive: true, mode: 0o700 });
     const unit: Unit = {
       name: `${name}:${turnId}`,
-      argv: [...argv],
+      argv: [...command.argv],
       env: {
-        ...this.options.harness.env,
+        ...command.env,
         ...sandbox.spec.env,
-        // Reserved variables last: a harness or a spec cannot point the child at the operator HOME or log.
+        // The adapter's credential and git guards are reserved: a card cannot override them. HOME and the log
+        // stay last (A4, A10).
+        ...Object.fromEntries(
+          Object.entries(command.env).filter(
+            ([key]) =>
+              key === "CLAUDE_CODE_OAUTH_TOKEN" ||
+              key === "GIT_TERMINAL_PROMPT" ||
+              key.startsWith("GIT_CONFIG_"),
+          ),
+        ),
         HOME: sandbox.home,
         PATROL_TURN_LOG: log,
       },
@@ -425,7 +433,8 @@ export class LocalWorktree implements TurnRuntime {
     signal.addEventListener("abort", abort, { once: true });
     try {
       await this.putFile(name, TASK, new TextEncoder().encode(JSON.stringify(request.task)));
-      await this.startTurn(name, name, this.options.harness.argv, request.deadlineMs);
+      const command = await this.options.harness.command(request.task);
+      await this.startTurn(name, name, command, request.deadlineMs);
       const until = this.options.clock.now() + request.deadlineMs;
       for (;;) {
         const state = await this.turnState(name, name);

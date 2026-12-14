@@ -201,7 +201,8 @@ export async function runTurn(
         ".patrol/rubric.json",
         encode({ categories: ctx.rubric.categories, sha256: ctx.rubric.sha256 }),
       );
-    await ctx.runtime.startTurn(sandbox, key, ctx.harness, ctx.deadlineMs);
+    const command = await ctx.harness.command(plan.task);
+    await ctx.runtime.startTurn(sandbox, key, command, ctx.deadlineMs);
     const started = ctx.clock.now();
     let renewAt = started + Math.floor(ctx.leaseTtlMs / 3);
     for (;;) {

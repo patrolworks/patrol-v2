@@ -1,6 +1,7 @@
 export * from "./db.ts";
 export * from "./fakes/board.ts";
 export * from "./fakes/forge.ts";
+export * from "./fakes/harness.ts";
 export * from "./fakes/process.ts";
 export * from "./fakes/turn-runtime.ts";
 export * from "./guards.ts";

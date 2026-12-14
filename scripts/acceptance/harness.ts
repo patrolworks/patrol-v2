@@ -22,6 +22,7 @@ import {
   redact as redactSecrets,
   validateEvidence,
 } from "@patrolworks/platform";
+import { StaticHarness } from "@patrolworks/testing";
 import {
   initLocalForge,
   publishToLocalForge,
@@ -267,6 +268,7 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
   let personaName = "unknown";
   let personaDigest = ZERO_DIGEST;
   let personaOk = false;
+  let noRemotesOk = false;
   let baseSha = "";
   let headSha: string | null = null;
   const killedPids: number[] = [];
@@ -304,6 +306,23 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     baseCause = errorReason(error);
   }
 
+  // Gate 1b: the resolved target has no remotes (A21). A turn runs as the operator; a git/ssh remote would
+  // read ~/.ssh outside the sandbox HOME, so the pre-check refuses before any worktree or turn.
+  let remotes: string[] = [];
+  try {
+    const text = gitText(topLevel, ["remote"], deps.operatorHome);
+    remotes = text === "" ? [] : text.split("\n").filter((name) => name !== "");
+  } catch (error) {
+    noRemotesOk = gate("no-remotes", false, errorReason(error));
+    remotes = [];
+  }
+  if (gates.every((entry) => entry.name !== "no-remotes"))
+    noRemotesOk = gate(
+      "no-remotes",
+      remotes.length === 0,
+      remotes.length === 0 ? undefined : `the target repository has remotes: ${remotes.join(", ")}`,
+    );
+
   // The work root setup is a leg-internal step (audit #51): a failure here fails the runtime legs typed
   // below instead of throwing past every gate. Each run gets its own subdir (audit #54), so a reused
   // work root with leftovers from an earlier run cannot fail this run's no-orphans verdict.
@@ -321,7 +340,9 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     home: deps.operatorHome,
     repo: topLevel,
     baseSha,
-    harness: { argv: [process.execPath, stubPath], env: { PATROL_ACCEPTANCE_MODE: "commit" } },
+    harness: new StaticHarness("acceptance", [process.execPath, stubPath], {
+      PATROL_ACCEPTANCE_MODE: "commit",
+    }),
     clock: deps.clock,
     process: deps.process,
     rootDir: effectiveRoot,
@@ -422,7 +443,12 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
       baseSha,
       env: { PATROL_ACCEPTANCE_MODE: deps.longMode ?? "long" },
     });
-    await runtime.startTurn(stopName, stopName, [process.execPath, stubPath], deadlineMs);
+    await runtime.startTurn(
+      stopName,
+      stopName,
+      { argv: [process.execPath, stubPath], env: { PATROL_ACCEPTANCE_MODE: "commit" } },
+      deadlineMs,
+    );
     const pidsPath = join(effectiveRoot, stopName, ".patrol/pids.json");
     const waitUntil = deps.clock.now() + 15_000;
     let pids: { pid: number; child: number | null } | null = null;
@@ -491,6 +517,7 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     });
   const proven =
     personaOk &&
+    noRemotesOk &&
     rootCommit !== "" &&
     SHA40.test(baseSha) &&
     headSha !== null &&
@@ -503,7 +530,7 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     gate(
       "evidence-valid",
       false,
-      `no evidence written: persona=${personaOk} base=${SHA40.test(baseSha) && rootCommit !== ""} head=${headSha !== null}${baseCause === "" ? "" : ` (${baseCause})`}`,
+      `no evidence written: persona=${personaOk} noRemotes=${noRemotesOk} base=${SHA40.test(baseSha) && rootCommit !== ""} head=${headSha !== null}${baseCause === "" ? "" : ` (${baseCause})`}`,
     );
   } else {
     try {

@@ -14,7 +14,7 @@ import {
   submit,
 } from "@patrolworks/orchestrator";
 import { type Clock, type ProcessPort, RealProcessPort, recordOptIn } from "@patrolworks/platform";
-import { FakeCi, FakeForge } from "@patrolworks/testing";
+import { FakeCi, FakeForge, StaticHarness } from "@patrolworks/testing";
 
 const harness = join(import.meta.dir, "..", "support", "fake-harness.ts");
 const FIXED_MS = 1_700_000_000_000;
@@ -58,13 +58,16 @@ function world(ctx: ReturnType<typeof repo>, name: string, mode = "happy"): Loop
   recordOptIn(home, ctx.repo, ctx.root);
   const store = openStore(join(ctx.dir, `patrol-${name}.db`), { nowMs: FIXED_MS });
   const runtime: ProcessPort = new RealProcessPort();
+  const fakeHarness = new StaticHarness("fake", [process.execPath, harness], {
+    PATROL_FAKE_MODE: mode,
+  });
   return loopContext({
     store,
     runtime: new LocalWorktree({
       home,
       repo: ctx.repo,
       baseSha: ctx.base,
-      harness: { argv: [process.execPath, harness], env: { PATROL_FAKE_MODE: mode } },
+      harness: fakeHarness,
       clock,
       process: runtime,
       rootDir: join(ctx.dir, "worktrees"),
@@ -77,7 +80,7 @@ function world(ctx: ReturnType<typeof repo>, name: string, mode = "happy"): Loop
     repo: ctx.repo,
     profile: { name: "f1", sha256: "b".repeat(64) },
     rubric: { categories: ["correctness", "tests"], sha256: "c".repeat(64) },
-    harness: [process.execPath, harness],
+    harness: fakeHarness,
     home,
     owner: `e2e-${name}`,
     deadlineMs: 10_000,

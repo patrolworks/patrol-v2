@@ -69,13 +69,19 @@ test("any content tamper after stamping is a digest mismatch, never a silent pas
     // Rewriting the declared digest to another well-formed value cannot make tampered content verify:
     // the declared value is excluded from the computation, so the mismatch names both sides.
     const manifest = JSON.parse(readFileSync(join(copy, "plugin.json"), "utf8")) as {
+      name: string;
+      version: string;
       digest: string;
     };
     if (tampered.kind === "digest-mismatch") {
       expect(tampered.declared).toBe(manifest.digest);
       writeFileSync(
         join(copy, "plugin.json"),
-        JSON.stringify({ name: "developer", version: "0.1.0", digest: tampered.computed }, null, 2),
+        JSON.stringify(
+          { name: manifest.name, version: manifest.version, digest: tampered.computed },
+          null,
+          2,
+        ),
       );
       expect((await verifyPersonaBundle(copy)).kind).toBe("ok");
     }

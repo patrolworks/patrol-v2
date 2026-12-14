@@ -85,6 +85,7 @@ test("the prepared acceptance runs end to end: persona, trust record, turn, forg
     expect(report.ok).toBe(true);
     expect(report.gates.map((gate) => `${gate.name}:${gate.verdict}`)).toEqual([
       "persona-digest:pass",
+      "no-remotes:pass",
       "trust-record:pass",
       "turn-complete:pass",
       "forge-publish:pass",
@@ -123,6 +124,19 @@ test("the prepared acceptance runs end to end: persona, trust record, turn, forg
     r.cleanup();
   }
 }, 180_000);
+
+test("a target repository with a remote fails the no-remotes pre-check before any turn (A21)", async () => {
+  const r = rig();
+  try {
+    execFileSync("git", ["-C", r.repo, "remote", "add", "origin", "git@example.invalid:x.git"]);
+    const report = await runAcceptance(r.deps);
+    expect(report.gates.find((gate) => gate.name === "no-remotes")?.verdict).toBe("fail");
+    expect(report.evidence).toBeNull();
+    expect(report.ok).toBe(false);
+  } finally {
+    r.cleanup();
+  }
+}, 60_000);
 
 test("without the trust record the gates fail typed with reasons and no evidence is written", async () => {
   const r = rig({ trust: false });
@@ -251,7 +265,7 @@ test("an unreadable root commit refuses trust as unknown, never path-only (audit
     const trust = report.gates.find((gate) => gate.name === "trust-record");
     expect(trust?.verdict).toBe("fail");
     expect(trust?.reason).toContain("root commit unreadable");
-    expect(report.gates.length).toBe(7);
+    expect(report.gates.length).toBe(8);
     // The git cause (exit code + first stderr line, redacted) reaches the report, not a bare "git failed".
     const evidenceGate = report.gates.find((gate) => gate.name === "evidence-valid");
     expect(evidenceGate?.reason).toContain("exited 128");
@@ -267,7 +281,7 @@ test("an unwritable work root records gate verdicts instead of throwing (audit #
     writeFileSync(blocker, "not a directory\n");
     const report = await runAcceptance({ ...r.deps, workRootDir: join(blocker, "work") });
     expect(report.ok).toBe(false);
-    expect(report.gates.length).toBe(7);
+    expect(report.gates.length).toBe(8);
     for (const gate of report.gates) {
       if (gate.verdict === "fail") expect(gate.reason).toBeTruthy();
     }
