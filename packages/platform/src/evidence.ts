@@ -319,7 +319,6 @@ export function buildRunEvidence(input: RunEvidenceInput): BuildRunEvidence {
     started_at: iso(input.startedAtMs),
     finished_at: iso(input.finishedAtMs),
     // The schema wants a non-negative integer; a monotonic clock reads a float, so the difference is rounded once.
-    // The schema wants a non-negative integer; a monotonic clock reads a float, so the difference is rounded once.
     duration_ms: Math.max(0, Math.round(input.finishedAtMs - input.startedAtMs)),
   };
   const errors = validateEvidence(evidence);
