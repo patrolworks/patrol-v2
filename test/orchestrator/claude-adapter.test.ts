@@ -127,6 +127,11 @@ test("the adapter builds the exact permission set and keeps the token only in th
     expect(command.env.GIT_TERMINAL_PROMPT).toBe("0");
     expect(command.env.HOME).toBeUndefined();
     expect(stagePrompt(task(ctx.base))).toContain("One stage per turn");
+    const reviewTask = { ...task(ctx.base), stage: "spec-review" as const };
+    expect(stagePrompt(reviewTask)).toContain(
+      'categories {"<category>": {"score": 0-4, "evidence": "..."}}',
+    );
+    expect(stagePrompt(reviewTask)).not.toContain("categories [");
     expect(await adapter.version()).toBe("9.9.9 (fake)");
   } finally {
     rmSync(ctx.dir, { recursive: true, force: true });

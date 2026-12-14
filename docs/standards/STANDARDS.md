@@ -159,6 +159,9 @@ lessons are added below them.
   validity proof) stayed green with their lines reverted.
 - **Seen again (PR #1):** CI checks with one red example each; see "a negative gate that passed what it should
   refuse" below.
+- **Seen again (I3 repair, PR #71):** the #70 prompt pinned the review `categories` as an array that the kernel
+  rejects, and its test asserted that array; the prompt and the repair message use the kernel's object shape, and
+  the test fails on the array form.
 - **Seen again (F1b2b, PR #67, issue #64):** the `spawnApi` port guard outlived the refusing case and rejected
   during a later test; the guard is cleared on the child's close, so no timer outlives the case that armed it.
 

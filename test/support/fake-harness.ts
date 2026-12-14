@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 const mode = process.env.PATROL_FAKE_MODE ?? "happy";
 if (process.env.PATROL_PID_FILE) writeFileSync(process.env.PATROL_PID_FILE, String(process.pid));
@@ -128,7 +128,10 @@ if (task.stage.endsWith("-review")) {
       observed_head_sha: head(),
       inputs: task.inputs,
       status: "succeeded",
-      outputs: outputs[task.stage] ?? [],
+      outputs:
+        mode === "repair" && task.stage === "spec" && !existsSync(".patrol/repair.json")
+          ? []
+          : (outputs[task.stage] ?? []),
       ...(task.stage === "plan" ? { scope: ["src"] } : {}),
     })}\n`,
   );
