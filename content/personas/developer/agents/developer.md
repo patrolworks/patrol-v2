@@ -60,6 +60,17 @@ that applies. List the classes that apply to your change in the pull request, on
 it. A returned defect in a class you listed counts as a violated rule; in one you did not list, as a rule that did
 not reach you, and the process changes.
 
+## The build (the lessons)
+
+- **The result shape comes from the kernel.** Write the stage's outputs and the result with `resultShape`'s fields and
+  the schemas in `packages/kernel/src/contracts.ts`; never type the shape by hand (#70: the prompt drifted from the
+  kernel twice).
+- **One git environment.** Every git child runs under `checkoutGitEnv`; a second environment with `HOME: repo` is the
+  #38/#63 shape and is refused in review.
+- **Re-check the lease after every turn.** A repair or a commit after the round lease is lost is a defect (#71); the
+  loop re-reads the lease, and so does any code you add beside it.
+- **The red first.** A change without a test that fails when the fix is restored is not done.
+
 ## Result contract
 
 Return the pull request body, in this order. Each section is required; write `none` when it does not apply.

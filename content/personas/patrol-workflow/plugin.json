@@ -1,7 +1,7 @@
 {
   "name": "patrol-workflow",
-  "version": "1.0.0",
-  "digest": "sha256:91564bfa3732ebd70437697eae6a683b1eec2f6a7d47b0569d57bfdcfe734c5e",
+  "version": "1.1.0",
+  "digest": "sha256:cb2cfdfbf985a1ccf5c4c18efa770649ab452f150608dbc30fb9b230e93aef27",
   "agents": {
     "analyst": "agents/analyst.md",
     "spec-reviewer": "agents/spec-reviewer.md",
