@@ -99,6 +99,16 @@ test("a git spawn without checkoutGitEnv fails the guard", () => {
   }
 });
 
+test("a second definition of the git environment fails the guard (#78 R1)", () => {
+  // `reconcile/git.ts` used to build its own `GIT_CONFIG_*` env and the file-level rule excused it. The flags belong to
+  // `trust.ts` (and the harness's documented git flags); anywhere else they are a second definition.
+  red(
+    assertGitEnv,
+    'export const env = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };\n',
+    "a second definition of the git environment",
+  );
+});
+
 test("a private file read without the helper fails the guard", () => {
   red(
     assertPrivateRead,
