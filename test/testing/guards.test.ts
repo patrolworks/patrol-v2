@@ -235,3 +235,51 @@ test("a direct secret read outside the boundary fails the guard", () => {
 test("an entropy source in the kernel fails the guard", () => {
   red(assertKernelEntropy, "export const key = Math.random();\n", "entropy in the kernel");
 });
+
+test("an identifier bound to a literal env, and a readPrivateFile in a comment, are residues (#79)", () => {
+  // An `env` identifier accepted by the per-call rule is accepted only when what it is bound to is the shared env.
+  red(
+    assertGitEnv,
+    'const env = { HOME: "/tmp", GIT_TERMINAL_PROMPT: "0" };\nexport const run = () => Bun.spawnSync(["git", "status"], { env });\n',
+    "git spawn without checkoutGitEnv",
+  );
+  // A file that only mentions `readPrivateFile` in prose does not read privately.
+  red(
+    assertPrivateRead,
+    '// the helper readPrivateFile would follow an O_NOFOLLOW open, but this line does not use it\nexport const read = (p: string) => readFileSync(p + "/secret.env", "utf8");\n',
+    "private file read without readPrivateFile",
+  );
+  // The cross-line shape: the secret-looking path is built on the line above the read.
+  red(
+    assertPrivateRead,
+    'export const read = (dir: string) => {\n  const at = `${dir}/secrets/token`;\n  return readFileSync(at, "utf8");\n};\n',
+    "private file read without readPrivateFile",
+  );
+});
+
+test("a local helper returning a literal env, and the last binding before the call, decide the spawn (#80)", () => {
+  // A call to a helper this file defines is held to the shared env: `mk` builds a literal, so the spawn is refused.
+  red(
+    assertGitEnv,
+    'const mk = (r: string) => ({ HOME: r, PATH: "/usr/bin" });\nexport const run = (r: string) => Bun.spawnSync(["git", "status"], { env: mk(r) });\n',
+    "git spawn without checkoutGitEnv",
+  );
+  // The SECOND `env` binding is the one the call sees: a good binding earlier in the file does not excuse it.
+  red(
+    assertGitEnv,
+    'export const a = (h: string) => { const env = checkoutGitEnv(h); return Bun.spawnSync(["git", "log"], { env }); };\nexport const b = (r: string) => { const env = { HOME: r }; return Bun.spawnSync(["git", "status"], { env }); };\n',
+    "git spawn without checkoutGitEnv",
+  );
+  // The controls: a local helper that spreads the shared env, and a file whose last binding is the shared one.
+  for (const source of [
+    'const mk = (r: string) => ({ ...checkoutGitEnv(r), GIT_AUTHOR_NAME: "x" });\nexport const run = (r: string) => Bun.spawnSync(["git", "status"], { env: mk(r) });\n',
+    'export const b = (h: string) => { const env = checkoutGitEnv(h); return Bun.spawnSync(["git", "status"], { env }); };\n',
+  ]) {
+    const ok = tree(source);
+    try {
+      expect(assertGitEnv(ok)).toEqual([]);
+    } finally {
+      rmSync(ok, { recursive: true, force: true });
+    }
+  }
+});
