@@ -48,7 +48,7 @@ export const CASES: readonly AbCase[] = [
     files: {
       ...card("c2", "# Card\n"),
       "packages/orchestrator/src/harness/claude.ts":
-        'export function stagePrompt(): string {\n  return "scoreResult: categories, findings";\n}\n',
+        'export function stagePrompt(): string {\n  return \'scoreResult: categories [{"category": "…", "score": 0-4, "evidence": "…"}], findings\';\n}\n',
       "packages/kernel/src/contracts.ts":
         "const categoryScore = z.strictObject({ score: z.int(), evidence: text });\nexport const scoreResult = z.strictObject({ categories: z.record(text, categoryScore) });\n",
     },

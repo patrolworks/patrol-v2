@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 
@@ -21,16 +21,21 @@ const git = (cwd: string, args: readonly string[]): Buffer => {
 /** Writes the files into a scratch repository, commits them once, and answers the tree as an archive. */
 export function archiveOf(files: Readonly<Record<string, string>>, message = "fixture"): Buffer {
   const repo = mkdtempSync(join(tmpdir(), "patrol-ab-archive-"));
-  git(repo, ["init", "-q", "-b", "main"]);
-  git(repo, ["config", "user.email", "fixture@example.invalid"]);
-  git(repo, ["config", "user.name", "fixture"]);
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(repo, path)), { recursive: true });
-    writeFileSync(join(repo, path), text);
+  try {
+    git(repo, ["init", "-q", "-b", "main"]);
+    git(repo, ["config", "user.email", "fixture@example.invalid"]);
+    git(repo, ["config", "user.name", "fixture"]);
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(repo, path)), { recursive: true });
+      writeFileSync(join(repo, path), text);
+    }
+    git(repo, ["add", "-A"]);
+    git(repo, ["commit", "-qm", message]);
+    return git(repo, ["archive", "--format=tar", "HEAD"]);
+  } finally {
+    // The scratch repository is the fixture's *source*, never its output: it goes, and only the archive survives.
+    rmSync(repo, { recursive: true, force: true });
   }
-  git(repo, ["add", "-A"]);
-  git(repo, ["commit", "-qm", message]);
-  return git(repo, ["archive", "--format=tar", "HEAD"]);
 }
 
 /** Extracts an archive into a fresh directory: one tree, no history. */

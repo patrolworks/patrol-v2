@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { CASES, RETAINED } from "../support/ab/cases.ts";
 import { archiveOf, extract, listing } from "../support/ab/fixtures.ts";
 
@@ -14,6 +15,22 @@ test("a fixture is one commit and carries no history a run could read (#A5)", ()
     // No repository at all: `git log --all` cannot answer, which is the property the harness needs.
     expect(() => readdirSync(`${fixture.dir}/.git`)).toThrow();
     expect(git(fixture.dir, ["log", "--all"]).startsWith("128:")).toBe(true);
+    expect(listing(fixture.dir)).toEqual({ "a.txt": "a\n" });
+  } finally {
+    rmSync(fixture.dir, { recursive: true, force: true });
+  }
+});
+
+test("the scratch repository of an archive is removed, so a run leaves no repositories behind (#85 R2)", () => {
+  const before = new Set(
+    readdirSync(tmpdir()).filter((name) => name.startsWith("patrol-ab-archive-")),
+  );
+  const fixture = extract(archiveOf({ "a.txt": "a\n" }));
+  try {
+    const after = readdirSync(tmpdir()).filter((name) => name.startsWith("patrol-ab-archive-"));
+    // The archive is the fixture's source; the repository that made it is scratch, and a leaked one per run is the
+    // defect the review caught.
+    expect(after.filter((name) => !before.has(name))).toEqual([]);
     expect(listing(fixture.dir)).toEqual({ "a.txt": "a\n" });
   } finally {
     rmSync(fixture.dir, { recursive: true, force: true });
