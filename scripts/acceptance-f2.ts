@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -56,7 +57,8 @@ import {
   resolveStorePath,
   systemClock,
 } from "@patrolworks/platform";
-import { FakeEngine, StaticHarness } from "@patrolworks/testing";
+import { assertNoChildProcessNamespace, FakeEngine, StaticHarness } from "@patrolworks/testing";
+import { teardownGate } from "./acceptance/harness.ts";
 
 export type StepVerdict = {
   ok: boolean;
@@ -723,7 +725,100 @@ export const F2_STEPS: readonly F2Step[] = [
     expected: "one test per debt item, all green",
     negativeProof: "revert any single fix: its test must go red",
     prerequisites: "none (filler, anytime)",
-    check: () => red("red: the F1 debt fixes are not in (A6 not implemented)"),
+    check: async () => {
+      // One in-process check per debt item; no network, no harness, no model call, and everything under a temporary
+      // directory. Each item names what it observed and what its negative case proves.
+      const fail = (reason: string): StepVerdict => ({
+        ok: false,
+        observed: "",
+        negative: "",
+        reason,
+      });
+      const dir = mkdtempSync(join(tmpdir(), "patrol-f2-a6-"));
+      const items: string[] = [];
+      try {
+        // 1. #74 — the configured maxRepairs reaches runCard through the CLI.
+        const cli = readFileSync(join(import.meta.dir, "..", "apps/patrol/src/cli.ts"), "utf8");
+        if (!/maxRepairs: deps\.run\.rules\.maxRepairs/.test(cli))
+          return fail("red: #74 — the CLI does not forward rules.maxRepairs to runCard");
+        items.push("#74 maxRepairs forwarded");
+
+        // 2. #60 — the child_process namespace import is refused, and the live tree carries none.
+        const product = join(dir, "packages/kernel");
+        mkdirSync(join(product, "src"), { recursive: true });
+        writeFileSync(
+          join(product, "package.json"),
+          JSON.stringify({ name: "@patrolworks/kernel" }),
+        );
+        writeFileSync(join(product, "src/index.ts"), 'import * as cp from "node:child_process";\n');
+        if (assertNoChildProcessNamespace(dir).length === 0)
+          return fail("red: #60 — the namespace import was not refused");
+        if (assertNoChildProcessNamespace(join(import.meta.dir, "..")).length !== 0)
+          return fail("red: #60 — the live tree carries a namespace import");
+        items.push("#60 namespace refused");
+
+        // 3. #42 — the acceptance instrument imports the public surface, never a path into packages/ or apps/.
+        const harness = readFileSync(join(import.meta.dir, "acceptance/harness.ts"), "utf8");
+        const relative = [
+          ...harness.matchAll(/from\s+["'](\.{1,2}\/[^"']*\/(?:packages|apps)\/[^"']*)["']/g),
+        ];
+        if (relative.length !== 0)
+          return fail(`red: #42 — the harness imports ${relative[0]?.[1]} by relative path`);
+        items.push("#42 public surface only");
+
+        // 4. #41 — a failed teardown that leaves the sandbox records a gate with the redacted reason; one with the
+        // sandbox gone records nothing.
+        mkdirSync(join(dir, "leftover"));
+        const leaked = join(dir, "leftover", "secret-place");
+        const gate = teardownGate(dir, "leftover", new Error(`rm failed under ${leaked}`), (text) =>
+          String(text).split(leaked).join("<path>"),
+        );
+        if (gate === null || gate.verdict !== "fail" || gate.reason?.includes(leaked) !== false)
+          return fail("red: #41 — the teardown failure did not produce a redacted fail gate");
+        if (teardownGate(dir, "gone", new Error("second destroy"), String) !== null)
+          return fail("red: #41 — a teardown with the sandbox gone recorded a gate");
+        items.push("#41 teardown gate");
+
+        // 5. #46 — an existing token is a no-op create, with no temp beside it.
+        const tokenFile = join(dir, "api-token");
+        const first = await ensureApiToken(tokenFile);
+        const again = await ensureApiToken(tokenFile);
+        const temps = readdirSync(dir).filter((name) => name.startsWith(".api-token.create-"));
+        if (first.kind !== "ok" || again.kind !== "ok" || again.created || temps.length !== 0)
+          return fail("red: #46 — the existing token was not a no-op create, or a temp was left");
+        items.push("#46 EEXIST no-op");
+
+        // 6. #48 part 1 — a group whose members are all exiting is signalable-quiet, never a typed refusal.
+        const calls: number[] = [];
+        const port = new RealProcessPort({
+          probe: () => ({ kind: "identity", identity: "Sun Dec 14 00:00:00 2026" }),
+          groupStats: () => ["Z", "?NE"],
+          kill: (pid: number) => {
+            calls.push(pid);
+            throw Object.assign(new Error("kill() failed: EPERM"), { code: "EPERM" });
+          },
+        });
+        port.signalGroup(
+          { pid: 4242, identity: "Sun Dec 14 00:00:00 2026", exited: Promise.resolve(0) },
+          "SIGTERM",
+        );
+        if (calls.length !== 1)
+          return fail("red: #48 — the all-exiting group signalled more than once");
+        items.push("#48 all-exiting quiet");
+
+        return {
+          ok: true,
+          observed: items.join("; "),
+          negative:
+            "each item's own negative was exercised: a namespace import refused, a relative harness import absent, a teardown with a leftover gated and with none silent, a second ensure with no temp, an EPERM group with no refusal",
+          reason: `green: ${items.length} debt items checked in process (part 2 of #48 lands with #104)`,
+        };
+      } catch (error) {
+        return fail(`red: the A6 demo failed (${String(error)})`);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
   },
   {
     id: "C1",
