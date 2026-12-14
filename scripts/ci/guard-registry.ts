@@ -63,6 +63,26 @@ const FUNCTIONS: Guard[] = [
     ],
   },
   {
+    guard: "assertGitEnv",
+    what: "A7: every git spawn in the product runs under checkoutGitEnv",
+    reds: [
+      {
+        file: "test/testing/guards.test.ts",
+        case: "a git spawn without checkoutGitEnv fails the guard",
+      },
+    ],
+  },
+  {
+    guard: "assertPrivateRead",
+    what: "A7: a private file is read through readPrivateFile (O_NOFOLLOW), never with a following read",
+    reds: [
+      {
+        file: "test/testing/guards.test.ts",
+        case: "a private file read without the helper fails the guard",
+      },
+    ],
+  },
+  {
     guard: "assertNoChildProcessNamespace",
     what: "A4: product code imports the child-process entry point by name, never through a namespace alias",
     reds: [
