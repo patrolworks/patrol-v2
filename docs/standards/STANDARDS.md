@@ -159,6 +159,8 @@ lessons are added below them.
   validity proof) stayed green with their lines reverted.
 - **Seen again (PR #1):** CI checks with one red example each; see "a negative gate that passed what it should
   refuse" below.
+- **Seen again (F1b2b, PR #67, issue #64):** the `spawnApi` port guard outlived the refusing case and rejected
+  during a later test; the guard is cleared on the child's close, so no timer outlives the case that armed it.
 
 ### 2026-12-12: a broken ancestor read as "absent" (v0 PR #1)
 
