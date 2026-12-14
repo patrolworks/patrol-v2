@@ -9,6 +9,7 @@
  */
 import type { ReviewRules, TaskEnvelope } from "@patrolworks/kernel";
 import type { AbCase } from "./cases.ts";
+import { contractRefusal } from "./contract.ts";
 import { type CallDiagnostic, type CallRecord, LEAK, type Scored, score } from "./scorer.ts";
 
 /** One arm: the opaque label and the reviewer persona the harness runs. */
@@ -105,6 +106,12 @@ export type PreflightInput = {
 };
 
 export function preflight(input: PreflightInput): PreflightResult {
+  // Both arms read the same output contract: an arm without it would differ from the other for a reason that is not a
+  // lesson, and the A5 round lost two calls to exactly that (frente 3).
+  for (const arm of input.arms) {
+    const refusal = contractRefusal(arm.label, arm.text);
+    if (refusal !== null) return { ok: false, reason: refusal };
+  }
   // The model-facing material must not name the harness's own bookkeeping: "control" and "no defect" would tell a
   // reviewer which case has nothing to find.
   const BOOKKEEPING = /\b(control|no defect)\b/i;

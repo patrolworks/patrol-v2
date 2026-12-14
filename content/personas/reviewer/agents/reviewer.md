@@ -54,3 +54,16 @@ invalid result is a failed turn, whatever the exit code.
   ]
 }
 ```
+
+## Final validation before you end
+
+Run this list on your own result before the turn ends. If an item fails, fix the result, not the score:
+
+1. `execution_id`, `stage`, `inputs` and `candidate` are copied from `.patrol/task.json`, unchanged.
+2. `rubric_sha256` is the `sha256` field of `.patrol/rubric.json`, as the bare digest.
+3. `categories` carries exactly the rubric's category ids: every one of them, and no other key.
+4. A category scored **2 or less** has a finding in that same category, and that finding carries a `location` of the form
+   `path:line` that exists in the candidate.
+5. `observed_head_sha` is the 40-hex output of `git rev-parse HEAD`.
+6. `.patrol/result.json` is written before the process ends. A turn that ends without it has failed, whatever its exit
+   code.
