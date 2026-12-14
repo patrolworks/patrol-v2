@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { producerResultSchema, scoreResultSchema } from "@patrolworks/kernel";
@@ -12,6 +20,16 @@ import {
 
 const DIR = resolve(import.meta.dir, "../../content/personas");
 const BUNDLES = readdirSync(DIR).filter((name) => name !== ".DS_Store");
+
+const filesOf = (name: string): string[] => [
+  join(DIR, name, "plugin.json"),
+  ...readdirSync(join(DIR, name, "agents")).map((item) => join(DIR, name, "agents", item)),
+  ...(existsSync(join(DIR, name, "skills"))
+    ? readdirSync(join(DIR, name, "skills"), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => join(DIR, name, "skills", entry.name, "SKILL.md"))
+    : []),
+];
 
 test("every initial persona bundle verifies against its declared canonical digest", async () => {
   expect(BUNDLES.sort()).toEqual(["developer", "patrol-workflow", "reviewer"]);
@@ -93,4 +111,23 @@ test("every result example parses against the kernel schema and names the real t
     expect(inputs.length).toBeGreaterThan(0);
     for (const input of inputs) expect(kinds.has(input.kind)).toBe(true);
   }
+});
+
+test("the persona content carries no residue of the mechanical rewrite (#88)", () => {
+  for (const name of BUNDLES) {
+    for (const file of filesOf(name)) {
+      const text = readFileSync(file, "utf8");
+      expect(text).not.toMatch(/the repository root\//);
+      expect(text).not.toMatch(/`the [^`]*`/);
+    }
+  }
+  const implementation = readFileSync(
+    join(DIR, "patrol-workflow", "skills", "implementation", "SKILL.md"),
+    "utf8",
+  );
+  expect(implementation).toContain("git diff --cached --binary HEAD > changes.patch.txt");
+  const developer = readFileSync(join(DIR, "patrol-workflow", "agents", "developer.md"), "utf8");
+  expect(developer).toContain(
+    "write nothing else outside the workspace, except scratch files in `/tmp`",
+  );
 });

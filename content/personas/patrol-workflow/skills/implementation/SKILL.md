@@ -6,7 +6,7 @@ description: Use when implementing an approved plan and exporting a patch.
 
 # Implementation
 
-1. Confirm `git rev-parse HEAD` in `the repository root` equals `expected_head_sha`. On a retry the checkout already
+1. Confirm `git rev-parse HEAD` in the repository root equals `expected_head_sha`. On a retry the checkout already
    contains
    your previous candidate: keep it and address every feedback item.
 2. Read `spec.md` and `plan.md` in `.patrol/inputs`. Implement only the plan, inside its scope. Write the tests it
@@ -16,10 +16,10 @@ description: Use when implementing an approved plan and exporting a patch.
 
    ```sh
    git add -A
-   git diff --cached --binary HEAD > the repository root/changes.patch.txt
+   git diff --cached --binary HEAD > changes.patch.txt
    ```
 
    Check it contains every intended new, changed, deleted and binary file, and no secrets or caches.
-5. Write `the repository root/build-report.md`: what changed, which commands you ran and their actual results. Never
+5. Write `build-report.md`: what changed, which commands you ran and their actual results. Never
    claim
    a test you did not run.

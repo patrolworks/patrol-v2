@@ -8,7 +8,7 @@ description: Use when writing an implementation plan from an approved specificat
 
 1. Read `spec.md` and `issue.md` in `.patrol/inputs`. Inspect the modules, interfaces, tests and dependencies it
    touches.
-2. Write `the repository root/plan.md`: a short technical solution, then one `### Task N: <name>` section per task, in
+2. Write `plan.md`: a short technical solution, then one `### Task N: <name>` section per task, in
    dependency order. Each task lists the files it touches, the requirements it implements (`R1`, `R2` ...) and the test
    that
    proves it. Every requirement of the spec must appear in some task.
