@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { F2_STEPS, runF2Acceptance } from "../../scripts/acceptance-f2.ts";
 
-test("the implemented F2 lines are green and the others are red (A1a/A1b/R + A4a/A4b + C1)", async () => {
+test("the implemented F2 lines are green and the others are red (A1a/A1b/R + A4a/A4b + C1/C2)", async () => {
   expect(F2_STEPS.map((step) => step.id)).toEqual([
     "A1a",
     "A1b",
@@ -21,8 +21,8 @@ test("the implemented F2 lines are green and the others are red (A1a/A1b/R + A4a
   expect(report.results).toHaveLength(F2_STEPS.length);
   for (const result of report.results) {
     // A2 is implemented: the problems contract, the record and the replay rule are green.
-    // C1 is implemented: the api-token carry-over fix with its real step check.
-    if (["A1a", "A1b", "R", "A4a", "A4b", "A2", "A3", "C1"].includes(result.id)) {
+    // C1 (api-token carry-over) and C2 (the repair budget) are implemented with their real step checks.
+    if (["A1a", "A1b", "R", "A4a", "A4b", "A2", "A3", "C1", "C2"].includes(result.id)) {
       expect(result.green).toBe(true);
     } else {
       expect(result.green).toBe(false);
@@ -69,7 +69,7 @@ test("only the step with full evidence flips green (A0)", async () => {
   for (const result of report.results) {
     // The implemented lines are green from their real checks; the flip under test is A2's alone.
     expect(result.green).toBe(
-      ["A1a", "A1b", "R", "A4a", "A4b", "A3", "C1"].includes(result.id) || result.id === "A2",
+      ["A1a", "A1b", "R", "A4a", "A4b", "A3", "C1", "C2"].includes(result.id) || result.id === "A2",
     );
   }
 });
