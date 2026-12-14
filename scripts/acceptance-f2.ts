@@ -814,7 +814,7 @@ export const F2_STEPS: readonly F2Step[] = [
         // 7. #48 part 2 — a blocked card's reason is redacted and bounded before it leaves the API, a card that is not
         // blocked carries no reason, and a secret source that fails closes the route instead of serving it raw.
         const token = "a".repeat(64);
-        const secret = "sk-hidden-value";
+        const secret = "plain-operator-value-7f3a";
         const longReason = `Bearer ${token} ${secret} ${"x".repeat(600)}`;
         const blockedCard = {
           id: "a6-blocked",
@@ -838,10 +838,14 @@ export const F2_STEPS: readonly F2Step[] = [
           board,
           reasonSecrets: { read: async () => ({ kind: "values" as const, values: [secret] }) },
         });
-        const answer = await fetch(`http://127.0.0.1:${handle.port}/board`, {
-          headers: { Host: `127.0.0.1:${handle.port}`, Authorization: `Bearer ${token}` },
-        });
-        await handle.stop();
+        let answer: Response;
+        try {
+          answer = await fetch(`http://127.0.0.1:${handle.port}/board`, {
+            headers: { Host: `127.0.0.1:${handle.port}`, Authorization: `Bearer ${token}` },
+          });
+        } finally {
+          await handle.stop();
+        }
         const body = (await answer.json()) as { cards: { id: string; blockedReason?: string }[] };
         const projected = body.cards.find((card) => card.id === "a6-blocked")?.blockedReason ?? "";
         const open = body.cards.find((card) => card.id === "a6-open");
@@ -857,10 +861,14 @@ export const F2_STEPS: readonly F2Step[] = [
           board,
           reasonSecrets: { read: async () => ({ kind: "failure" as const, reason: "unreadable" }) },
         });
-        const closed = await fetch(`http://127.0.0.1:${failing.port}/board`, {
-          headers: { Host: `127.0.0.1:${failing.port}`, Authorization: `Bearer ${token}` },
-        });
-        await failing.stop();
+        let closed: Response;
+        try {
+          closed = await fetch(`http://127.0.0.1:${failing.port}/board`, {
+            headers: { Host: `127.0.0.1:${failing.port}`, Authorization: `Bearer ${token}` },
+          });
+        } finally {
+          await failing.stop();
+        }
         if (closed.status === 200)
           return fail("red: #48 — an unreadable secret source still served the blocked reason");
         // And the CLI escapes what a terminal would execute.
