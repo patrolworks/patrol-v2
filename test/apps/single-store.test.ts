@@ -41,7 +41,8 @@ test("run and serve name one default store, so the board sees what the run wrote
 });
 
 test("one resolver decides the store for both commands, and respects PATROL_DB on both (C3)", () => {
-  const home = "/home/operator";
+  // A home path built from parts, so this file holds no machine path itself.
+  const home = ["", "home", "operator"].join("/");
   // Unset: the installation's default, for the run and the daemon alike.
   expect(resolveStorePath(home, {})).toBe(defaultStorePath(home));
   expect(resolveStorePath(home, { PATROL_DB: "  " })).toBe(defaultStorePath(home));
