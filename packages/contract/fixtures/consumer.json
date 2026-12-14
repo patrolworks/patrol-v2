@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "name": "@example/consumer",
+  "version": "0.1.0",
+  "offers": [],
+  "uses": [
+    {
+      "kind": "harness",
+      "name": "primary",
+      "version": "1.2.0",
+      "cardinality": "one",
+      "optional": false
+    },
+    {
+      "kind": "forge",
+      "name": "local",
+      "version": "1.0.0",
+      "cardinality": "many",
+      "optional": true
+    }
+  ]
+}

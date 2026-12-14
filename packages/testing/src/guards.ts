@@ -475,6 +475,21 @@ export function assertImportDirection(root: string): string[] {
         out.push(`${path}: platform imports ${target.name}`);
       if (owner.name !== "testing" && target.kind === "package" && target.name === "testing")
         out.push(`${path}: product code imports the testing package`);
+      // The contract is standalone: it imports no Patrol package, and the platform never imports it (ADR 0002).
+      if (
+        owner.kind === "package" &&
+        owner.name === "contract" &&
+        target.kind === "package" &&
+        target.name !== "contract"
+      )
+        out.push(`${path}: contract imports ${target.name}`);
+      if (
+        owner.kind === "package" &&
+        owner.name === "platform" &&
+        target.kind === "package" &&
+        target.name === "contract"
+      )
+        out.push(`${path}: platform imports contract`);
     }
   }
   return out;

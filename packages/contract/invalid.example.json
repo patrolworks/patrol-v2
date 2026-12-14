@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "name": "@example/bad",
+  "version": "0.1.0",
+  "offers": [],
+  "uses": [
+    {
+      "kind": "@example/claude",
+      "name": "primary",
+      "version": "1.2.0",
+      "cardinality": "one",
+      "optional": false
+    }
+  ]
+}
