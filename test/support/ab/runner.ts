@@ -9,14 +9,20 @@
  */
 import type { ReviewRules, TaskEnvelope } from "@patrolworks/kernel";
 import type { AbCase } from "./cases.ts";
-import { type CallRecord, LEAK, type Scored, score } from "./scorer.ts";
+import { type CallDiagnostic, type CallRecord, LEAK, type Scored, score } from "./scorer.ts";
 
 /** One arm: the opaque label and the reviewer persona the harness runs. */
 export type Arm = { label: string; name: string; digest: string; text: string };
 
 export type PlannedCall = { label: string; caseId: string; case: AbCase; run: number };
 
-export type CallResult = { answer: string; task: TaskEnvelope; tokens: number };
+export type CallResult = {
+  answer: string;
+  task: TaskEnvelope;
+  tokens: number;
+  /** The runner sets it when the result file was absent or unreadable: the failure reason says so. */
+  missing?: boolean;
+};
 
 /** The one port: the operator's harness in the report run, a fake in the tests. */
 export type CallPort = (call: PlannedCall, arm: Arm) => Promise<CallResult>;
@@ -60,6 +66,7 @@ export async function run(
       answer: result.answer,
       task: result.task,
       tokens: result.tokens,
+      ...(result.missing === true ? { missing: true } : {}),
     });
   }
   return records;
@@ -147,6 +154,16 @@ export type ArmReport = {
   falsePositive: number | null;
 };
 
+/** The instrument that produced the report, recorded so a stored report names what wrote it. */
+export type Instrument = {
+  /** The repository commit the report script ran from; null when git could not name one. */
+  head: string | null;
+  /** The package version of the instrument. */
+  version: string;
+  /** UTC timestamp of the run (ISO 8601). */
+  at: string;
+};
+
 export type AbReport = {
   cases: readonly string[];
   /** The learned cases left out of the decision: memory, recorded so the report says what it did not measure. */
@@ -158,8 +175,12 @@ export type AbReport = {
   runs: number;
   calls: number;
   arms: readonly ArmReport[];
+  /** One entry per invalid call, in both arms: the typed cause and the answer's size and sha256, never the raw text. */
+  diagnostics: readonly CallDiagnostic[];
   outcomes: readonly CaseOutcome[];
   threshold: Threshold;
+  /** What wrote the report: the instrument's commit, version and time. */
+  instrument: Instrument;
   verdict: "promote" | "not-promote" | "invalid";
   reason: string;
 };
@@ -184,8 +205,10 @@ export function report(
   note = "",
   memory: readonly string[] = [],
   model = "",
+  instrument: Instrument = { head: null, version: "", at: "" },
 ): AbReport {
   const scored: Scored = score(cases, records, rules);
+  const diagnostics: readonly CallDiagnostic[] = scored.arms.flatMap((arm) => arm.diagnostics);
   const outcomes: CaseOutcome[] = [];
   for (const item of cases) {
     const perArm: CaseOutcome["arms"] = {};
@@ -237,8 +260,10 @@ export function report(
       runs,
       calls: records.length,
       arms: armReports,
+      diagnostics,
       outcomes,
       threshold,
+      instrument,
       verdict: "invalid",
       reason: `${invalid.label}: ${invalid.invalid ?? "unscorable"}`,
     };
@@ -252,8 +277,10 @@ export function report(
       runs,
       calls: records.length,
       arms: armReports,
+      diagnostics,
       outcomes,
       threshold,
+      instrument,
       verdict: "invalid",
       reason: "the report needs two arms",
     };
@@ -269,8 +296,10 @@ export function report(
     runs,
     calls: records.length,
     arms: armReports,
+    diagnostics,
     outcomes,
     threshold,
+    instrument,
     verdict: "not-promote",
     reason,
   });
@@ -296,8 +325,10 @@ export function report(
     runs,
     calls: records.length,
     arms: armReports,
+    diagnostics,
     outcomes,
     threshold,
+    instrument,
     verdict: "promote",
     reason: `B caught ${bCaught} held-out cases and A ${aCaught}; no extra noise; ${tokens} tokens`,
   };

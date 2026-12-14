@@ -16,6 +16,7 @@ import {
   run,
   THRESHOLD,
 } from "../support/ab/runner.ts";
+import type { CallRecord } from "../support/ab/scorer.ts";
 
 const RULES: ReviewRules = {
   categories: new Set(["correctness", "tests", "scope", "safety"]),
@@ -185,7 +186,7 @@ test("a false positive on the control, or an invalid arm, stops the promotion (#
   const invalid = report(CASES, ARMS, broken, RULES);
   expect(invalid.verdict).toBe("invalid");
   expect(invalid.arms.find((arm) => arm.label === "B")?.invalid).toBe(
-    `invalid scoreResult in ${heldOut[0]?.id ?? ""}`,
+    `invalid scoreResult in ${heldOut[0]?.id ?? ""} (syntax: not a single JSON object: expected string)`,
   );
   expect(invalid.arms.find((arm) => arm.label === "B")?.heldOut).toBeNull();
 });
@@ -341,4 +342,76 @@ test("the pre-flight refuses a case that names the harness's bookkeeping to the 
     ok: false,
     reason: "the case ab-home-repo names the harness's bookkeeping in its spec",
   });
+});
+
+test("the report lists a typed diagnostic for every invalid call, in both arms (#A5 diag)", () => {
+  const itemA = CASES.find((item) => item.id === "ab-retained-adapter-argv");
+  const itemB = CASES.find((item) => item.id === "ab-retained-token-env");
+  if (itemA === undefined || itemB === undefined) throw new Error("no case");
+  const machinePath = "/srv/machine/private/key.pem";
+  const echoed = JSON.stringify({
+    schema_version: 1,
+    execution_id: taskFor(itemA).execution_id,
+    stage: "build-review",
+    summary: "reviewed",
+    observed_head_sha: taskFor(itemA).repository.expected_head_sha,
+    inputs: [],
+    status: "scored",
+    candidate: "B",
+    rubric_sha256: RULES.rubric_sha256,
+    categories: {
+      correctness: { score: 4, evidence: "src:1" },
+      tests: { score: 4, evidence: "tests:1" },
+      scope: { score: 4, evidence: "diff" },
+      safety: { score: 4, evidence: "env" },
+    },
+    findings: [{ severity: "major", category: machinePath, summary: "x", location: "src:1" }],
+  });
+  const records: CallRecord[] = [
+    { label: "A", caseId: itemA.id, task: taskFor(itemA), answer: echoed, tokens: 5 },
+    { label: "B", caseId: itemB.id, task: taskFor(itemB), answer: "", tokens: 0, missing: true },
+  ];
+  const result = report(CASES, ARMS, records, RULES);
+  // The verdict and the reason keep their shape; the reason now carries the detailed cause.
+  expect(result.verdict).toBe("invalid");
+  expect(result.reason).toBe(
+    `A: invalid scoreResult in ${itemA.id} (schema: ${result.diagnostics[0]?.message})`,
+  );
+  expect(result.diagnostics).toHaveLength(2);
+  expect(result.diagnostics[0]).toMatchObject({ label: "A", caseId: itemA.id, code: "schema" });
+  expect(result.diagnostics[0]?.message).toContain("[path]");
+  expect(result.diagnostics[1]).toMatchObject({
+    label: "B",
+    caseId: itemB.id,
+    code: "missing-or-empty",
+    message: "missing/empty result (no result file)",
+    bytes: 0,
+    sha256: null,
+  });
+  expect(result.diagnostics[0]?.sha256).toMatch(/^[0-9a-f]{64}$/);
+  expect(result.diagnostics[0]?.bytes).toBe(new TextEncoder().encode(echoed).length);
+  // The report is publishable: no machine path and no raw answer text in it.
+  const published = JSON.stringify(result);
+  expect(published).not.toContain(machinePath);
+  expect(published).not.toContain("/srv/machine");
+  expect(published).not.toContain("reviewed");
+});
+
+test("the report carries the instrument metadata it was given, and an empty one by default (#A5)", () => {
+  const decision = decisionCases(CASES);
+  const instrument = { head: "e".repeat(40), version: "0.0.0", at: "2026-12-15T12:00:00.000Z" };
+  const result = report(
+    decision,
+    ARMS,
+    [],
+    RULES,
+    THRESHOLD,
+    RUNS,
+    "note",
+    [],
+    "haiku",
+    instrument,
+  );
+  expect(result.instrument).toEqual(instrument);
+  expect(report(decision, ARMS, [], RULES).instrument).toEqual({ head: null, version: "", at: "" });
 });
