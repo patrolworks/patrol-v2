@@ -282,17 +282,34 @@ export async function runTurn(
       return readResult(ctx, sandbox, stage, task);
     };
 
-    let read = await runAndRead(key, plan.task);
-    // A kernel refusal gets a bounded repair in the same sandbox: the validator's message and the expected
-    // shape go into the next task and `.patrol/repair.json`; the kernel parser stays the only admission (C4).
+    /** The result, and the gate of its outputs: a refusal is whatever the kernel says, parser or gate (class 13). */
+    const evaluate = async (
+      result: StageResult | null,
+      error: string | null,
+    ): Promise<{ result: StageResult | null; error: string | null }> => {
+      if (error !== null || result === null) return { result, error };
+      if (isReview(stage)) return { result, error: null };
+      if (stage !== "spec" && stage !== "plan") return { result, error: null };
+      const outputs = await readOutputs(ctx, sandbox, stage);
+      const gate =
+        outputs.missing.length > 0
+          ? `missing outputs: ${outputs.missing.join(", ")}`
+          : gateFailure(ctx, stage, result, outputs.files);
+      return { result, error: gate };
+    };
+
+    const read = await runAndRead(key, plan.task);
+    let evaluated = await evaluate(read.result, read.error);
+    // A refusal — the parser's or a gate's — gets a bounded repair in the same sandbox: the validator's message and
+    // the expected shape go into the next task and `.patrol/repair.json`; the kernel stays the only admission (C4).
     const maxRepairs = ctx.rules.maxRepairs ?? 1;
     let repairs = 0;
     let lastTurnId = key;
-    while (read.error !== null && !leaseLost && repairs < maxRepairs) {
+    while (evaluated.error !== null && !leaseLost && repairs < maxRepairs) {
       // Settle the previous turn's teardown before the next turn overwrites the sandbox record (A12).
       await ctx.runtime.stopTurn(sandbox, lastTurnId);
       repairs += 1;
-      const feedback = `the kernel refused the previous result: ${read.error}. Expected shape: ${resultShape(stage)}`;
+      const feedback = `the kernel refused the previous turn: ${evaluated.error}. Expected shape: ${resultShape(stage)}`;
       const repairTask: TaskEnvelope = {
         ...plan.task,
         feedback: [...plan.task.feedback, feedback],
@@ -301,21 +318,14 @@ export async function runTurn(
       await ctx.runtime.putFile(
         sandbox,
         ".patrol/repair.json",
-        encode({ attempt: repairs, error: read.error, expected: resultShape(stage) }),
+        encode({ attempt: repairs, error: evaluated.error, expected: resultShape(stage) }),
       );
       lastTurnId = `${key}#repair-${repairs}`;
-      read = await runAndRead(lastTurnId, repairTask);
+      const again = await runAndRead(lastTurnId, repairTask);
+      evaluated = await evaluate(again.result, again.error);
     }
-    done = { result: read.result, error: read.error, head: null };
-    if (read.result !== null && !isReview(stage)) {
-      if (stage === "spec" || stage === "plan") {
-        const outputs = await readOutputs(ctx, sandbox, stage);
-        const gates =
-          outputs.missing.length > 0
-            ? `missing outputs: ${outputs.missing.join(", ")}`
-            : gateFailure(ctx, stage, read.result, outputs.files);
-        if (gates !== null) done = { result: read.result, error: gates, head: null };
-      }
+    done = { result: evaluated.result, error: evaluated.error, head: null };
+    if (evaluated.result !== null && !isReview(stage)) {
       if (done.error === null) {
         const committed = commitCandidate({
           repo: ctx.repo,

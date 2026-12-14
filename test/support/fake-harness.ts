@@ -57,15 +57,16 @@ const outputs: Record<string, { kind: string; filename: string }[]> = {
   ],
 };
 
+// `repair-gate`: the first spec omits the required `## Problem` heading, the repaired one carries it, so the case proves
+// a gate refusal is repaired like a parser refusal.
 if (task.stage === "spec" && mode !== "missing-output") {
+  const withoutProblem = mode === "repair-gate" && !existsSync(".patrol/repair.json");
   writeFileSync(
     "spec.md",
     [
       "# Spec",
       "",
-      "## Problem",
-      "The card must run end to end.",
-      "",
+      ...(withoutProblem ? [] : ["## Problem", "The card must run end to end.", ""]),
       "## Requirements",
       "R1: every transition is recorded on the board.",
       "",
