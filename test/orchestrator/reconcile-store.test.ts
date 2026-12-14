@@ -17,7 +17,7 @@ import {
   submit,
 } from "@patrolworks/orchestrator";
 import { systemClock } from "@patrolworks/platform";
-import { FakeCi, FakeForge, FakeTurnRuntime } from "@patrolworks/testing";
+import { FakeCi, FakeForge, FakeTurnRuntime, StaticHarness } from "@patrolworks/testing";
 
 const temp = (): string => mkdtempSync(join(tmpdir(), "patrol-reconcile-"));
 
@@ -148,7 +148,7 @@ test("the operator applies a request once and writes the brief once (C7)", () =>
       repo: "/repo",
       profile: { name: "f1", sha256: "b".repeat(64) },
       rubric: { categories: ["correctness", "tests"], sha256: "c".repeat(64) },
-      harness: ["true"],
+      harness: new StaticHarness("fake", ["true"]),
       home: dir,
       owner: "test",
     });

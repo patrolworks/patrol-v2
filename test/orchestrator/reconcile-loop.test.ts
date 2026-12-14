@@ -15,7 +15,7 @@ import {
   submit,
 } from "@patrolworks/orchestrator";
 import { systemClock } from "@patrolworks/platform";
-import { FakeCi, FakeForge, FakeTurnRuntime } from "@patrolworks/testing";
+import { FakeCi, FakeForge, FakeTurnRuntime, StaticHarness } from "@patrolworks/testing";
 
 const base = "a".repeat(40);
 
@@ -35,7 +35,7 @@ function context(
     repo: "/repo",
     profile: { name: "f1", sha256: "b".repeat(64) },
     rubric: { categories: ["correctness", "tests"], sha256: "c".repeat(64) },
-    harness: ["true"],
+    harness: new StaticHarness("fake", ["true"]),
     home: dir,
     owner: `loop-${name}`,
     leaseTtlMs: 300_000,

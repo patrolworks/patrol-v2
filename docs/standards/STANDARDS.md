@@ -199,6 +199,9 @@ lessons are added below them.
   after the call returned instead of the engine's state.
 - **Seen again (F1b1, PR #23):** the run returned completed when the harness wrote no valid result; the result file
   is the proof of a completed turn.
+- **Seen again (F1d-real-a, PR #62):** the version probe's deadline covered the exit but not the output read; one
+  absolute deadline bounds the spawn, the exit, the read and the teardown, and a probe that does not end after
+  SIGKILL is a typed refusal.
 - **Seen again (F1b1, PR #23):** destroy read a `stopped` flag set before the teardown finished and skipped the
   teardown still in flight, so an abort returned with the group alive; the timer, the abort and the destroy start
   and await one teardown promise, and the abort regression proves the group gone when the run returns.
@@ -212,6 +215,8 @@ lessons are added below them.
 - **Check.** The protection is proven on the final running resource, from the client's path.
 - **Seen again (v0 PR #13):** a refusal probe ran after the first writable step. Probe before any writable step.
 - **Seen again (v0 PR #16):** a refused logout still sent an expiring cookie. A refusal sets no cookie.
+- **Seen again (F1d-real-a, PR #62):** the token's type and mode were proven with `lstat` and the file was opened
+  again by path; the proof and the read are one `O_NOFOLLOW` open, an `fstat` and a read on the same descriptor.
 
 ### 2026-12-13: a restart that installs (v0 PR #6)
 

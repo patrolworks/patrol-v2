@@ -4,6 +4,7 @@ export * from "./doctor.ts";
 export * from "./evidence.ts";
 export * from "./log.ts";
 export * from "./port.ts";
+export * from "./private.ts";
 export * from "./process.ts";
 export * from "./redact.ts";
 export * from "./secrets.ts";

@@ -12,7 +12,7 @@ test("the off switch refuses every operation with its typed code, and declares i
     () => runtime.create(spec),
     () => runtime.putFile("s1", "a.txt", new Uint8Array()),
     () => runtime.getFile("s1", "a.txt", 1024),
-    () => runtime.startTurn("s1", "t1", [process.execPath], 1000),
+    () => runtime.startTurn("s1", "t1", { argv: [process.execPath], env: {} }, 1000),
     () => runtime.turnState("s1", "t1"),
     () => runtime.stopTurn("s1", "t1"),
     () => runtime.destroy("s1"),
