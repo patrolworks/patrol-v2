@@ -19,15 +19,16 @@ import {
 // The artifact builder is the product's, so the instrument and `patrol run` write the same one (#42).
 export { buildRunEvidence, writeRunEvidence } from "@patrolworks/platform";
 
-import { StaticHarness } from "@patrolworks/testing";
+// Only the package's public surface: the acceptance instrument is a consumer, never a second entry into internals (#42).
 import {
   initLocalForge,
+  LocalWorktree,
   publishToLocalForge,
   readLocalForgeRef,
-} from "../../packages/orchestrator/src/forge.ts";
-import { verifyPersonaBundle } from "../../packages/orchestrator/src/persona.ts";
-import { LocalWorktree } from "../../packages/orchestrator/src/runtime/local-worktree.ts";
-import type { TurnRequest } from "../../packages/orchestrator/src/runtime/port.ts";
+  type TurnRequest,
+  verifyPersonaBundle,
+} from "@patrolworks/orchestrator";
+import { StaticHarness } from "@patrolworks/testing";
 
 /**
  * The F1d final-acceptance preparation harness (scripts, not product API): it proves the mechanics the real
@@ -418,7 +419,15 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
   } catch (error) {
     gate("group-stop", false, errorReason(error));
   } finally {
-    await runtime.destroy(stopName).catch(() => undefined);
+    // The teardown's own failure is part of the report, never swallowed: a destroy that throws leaves a sandbox the
+    // operator must know about (#41).
+    try {
+      await runtime.destroy(stopName);
+    } catch (error) {
+      // A second destroy of a sandbox the leg already removed is not a failure; one that leaves the directory is.
+      if (existsSync(join(effectiveRoot, stopName)))
+        gate("group-stop-teardown", false, `destroy failed: ${errorReason(error)}`);
+    }
   }
 
   // Gate 6: no orphans — stopped pids stay dead and no sandbox directory survives under the work root.
