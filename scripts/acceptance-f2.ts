@@ -375,19 +375,23 @@ export const F2_STEPS: readonly F2Step[] = [
             }),
           );
         const first = record("a2-demo:build-review:1");
-        const replay = record("a2-demo:build-review:1");
         const repeat = record("a2-demo:build-review:2");
+        // The frozen line: replay the **repeat**, not the first occurrence.
+        const replay = record("a2-demo:build-review:2");
         const rows = problemsOfClass(store.q, "13");
         const ok =
           first.outcome === "new" &&
           first.cause === "absent" &&
-          replay.outcome === "replay" &&
+          repeat.outcome === "new" &&
           repeat.cause === "not_delivered" &&
+          replay.outcome === "replay" &&
+          replay.cause === "not_delivered" &&
           rows.length === 2;
         const observed = `first=${first.cause} repeat=${repeat.cause} replay=${replay.outcome} rows=${rows.length}`;
         const negative = "the replayed repeat added no occurrence (2 rows, not 3)";
+        // The runner prefixes the verdict, so the reason itself must not start with "green:".
         const reason = ok
-          ? "green: first occurrence recorded, a distinct repeat marked not_delivered, the replay added nothing"
+          ? "first occurrence recorded, a distinct repeat marked not_delivered, the replay of the repeat added nothing"
           : `red: rows=${rows.length} first=${first.cause} repeat=${repeat.cause}`;
         return { ok, observed, negative, reason };
       } catch (error) {

@@ -4,7 +4,8 @@ import type { Querier } from "./db.ts";
 /**
  * Recording runs **inside the caller's transaction**: it takes the caller's `Querier`, inserts, and answers the cause and
  * whether the occurrence was **new** or a **replay**, so a caller (A3's improvement card) can act in the same
- * transaction and only when `cause === "not_delivered" && outcome === "new"`. It is **idempotent by `replay_key`**, and a
+ * transaction and only when `cause === "not_delivered" && outcome === "new"`. It is **idempotent by `replay_key`** — the
+ * lookup is the guard, and the database's `unique` is the backstop for a caller that skipped the transaction — and a
  * **distinct** repeat of a class is what becomes `not_delivered` (A2):
  *
  * 1. the first occurrence of a class is recorded with the cause it was seen with (`absent` by default);
@@ -58,6 +59,18 @@ const toProblem = (row: Row): Problem =>
  * a concurrent replay loses the insert and answers the winner's row.
  */
 export function recordProblem(q: Querier, input: RecordProblem): Recorded {
+  // The input is parsed against the contract **before any query**: an invalid occurrence throws nothing into the table and
+  // cannot poison its `replay_key` (class 13).
+  problemSchema.parse({
+    schema_version: 1,
+    failure_class: input.failure_class,
+    cause: input.cause ?? "absent",
+    card_id: input.card_id,
+    sha: input.sha,
+    source: input.source,
+    replay_key: input.replay_key,
+    occurred_at: input.occurred_at,
+  });
   const existing = q.get<Row>("select * from problems where replay_key = ?", input.replay_key);
   if (existing !== null)
     return {

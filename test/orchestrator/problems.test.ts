@@ -95,6 +95,40 @@ test("a caller can act in the same transaction, only on a new not_delivered (#A2
   }
 });
 
+test("an invalid occurrence is refused before any query, so its replay key is not poisoned (#A2 R2)", () => {
+  const r = rig();
+  try {
+    // The class must be a number as text: `c21` is outside the contract. Called **outside** a transaction, exactly as a
+    // caller without one would: the parse must happen before the insert, or the row stays behind.
+    expect(() =>
+      recordProblem(r.store.q, {
+        failure_class: "c21",
+        card_id: "c1",
+        sha: null,
+        source: "gate",
+        replay_key: "k",
+        occurred_at: at,
+      }),
+    ).toThrow();
+    // Nothing reached the table, and the key can be used by a valid record afterwards.
+    expect(problemsOfClass(r.store.q, "c21")).toEqual([]);
+    expect(r.store.q.get<{ n: number }>("select count(*) as n from problems")).toEqual({ n: 0 });
+    const valid = r.store.tx(() =>
+      recordProblem(r.store.q, {
+        failure_class: "21",
+        card_id: "c1",
+        sha: null,
+        source: "gate",
+        replay_key: "k",
+        occurred_at: at,
+      }),
+    );
+    expect(valid.outcome).toBe("new");
+  } finally {
+    r.cleanup();
+  }
+});
+
 test("the first occurrence keeps the cause it was seen with (#A2)", () => {
   const r = rig();
   try {

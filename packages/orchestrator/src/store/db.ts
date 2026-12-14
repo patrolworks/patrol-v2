@@ -128,7 +128,7 @@ create table problems (
   replay_key text not null unique,
   occurred_at text not null
 );
-create index problems_by_class on problems (failure_class, occurred_at);
+create index problems_by_class on problems (failure_class, id);
 `,
   },
 ];
