@@ -47,6 +47,8 @@ Installation, update and rollback gate the first persistent use and need two rea
 These are the conditions voted with the architecture.
 
 - **F1:**
+  - the acceptance preparation harness and its runbook: [docs/acceptance-f1d.md](docs/acceptance-f1d.md)
+    (`bun run acceptance --repo <dir>`; seven gates around the stub turn until the real run);
   - an explicit opt-in to `local-trusted`, given by the operator for a trusted checkout and recorded; without it
     `local-worktree` refuses to run;
   - `mode=local-trusted` in the envelope, the evidence and `doctor`;

@@ -119,6 +119,18 @@ test("an inherited environment fails the guard", () => {
 
 test("a direct stdout write outside the boundary fails the guard", () => {
   red(assertOutputBoundary, 'process.stdout.write("hi");\n', "direct output");
+  // The acceptance scripts are inside the boundary too (audit #53): a direct write there fails as well.
+  const dir = tree("export const ok = 1;\n");
+  try {
+    mkdirSync(join(dir, "scripts/acceptance"), { recursive: true });
+    writeFileSync(
+      join(dir, "scripts/acceptance-f1d.ts"),
+      'process.stderr.write("gate x failed: secret\\n");\n',
+    );
+    expect(assertOutputBoundary(dir).join(" ")).toContain("direct output");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("a locale comparison fails the guard", () => {

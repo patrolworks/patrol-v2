@@ -1,27 +1,40 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { RealProcessPort, recordOptIn, systemClock, UNIT_PATH } from "@patrolworks/platform";
+import {
+  ConsoleSink,
+  checkoutOf,
+  createLogger,
+  FileSecretSource,
+  RealProcessPort,
+  recordOptIn,
+  redact,
+  systemClock,
+  writeWithheld,
+} from "@patrolworks/platform";
 import { runAcceptance } from "./acceptance/harness.ts";
 
 /**
- * F1d final-acceptance harness entrypoint (preparation): runs the deterministic stub turn through the real
- * local-worktree runtime, the local forge and the run-evidence writer, printing one curated line per gate
- * and, for every failed gate, its redacted reason to stderr. The real acceptance run (after F1b2 and the
- * Claude adapter) swaps only the harness identity passed here; it never writes the trust opt-in.
- *
- * `--repo` is required: the harness publishes `acceptance/<card>` refs into that repository, so a run from
- * the wrong directory must not default to writing there.
+ * F1d final-acceptance harness entrypoint (preparation; see docs/acceptance-f1d.md for the runbook): runs
+ * the deterministic stub turn through the real local-worktree runtime, the local forge and the run-evidence
+ * writer. Gate lines and failure reasons go through the redacting logger (audit #53); the harness itself
+ * never writes the trust opt-in (the preparation script records it into its own temp home only). The real
+ * acceptance run swaps only the harness identity passed to `runAcceptance`.
  *
  * Usage: bun scripts/acceptance-f1d.ts --repo DIR [--out PATH] [--card ID] [--keep]
- * Exit: 0 when every gate passes, 1 when any gate fails, 2 on invalid arguments.
+ * Exit: 0 when every gate passes, 1 when any gate fails (or output is withheld), 2 on invalid arguments.
  */
 
+const sink = new ConsoleSink();
 const args = process.argv.slice(2);
 let repo: string | null = null;
 let out = "evidence.json";
 let cardId = "f1d-acceptance";
 let keep = false;
+const usage = (): never => {
+  sink.write("stderr", "usage: acceptance-f1d --repo DIR [--out PATH] [--card ID] [--keep]\n");
+  process.exit(2);
+};
 for (let i = 0; i < args.length; i += 1) {
   const arg = args[i];
   if (arg === "--repo" && args[i + 1] !== undefined) {
@@ -33,39 +46,47 @@ for (let i = 0; i < args.length; i += 1) {
   } else if (arg === "--keep") {
     keep = true;
   } else {
-    process.stderr.write("usage: acceptance-f1d --repo DIR [--out PATH] [--card ID] [--keep]\n");
-    process.exit(2);
+    usage();
   }
 }
-if (repo === null) {
-  process.stderr.write("usage: acceptance-f1d --repo DIR [--out PATH] [--card ID] [--keep]\n");
-  process.exit(2);
-}
+const requiredRepo: string = repo ?? usage();
 
 const repoRoot = resolve(import.meta.dir, "..");
-const targetRepo = resolve(repo);
 const evidencePath = resolve(out);
-const tempRoot = mkdtempSync(join(tmpdir(), "patrol-f1d-acceptance-"));
-const operatorHome = join(tempRoot, "operator-home");
-
-function rootCommitOf(target: string): string {
-  const done = Bun.spawnSync(["git", "-C", target, "rev-list", "--max-parents=0", "HEAD"], {
-    stdout: "pipe",
-    stderr: "pipe",
-    env: { PATH: UNIT_PATH, HOME: operatorHome, GIT_TERMINAL_PROMPT: "0" },
-  });
-  if (done.exitCode !== 0) throw new Error("cannot read the target repository root commit");
-  return done.stdout.toString().trim();
-}
+let tempRoot: string | null = null;
+let knownSecrets: readonly string[] = [];
+let secretsReadable = true;
 
 try {
+  tempRoot = mkdtempSync(join(tmpdir(), "patrol-f1d-acceptance-"));
+  const operatorHome = join(tempRoot, "operator-home");
+  // Resolve the checkout through the platform's hermetic lookup (audit #50): a subdirectory resolves to
+  // its top level, and a non-repo or multi-root target is refused before anything is written anywhere.
+  const checkout = checkoutOf(resolve(requiredRepo), operatorHome);
+  if (checkout === null) {
+    sink.write("stderr", "refused: target is not a single-root checkout\n");
+    if (!keep) rmSync(tempRoot, { recursive: true, force: true });
+    process.exit(1);
+  }
   // Preparation only: this script is the operator for the temp home it just created, so it records the
   // opt-in there before the harness reads it. The harness itself never writes the record, and the real
   // acceptance run requires an operator-recorded opt-in and writes none.
-  recordOptIn(operatorHome, targetRepo, rootCommitOf(targetRepo));
+  recordOptIn(operatorHome, checkout.topLevel, checkout.root);
+  // One read of the secret source, shared by the logger and the catch below (codex #53): a second read
+  // could fold differently, and a failed read must close the output — fixed line only, never a cause
+  // redacted with an empty guess at the secret list.
+  const secretRead = await new FileSecretSource(operatorHome).read();
+  secretsReadable = secretRead.kind !== "failure";
+  knownSecrets = secretRead.kind === "values" ? secretRead.values : [];
+  const logger = await createLogger({
+    home: operatorHome,
+    source: { read: async () => secretRead },
+    sink,
+    withheld: () => writeWithheld(sink),
+  });
   const report = await runAcceptance({
     operatorHome,
-    targetRepo,
+    targetRepo: checkout.topLevel,
     personaDir: join(repoRoot, "content/personas/developer"),
     forgeDir: join(tempRoot, "forge.git"),
     evidencePath,
@@ -77,19 +98,21 @@ try {
     process: new RealProcessPort(),
     workRootDir: join(tempRoot, "worktrees"),
     stubPath: join(repoRoot, "test/support/acceptance-stub.ts"),
+    logger,
+    secrets: knownSecrets,
   });
-  for (const gate of report.gates) {
-    process.stdout.write(`gate ${gate.name} ${gate.verdict}\n`);
-    if (gate.verdict === "fail") {
-      process.stderr.write(`gate ${gate.name} failed: ${gate.reason ?? "no reason recorded"}\n`);
-    }
-  }
-  process.stdout.write(`evidence ${evidencePath}\n`);
-  process.stdout.write(`verdict ${report.ok ? "pass" : "fail"}\n`);
+  logger.write("stdout", `evidence ${evidencePath}\n`);
+  logger.write("stdout", `verdict ${report.ok ? "pass" : "fail"}\n`);
   if (!keep) rmSync(tempRoot, { recursive: true, force: true });
-  process.exit(report.ok ? 0 : 1);
+  process.exit(report.ok && logger.state === "open" ? 0 : 1);
 } catch (error) {
-  process.stderr.write("acceptance harness failed before completing its gates\n");
-  if (!keep) rmSync(tempRoot, { recursive: true, force: true });
-  throw error;
+  // The fixed line stays fixed; the cause rides next to it, redacted whole before any cut (audit #53 R3).
+  sink.write("stderr", "acceptance harness failed before completing its gates\n");
+  if (secretsReadable) {
+    const message = error instanceof Error ? error.message : String(error);
+    const firstLine = message.split("\n")[0] ?? "";
+    sink.write("stderr", `cause: ${redact(firstLine, knownSecrets)}\n`);
+  }
+  if (!keep && tempRoot !== null) rmSync(tempRoot, { recursive: true, force: true });
+  process.exit(1);
 }

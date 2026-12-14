@@ -22,7 +22,8 @@
     "lint:md": "markdownlint-cli2",
     "check": "bun run typecheck && bun run lint && bun run test",
     "evidence": "bun scripts/evidence.ts",
-    "schemas": "bun scripts/kernel-schemas.ts"
+    "schemas": "bun scripts/kernel-schemas.ts",
+    "acceptance": "bun scripts/acceptance-f1d.ts"
   },
   "dependencies": {
     "yaml": "2.9.1"
