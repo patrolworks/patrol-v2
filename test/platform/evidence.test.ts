@@ -1,7 +1,13 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CI_KEYS, evidenceFromEnv, RUN_KEYS, validateEvidence } from "@patrolworks/platform";
+import {
+  buildRunEvidence,
+  CI_KEYS,
+  evidenceFromEnv,
+  RUN_KEYS,
+  validateEvidence,
+} from "@patrolworks/platform";
 
 const sha = (letter: string) => letter.repeat(40);
 const job = {
@@ -185,4 +191,25 @@ test("a run evidence may record `ci: not-run`, and only the ci gate (#59 point 8
     (variant) => variant.properties.gates?.items?.properties?.verdict?.enum ?? [],
   );
   expect(verdicts).toContain("not-run");
+});
+
+test("a run built from a monotonic clock keeps an integer duration (I2 demo finding)", () => {
+  // `performance.now()` reads a float; the closed schema wants a non-negative integer for duration_ms.
+  const built = buildRunEvidence({
+    cardId: "c1",
+    baseSha: sha("b"),
+    headSha: sha("c"),
+    gates: [{ name: "ci", verdict: "not-run" }],
+    harnessName: "claude",
+    harnessVersion: "9.9.9",
+    personaName: "developer",
+    personaDigest: `sha256:${"d".repeat(64)}`,
+    startedAtMs: 1_000.4,
+    finishedAtMs: 1_002.9,
+  });
+  expect(built.kind).toBe("ok");
+  if (built.kind === "ok") {
+    expect(built.evidence.duration_ms).toBe(3);
+    expect(Number.isInteger(built.evidence.duration_ms)).toBe(true);
+  }
 });

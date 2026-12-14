@@ -318,7 +318,9 @@ export function buildRunEvidence(input: RunEvidenceInput): BuildRunEvidence {
     persona: { name: input.personaName, digest: input.personaDigest },
     started_at: iso(input.startedAtMs),
     finished_at: iso(input.finishedAtMs),
-    duration_ms: Math.max(0, input.finishedAtMs - input.startedAtMs),
+    // The schema wants a non-negative integer; a monotonic clock reads a float, so the difference is rounded once.
+    // The schema wants a non-negative integer; a monotonic clock reads a float, so the difference is rounded once.
+    duration_ms: Math.max(0, Math.round(input.finishedAtMs - input.startedAtMs)),
   };
   const errors = validateEvidence(evidence);
   return errors.length === 0 ? { kind: "ok", evidence } : { kind: "invalid", errors };
