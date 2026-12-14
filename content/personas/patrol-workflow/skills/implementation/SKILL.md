@@ -9,8 +9,8 @@ description: Use when implementing an approved plan and exporting a patch.
 1. Confirm `git rev-parse HEAD` in the repository root equals `expected_head_sha`. On a retry the checkout already
    contains
    your previous candidate: keep it and address every feedback item.
-2. Read `spec.md` and `plan.md` in `.patrol/inputs`. Implement only the plan, inside its scope. Write the tests it
-   names. Run the repository's own test and lint commands. Never delete existing tests.
+2. Read `.patrol/inputs/spec/spec.md` and `.patrol/inputs/plan/plan.md`. Implement only the plan, inside its scope.
+   Write the tests it names. Run the repository's own test and lint commands. Never delete existing tests.
 3. Show only failures when reporting test output, to keep the context small.
 4. Export the patch. Never commit, push or open a pull request:
 

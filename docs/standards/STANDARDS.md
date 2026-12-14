@@ -376,6 +376,9 @@ lessons are added below them.
   deferred to A3 where its consumer exists.
 - **Seen again (F2 A1b, PR #88):** the same rewrite left `the repository root/` inside code spans and a shell
   redirection to a file called `the`; the residue test refuses any rewritten path fragment in the content.
+- **Seen again (F2 A1b, PR #89):** the skills named inputs the loop never sends (`issue.md`, `telemetry.json`,
+  `candidate.diff.txt`) and outputs in prose; the content test derives the input paths and the output filenames from
+  the kernel and refuses anything else.
 - **Seen again (PR #1, the round after):** two whole ports were still wrong: an inherited live harness test that
   instantiates the OpenShell runtime sat in F1, and the fake-world builder that imports PostgreSQL, the GitHub fake
   and memory sat in F1 as a port. The fix was mechanical, not another reading: every port's imports were resolved

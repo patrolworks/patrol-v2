@@ -11,7 +11,8 @@ Work from the repository's own files, never from assumptions about its stack.
 
 ## Find the commands
 
-1. Read `repo-instructions.md` first when it exists: it often names the exact commands.
+1. Read the repository instructions in `.patrol/inputs/instructions/` first when the task lists them: they often name
+   the exact commands.
 2. Otherwise read the manifests and scripts at the repository root, and the CI configuration. The CI steps are the
    commands that must pass.
 3. Prefer the narrowest command that covers your change, then run the full set once before you finish.

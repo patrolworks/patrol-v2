@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { producerResultSchema, scoreResultSchema } from "@patrolworks/kernel";
+import { EXPECTED_OUTPUTS, producerResultSchema, scoreResultSchema } from "@patrolworks/kernel";
 import {
   computePersonaDigest,
   loadPersonaBundle,
@@ -130,4 +130,63 @@ test("the persona content carries no residue of the mechanical rewrite (#88)", (
   expect(developer).toContain(
     "write nothing else outside the workspace, except scratch files in `/tmp`",
   );
+});
+
+const OUTPUT_FILES = new Set(
+  Object.values(EXPECTED_OUTPUTS).flatMap((outputs) => Object.values(outputs)),
+);
+const INPUT_FILES: Record<string, string> = {
+  brief: "brief.md",
+  ...Object.assign({}, ...Object.values(EXPECTED_OUTPUTS)),
+};
+
+/** A named input is real when the loop writes that kind and filename; `instructions` is conditional. */
+const knownInput = (kind: string, filename: string): boolean =>
+  kind === "instructions" || INPUT_FILES[kind] === filename;
+
+test("every file a bundle tells the agent to write is an EXPECTED_OUTPUTS file (#88 R1)", () => {
+  const written = new Set<string>();
+  for (const name of BUNDLES) {
+    for (const file of filesOf(name)) {
+      const text = readFileSync(file, "utf8");
+      for (const match of text.matchAll(/Write `([^`/\s]+)`/g)) {
+        const file = match[1];
+        if (file !== undefined) written.add(file);
+      }
+      for (const fence of text.matchAll(/```sh\n([\s\S]*?)```/g)) {
+        for (const line of (fence[1] ?? "").split("\n")) {
+          for (const match of line.matchAll(/>\s*([^\s/]+)/g)) {
+            const file = match[1];
+            if (file !== undefined) written.add(file);
+          }
+        }
+      }
+    }
+  }
+  expect([...written].sort()).toEqual([...OUTPUT_FILES].sort());
+  for (const file of written) expect(OUTPUT_FILES.has(file)).toBe(true);
+});
+
+test("every input a bundle names is one the loop writes (#88 R2)", () => {
+  const named = new Set<string>();
+  for (const name of BUNDLES) {
+    for (const file of filesOf(name)) {
+      const text = readFileSync(file, "utf8");
+      expect(text).not.toMatch(/\bissue\.md\b|telemetry\.json|candidate\.diff\.txt|checks\.json/);
+      for (const match of text.matchAll(/\.patrol\/inputs\/[A-Za-z0-9._/-]+/g)) named.add(match[0]);
+    }
+  }
+  expect(named.size).toBeGreaterThan(0);
+  for (const path of named) {
+    const file = /^\.patrol\/inputs\/([a-z-]+)\/([A-Za-z0-9._-]+)$/.exec(path);
+    const dir = /^\.patrol\/inputs\/([a-z-]+)\/$/.exec(path);
+    const ok =
+      path === ".patrol/inputs/" ||
+      (file !== null
+        ? knownInput(file[1] ?? "", file[2] ?? "")
+        : dir !== null
+          ? knownInput(dir[1] ?? "", "")
+          : false);
+    expect({ path, ok }).toEqual({ path, ok: true });
+  }
 });
