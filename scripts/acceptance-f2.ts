@@ -55,14 +55,14 @@ export const F2_STEPS: readonly F2Step[] = [
   },
   {
     id: "A5",
-    title: "persona adjustments + A/B on seeded F1 defects",
+    title: "personas (reviewer, implementer, spec, plan) with digests + A/B",
     demo: "bun scripts/acceptance-f2.ts --step A5",
     expected:
-      "recall +2 defects with FP flat against the pre-registered threshold (3 runs per cell)",
+      "4 personas digest-pinned; A/B on the F1-brief baseline recalls +2 defects with FP flat (threshold pre-registered, 3 runs per cell)",
     negativeProof: "score the clean controls: any finding is a false positive and fails the step",
-    prerequisites: "A1a, A1b, and A2 for the classes",
-    check: () =>
-      red("red: no checkable-rule checklist and no A/B corpus exist (A5 not implemented)"),
+    prerequisites:
+      "A1a, A1b (loader+content; spec/plan drafted in proposals/personas-spec-plan.md), A2 for the classes",
+    check: () => red("red: no personas and no A/B harness exist (A5 not implemented)"),
   },
   {
     id: "A2",
