@@ -58,6 +58,26 @@ test("the live tree passes every code guard", () => {
   expect(assertKernelEntropy(root)).toEqual([]);
 });
 
+function contractTree(text: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "patrol-guards-contract-"));
+  mkdirSync(join(dir, "packages/contract/src"), { recursive: true });
+  writeFileSync(
+    join(dir, "packages/contract/package.json"),
+    JSON.stringify({ name: "@patrolworks/contract", private: true }),
+  );
+  writeFileSync(join(dir, "packages/contract/src/index.ts"), text);
+  return dir;
+}
+
+test("the contract imports no Patrol package (A4a)", () => {
+  const dir = contractTree('import { decide } from "@patrolworks/kernel";\n');
+  try {
+    expect(assertImportDirection(dir).join(" ")).toContain("contract imports kernel");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a process read and a machine path in product code fail the guard", () => {
   red(assertProcessReads, 'export const home = process.env["HOME"];\n', "process read");
   red(assertProcessReads, `export const at = "${home}";\n`, "machine path");
