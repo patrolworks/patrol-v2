@@ -232,17 +232,29 @@ const ENV_FLAG = /GIT_CONFIG_(?:GLOBAL|NOSYSTEM)\s*:/;
  * The value an identifier is bound to in this file (`const env = …` or `const env = (…) => …`), or null. Used to
  * resolve an `env: env` that is really a literal the file assembles (#79's residue).
  */
-function bindingOf(text: string, name: string): string | null {
+function bindingOf(text: string, name: string, before: number): string | null {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const bound = new RegExp(`(?:const|let|var)\\s+${escaped}\\s*(?::[^=]+)?=\\s*`).exec(text);
-  if (bound === null) {
-    const fn = new RegExp(`(?:const|let|var)\\s+${escaped}\\s*=\\s*\\(`).exec(text);
-    return fn === null ? null : "";
+  const pattern = new RegExp(`(?:const|let|var)\\s+${escaped}\\s*(?::[^=]+)?=\\s*`, "g");
+  // The LAST binding before the call: a file with two `env`s is decided on the one this call can see (#80 R2).
+  let found: RegExpExecArray | null = null;
+  for (const match of text.matchAll(pattern)) {
+    if ((match.index ?? 0) >= before) break;
+    found = match as RegExpExecArray;
   }
-  return text.slice(
-    (bound.index ?? 0) + bound[0].length,
-    (bound.index ?? 0) + bound[0].length + 400,
-  );
+  if (found === null) return null;
+  const at = (found.index ?? 0) + found[0].length;
+  return text.slice(at, at + 400);
+}
+
+/** A helper defined in this file, by name: its body, or null when the name is imported (the doc names that limit). */
+function helperBodyOf(text: string, name: string): string | null {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const fn = new RegExp(`function\\s+${escaped}\\s*\\(`).exec(text);
+  if (fn !== null)
+    return text.slice((fn.index ?? 0) + fn[0].length, (fn.index ?? 0) + fn[0].length + 600);
+  const bound = bindingOf(text, name, text.length);
+  if (bound === null || !/^\s*\(|^\s*[A-Za-z_$][\w$]*\s*=>/.test(bound)) return null;
+  return bound;
 }
 
 /**
@@ -250,6 +262,8 @@ function bindingOf(text: string, name: string): string | null {
  * identifier, or a spread of one — never a literal the file assembles (the review's R1 on #78: a file-level rule
  * excused `reconcile/git.ts`, which had a second definition of the env and lost `GIT_TERMINAL_PROMPT`). A second
  * definition of the hermetic env anywhere but `trust.ts` (and the harness's documented git flags) is a violation too.
+ * A call to a helper the file defines is held to the shared env; a helper that comes from an import is accepted — the
+ * limit of a text guard, named rather than hidden.
  */
 export function assertGitEnv(root: string): string[] {
   const { files, errors } = productFiles(root);
@@ -269,8 +283,17 @@ export function assertGitEnv(root: string): string[] {
         : ENV_SHORTHAND.test(region)
           ? "env"
           : "";
+      // A call to a helper this file defines is held to the shared env; an imported helper is accepted, and the doc
+      // says so — that is the limit of what a text guard can see (#80 R1).
+      const called = /^(?<fn>[A-Za-z_$][\w$.]*)\s*\(/.exec(value)?.groups?.fn ?? "";
+      if (called !== "" && called !== "checkoutGitEnv") {
+        const body = helperBodyOf(text, called);
+        if (body !== null && !/checkoutGitEnv\s*\(|\{\s*\.\.\.\s*[A-Za-z_$]/.test(body))
+          out.push(`${path}: git spawn without checkoutGitEnv`);
+        continue;
+      }
       if (name !== "") {
-        const bound = bindingOf(text, name);
+        const bound = bindingOf(text, name, match.index ?? 0);
         if (bound === null) continue;
         // The binding is the shared helper, a call to one, a spread of either, or another identifier it names.
         if (/^\s*(?:checkoutGitEnv\s*\(|[A-Za-z_$][\w$.]*\s*\()/.test(bound)) continue;
@@ -298,8 +321,9 @@ const PRIVATE_READERS = new Set([
 
 /**
  * A7: a product file that reads a **secret-looking path literal** goes through `readPrivateFile` (one `O_NOFOLLOW` open,
- * `fstat` on the descriptor). Decided per call — the read API and the literal in the same call — so a path built on the
- * previous line or a `tokenizerPath` field does not trip it, and `Bun.file`/`openSync` do not slip past it (#78 R2).
+ * `fstat` on the descriptor). Decided per call: the read API and the literal in the same call, or in the two lines above
+ * it — the documented limit of the cross-line shape — so a path built further up, or a `tokenizerPath` field, does not
+ * trip it, and `Bun.file`/`openSync` do not slip past it (#78 R2, #79).
  */
 export function assertPrivateRead(root: string): string[] {
   const { files, errors } = productFiles(root);
