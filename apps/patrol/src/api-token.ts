@@ -71,23 +71,42 @@ export async function ensureApiToken(path: string): Promise<ApiTokenEnsure> {
   }
   const token = randomBytes(32).toString("hex");
   const tempPath = join(dirname(path), `.api-token.create-${randomBytes(16).toString("hex")}`);
+  let result: ApiTokenEnsure | null = null;
+  let tempOurs = false;
   try {
     await writeFile(tempPath, `${token}\n`, { flag: "wx", mode: 0o600 });
-  } catch {
-    return { kind: "failure" };
-  }
-  try {
-    await link(tempPath, path);
-    return { kind: "ok", token, created: true };
+    tempOurs = true;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") return { kind: "failure" };
-    const winner = await loadApiToken(path);
-    if (winner.kind === "ok") return { kind: "ok", token: winner.token, created: false };
-    // "missing" here means the winner vanished between the race and the re-read: a failure to converge, not an absence to act on.
-    return { kind: winner.kind === "missing" ? "failure" : winner.kind };
-  } finally {
-    await unlink(tempPath).catch(() => undefined);
+    result = { kind: "failure" };
+    // A write that failed after creating the temp (e.g. ENOSPC) leaves a partial file behind: it is
+    // ours to remove below. An EEXIST collision is somebody else's temp — never unlink that.
+    tempOurs = (error as NodeJS.ErrnoException).code !== "EEXIST";
   }
+  if (result === null) {
+    try {
+      await link(tempPath, path);
+      result = { kind: "ok", token, created: true };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        result = { kind: "failure" };
+      } else {
+        const winner = await loadApiToken(path);
+        if (winner.kind === "ok") result = { kind: "ok", token: winner.token, created: false };
+        // "missing" here means the winner vanished between the race and the re-read: a failure to converge, not an absence to act on.
+        else result = { kind: winner.kind === "missing" ? "failure" : winner.kind };
+      }
+    }
+  }
+  // Cleanup is part of the result (audit #46): a temp we cannot remove fails the ensure instead of being
+  // swallowed — the caller must not believe a clean, converged create happened around a leftover.
+  if (tempOurs) {
+    try {
+      await unlink(tempPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") result = { kind: "failure" };
+    }
+  }
+  return result ?? { kind: "failure" };
 }
 
 /** Constant-time token comparison over fixed-length digests: neither length nor content leaks through timing. */

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -11,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { ensureApiToken, loadApiToken, tokenMatches } from "@patrolworks/patrol";
 
 const SYNTHETIC = "a".repeat(64);
@@ -153,4 +154,28 @@ test("tokenMatches is a digest comparison: exact match only, any length refused"
   expect(tokenMatches("short", SYNTHETIC)).toBe(false);
   expect(tokenMatches("", SYNTHETIC)).toBe(false);
   expect(tokenMatches(SYNTHETIC, "")).toBe(false);
+});
+
+test("a temp write that fails after creating the file leaves no partial temp behind (audit #46)", async () => {
+  // RLIMIT_FSIZE=0 with SIGXFSZ ignored makes the temp write fail after the create: the partial file
+  // must be unlinked by the failure path, not left in the directory (the old early return skipped it).
+  const r = rig();
+  try {
+    const probe = join(r.home, "probe.ts");
+    const apiToken = resolve(import.meta.dir, "../../apps/patrol/src/api-token.ts");
+    writeFileSync(
+      probe,
+      `import { ensureApiToken } from ${JSON.stringify(apiToken)};\nconst result = await ensureApiToken(${JSON.stringify(r.file)});\nconsole.log("kind=" + result.kind);\n`,
+    );
+    const done = Bun.spawnSync(
+      ["bash", "-c", `trap "" XFSZ; ulimit -f 0; exec bun ${JSON.stringify(probe)}`],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    expect(done.stdout.toString()).toContain("kind=failure");
+    const dir = join(r.file, "..");
+    expect(readdirSync(dir).filter((name) => name.startsWith(".api-token.create-"))).toEqual([]);
+    expect(existsSync(r.file)).toBe(false);
+  } finally {
+    r.cleanup();
+  }
 });
