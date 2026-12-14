@@ -1,6 +1,5 @@
-import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { improvementCardSchema } from "@patrolworks/kernel";
@@ -106,16 +105,20 @@ test("5: two classes each repeated produce two cards (#A3)", () => {
   }
 });
 
-test("6: a fault after the occurrence rolls both back, and the retry gives one of each (#A3)", () => {
+test("6: a failure of the card insert itself rolls the occurrence back, and the retry gives one of each (#A3)", () => {
   const r = rig();
   try {
     deliver(r.store, occurrence("21", "x:1"));
-    expect(() =>
-      r.store.tx(() => {
-        recordOccurrence(r.store.q, occurrence("21", "x:2"));
-        throw new Error("injected after the occurrence");
-      }),
-    ).toThrow("injected after the occurrence");
+    // The failure is the card's own insert, raised by the database: an enqueue wrapped in try/catch cannot hide it, and
+    // the occurrence must go with it because they share one transaction.
+    r.store.q.run(
+      "create trigger a3_inject before insert on improvement_cards begin select raise(abort, 'injected card failure'); end",
+    );
+    try {
+      expect(() => deliver(r.store, occurrence("21", "x:2"))).toThrow(/injected card failure/);
+    } finally {
+      r.store.q.run("drop trigger a3_inject");
+    }
     // One transaction: the occurrence and its card are both gone.
     expect(problemsOfClass(r.store.q, "21")).toHaveLength(1);
     expect(improvementCards(r.store.q)).toEqual([]);
@@ -159,6 +162,31 @@ test("7: the queue is the index, not memory: reopen the store and deliver again 
   }
 });
 
+test("9: an invalid enqueue is refused before any query, so the listing stays readable (#A3 R2)", () => {
+  const r = rig();
+  try {
+    // Outside a transaction, exactly as a caller without one would: a class the contract refuses.
+    expect(() =>
+      enqueueImprovement(r.store.q, {
+        problemId: "p1",
+        failureClass: "c21",
+        firstProblemId: "p0",
+        createdAtMs: 1,
+      }),
+    ).toThrow();
+    expect(improvementCards(r.store.q)).toEqual([]);
+    expect(r.store.q.get<{ n: number }>("select count(*) as n from improvement_cards")).toEqual({
+      n: 0,
+    });
+    // And the listing still parses for a later, valid card.
+    deliver(r.store, occurrence("21", "x:1"));
+    deliver(r.store, occurrence("21", "x:2"));
+    expect(improvementCards(r.store.q)).toHaveLength(1);
+  } finally {
+    r.cleanup();
+  }
+});
+
 test("8: the card is closed: an extra key or another status is refused (#A3)", () => {
   const card = {
     schema_version: 1,
@@ -172,5 +200,13 @@ test("8: the card is closed: an extra key or another status is refused (#A3)", (
   expect(improvementCardSchema.safeParse({ ...card, extra: 1 }).success).toBe(false);
   expect(improvementCardSchema.safeParse({ ...card, status: "done" }).success).toBe(false);
   expect(improvementCardSchema.safeParse({ ...card, created_at_ms: -1 }).success).toBe(false);
-  void Database;
+  // The generated schema names itself: the title comes from the exhaustive map, never a fallback.
+  const json = JSON.parse(
+    readFileSync(
+      join(import.meta.dir, "../../packages/kernel/schemas/improvement-card.schema.json"),
+      "utf8",
+    ),
+  ) as { title?: string; required?: string[] };
+  expect(json.title).toBe("ImprovementCard");
+  expect(json.required?.sort()).toEqual(Object.keys(card).sort());
 });

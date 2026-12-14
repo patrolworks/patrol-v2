@@ -36,6 +36,16 @@ export function enqueueImprovement(
     createdAtMs: number;
   },
 ): Enqueued {
+  // The card is parsed against the contract before any query, so an invalid enqueue leaves no row behind and cannot
+  // poison the listing for every later reader (A2's R2, applied here).
+  improvementCardSchema.parse({
+    schema_version: 1,
+    id: input.problemId,
+    failure_class: input.failureClass,
+    first_problem_id: input.firstProblemId,
+    status: "queued",
+    created_at_ms: input.createdAtMs,
+  });
   const before = q.get<Row>(
     "select * from improvement_cards where failure_class = ? and status = 'queued'",
     input.failureClass,
