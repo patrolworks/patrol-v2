@@ -192,7 +192,16 @@ export class LocalWorktree implements TurnRuntime {
       env: {
         ...command.env,
         ...sandbox.spec.env,
-        // Reserved variables last: a harness or a spec cannot point the child at the operator HOME or log.
+        // The adapter's credential and git guards are reserved: a card cannot override them. HOME and the log
+        // stay last (A4, A10).
+        ...Object.fromEntries(
+          Object.entries(command.env).filter(
+            ([key]) =>
+              key === "CLAUDE_CODE_OAUTH_TOKEN" ||
+              key === "GIT_TERMINAL_PROMPT" ||
+              key.startsWith("GIT_CONFIG_"),
+          ),
+        ),
         HOME: sandbox.home,
         PATROL_TURN_LOG: log,
       },

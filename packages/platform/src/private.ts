@@ -1,4 +1,5 @@
-import { lstat, readFile, stat } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 
 export type PrivateFileRead =
@@ -45,21 +46,24 @@ export async function readPrivateFile(path: string): Promise<PrivateFileRead> {
       current = parent;
     }
   }
-  let info: Awaited<ReturnType<typeof lstat>>;
+  // One open with O_NOFOLLOW proves and reads the same object: fstat on the descriptor, then read from it (R2).
+  let handle: Awaited<ReturnType<typeof open>>;
   try {
-    info = await lstat(path);
+    handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === "ENOENT"
-      ? { kind: "absent" }
-      : { kind: "failure" };
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === "ENOENT" ? { kind: "absent" } : { kind: "mode" };
   }
-  if (!info.isFile()) return { kind: "mode" };
-  if ((info.mode & 0o777) !== 0o600) return { kind: "mode" };
-  let value: string;
   try {
-    value = (await readFile(path, "utf8")).trim();
+    const info = await handle.stat();
+    if (!info.isFile()) return { kind: "mode" };
+    if ((info.mode & 0o777) !== 0o600) return { kind: "mode" };
+    const value = (await handle.readFile("utf8")).trim();
+    if (value === "") return { kind: "mode" };
+    return { kind: "ok", value };
   } catch {
     return { kind: "failure" };
+  } finally {
+    await handle.close();
   }
-  return value === "" ? { kind: "mode" } : { kind: "ok", value };
 }

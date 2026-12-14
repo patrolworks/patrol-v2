@@ -2,7 +2,7 @@ import { accessSync, constants, mkdtempSync, realpathSync, rmSync, statSync } fr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EXPECTED_OUTPUTS, isReview, type TaskEnvelope } from "@patrolworks/kernel";
-import { readPrivateFile, UNIT_PATH } from "@patrolworks/platform";
+import { type Clock, readPrivateFile, UNIT_PATH } from "@patrolworks/platform";
 import { type HarnessAdapter, type HarnessCommand, HarnessRefusal } from "./port.ts";
 
 /**
@@ -21,6 +21,8 @@ export type ClaudeAdapterOptions = {
   /** The operator's token file; read at dispatch, `0600`, ancestors proven. */
   tokenFile: string;
   persona: { name: string; text: string; digest: string };
+  /** The injected clock bounds the version probe (the adapter reads no process clock). */
+  clock: Clock;
   /** The version probe's bound; a probe that hangs is a typed refusal, not a silent empty version. */
   versionTimeoutMs?: number;
 };
@@ -113,30 +115,82 @@ export class ClaudeAdapter implements HarnessAdapter {
     return { argv, env };
   }
 
-  /** `claude --version` with a minimal environment and no credential; the temporary HOME is removed in finally. */
+  /**
+   * `claude --version` with a minimal environment and no credential. One absolute deadline bounds the spawn, the
+   * exit, the stdout read and the teardown; a probe that does not end after SIGKILL is a typed refusal (R1).
+   */
   async version(): Promise<string> {
     if (this.cachedVersion !== null) return this.cachedVersion;
-    const home = mkdtempSync(join(tmpdir(), "patrol-claude-version-"));
+    let home: string;
     try {
-      const child = Bun.spawn([this.binary, "--version"], {
-        env: { PATH: UNIT_PATH, HOME: home },
-        stdout: "pipe",
-        stderr: "pipe",
-        stdin: "ignore",
+      home = mkdtempSync(join(tmpdir(), "patrol-claude-version-"));
+    } catch (error) {
+      throw new HarnessRefusal("the claude version home could not be created", "version", {
+        cause: error,
       });
+    }
+    try {
+      let child: ReturnType<typeof Bun.spawn>;
+      try {
+        child = Bun.spawn([this.binary, "--version"], {
+          env: { PATH: UNIT_PATH, HOME: home },
+          stdout: "pipe",
+          stderr: "pipe",
+          stdin: "ignore",
+        });
+      } catch (error) {
+        throw new HarnessRefusal("the claude version probe could not start", "version", {
+          cause: error,
+        });
+      }
+      const deadline = this.options.clock.now() + this.timeoutMs;
+      const left = (): number => Math.max(0, deadline - this.options.clock.now());
       const outcome = await Promise.race([
         child.exited.then((code) => ({ kind: "exit" as const, code })),
-        Bun.sleep(this.timeoutMs).then(() => ({ kind: "timeout" as const })),
+        this.options.clock.sleep(left()).then(() => ({ kind: "timeout" as const })),
       ]);
       if (outcome.kind === "timeout") {
-        child.kill("SIGKILL");
-        throw new HarnessRefusal("the claude version probe timed out", "version");
+        try {
+          child.kill("SIGKILL");
+        } catch (error) {
+          // The child may already be gone; the confirmed end below is the proof, not the kill call.
+          void error;
+        }
+        const ended = await Promise.race([
+          child.exited.then(() => true),
+          this.options.clock.sleep(1_000).then(() => false),
+        ]);
+        throw new HarnessRefusal(
+          ended
+            ? "the claude version probe timed out"
+            : "the claude version probe did not end after SIGKILL",
+          "version",
+        );
       }
-      const text = (await new Response(child.stdout).text()).trim();
-      if (outcome.code !== 0 || text === "")
+      const stream = child.stdout;
+      if (!(stream instanceof ReadableStream))
+        throw new HarnessRefusal("the claude version output is not readable", "version");
+      const read = await Promise.race([
+        new Response(stream).text().then((value) => ({ kind: "text" as const, value })),
+        this.options.clock.sleep(left()).then(() => ({ kind: "timeout" as const })),
+      ]);
+      if (read.kind === "timeout") {
+        try {
+          child.kill("SIGKILL");
+        } catch (error) {
+          // The leader already exited; the output stream is what overran the budget.
+          void error;
+        }
+        throw new HarnessRefusal(
+          "the claude version output did not close within the probe budget",
+          "version",
+        );
+      }
+      const value = read.value.trim();
+      if (outcome.code !== 0 || value === "")
         throw new HarnessRefusal("the claude version probe failed", "version");
-      this.cachedVersion = text;
-      return text;
+      this.cachedVersion = value;
+      return value;
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

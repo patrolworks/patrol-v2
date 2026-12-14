@@ -67,6 +67,7 @@ test("the prepared acceptance runs end to end: persona, trust record, turn, forg
     expect(report.ok).toBe(true);
     expect(report.gates.map((gate) => `${gate.name}:${gate.verdict}`)).toEqual([
       "persona-digest:pass",
+      "no-remotes:pass",
       "trust-record:pass",
       "turn-complete:pass",
       "forge-publish:pass",
@@ -105,6 +106,20 @@ test("the prepared acceptance runs end to end: persona, trust record, turn, forg
     r.cleanup();
   }
 }, 180_000);
+
+test("a target repository with a remote fails the no-remotes pre-check before any turn (A21)", async () => {
+  const r = rig();
+  try {
+    execFileSync("git", ["-C", r.repo, "remote", "add", "origin", "git@example.invalid:x.git"]);
+    const report = await runAcceptance(r.deps);
+    expect(report.gates.find((gate) => gate.name === "no-remotes")?.verdict).toBe("fail");
+    expect(report.evidence).toBeNull();
+    expect(report.ok).toBe(false);
+    expect(existsSync(r.deps.workRootDir)).toBe(false);
+  } finally {
+    r.cleanup();
+  }
+}, 60_000);
 
 test("without the trust record the gates fail typed with reasons and no evidence is written", async () => {
   const r = rig({ trust: false });

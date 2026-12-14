@@ -266,6 +266,25 @@ export async function runAcceptance(deps: AcceptanceDeps): Promise<AcceptanceRep
     }
   })();
 
+  // Gate 1b: the target repository has no remotes (A21). A turn runs as the operator; a git/ssh remote would
+  // read ~/.ssh outside the sandbox HOME, so the pre-check refuses before any worktree or turn.
+  let remotes: string[] = [];
+  try {
+    const text = gitText(deps.targetRepo, ["remote"], deps.operatorHome);
+    remotes = text === "" ? [] : text.split("\n").filter((name) => name !== "");
+  } catch (error) {
+    gate("no-remotes", false, errorReason(error));
+    return { gates, evidence: null, headSha: null, ok: false };
+  }
+  if (
+    !gate(
+      "no-remotes",
+      remotes.length === 0,
+      remotes.length === 0 ? undefined : `the target repository has remotes: ${remotes.join(", ")}`,
+    )
+  )
+    return { gates, evidence: null, headSha: null, ok: false };
+
   mkdirSync(deps.workRootDir, { recursive: true, mode: 0o700 });
   const stubPath = deps.stubPath;
 

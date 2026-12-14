@@ -17,16 +17,20 @@ import {
   CLAUDE_DISALLOWED_TOOLS,
   CLAUDE_SETTINGS_FLAGS,
   ClaudeAdapter,
+  type ClaudeAdapterOptions,
   HarnessRefusal,
   LocalWorktree,
   stagePrompt,
   verifyPersonaBundle,
 } from "@patrolworks/orchestrator";
 import { RealProcessPort, recordOptIn, systemClock } from "@patrolworks/platform";
+import { FakeClock } from "@patrolworks/testing";
 
 const FAKE = resolve(import.meta.dir, "../support/fake-claude.ts");
 const PERSONA = resolve(import.meta.dir, "../../content/personas/developer");
 const TOKEN = "e".repeat(64);
+const buildAdapter = (options: Omit<ClaudeAdapterOptions, "clock">): ClaudeAdapter =>
+  new ClaudeAdapter({ ...options, clock: systemClock });
 
 const git = (cwd: string, args: readonly string[]): string => {
   const done = Bun.spawnSync(["git", "-C", cwd, ...args], {
@@ -104,7 +108,11 @@ test("the adapter builds the exact permission set and keeps the token only in th
   try {
     const binary = wrapper(ctx.dir, "claude");
     const token = tokenFile(ctx.dir);
-    const adapter = new ClaudeAdapter({ binary, tokenFile: token, persona: await persona() });
+    const adapter = buildAdapter({
+      binary,
+      tokenFile: token,
+      persona: await persona(),
+    });
     const command = await adapter.command(task(ctx.base));
     expect(command.argv).toContain("--permission-mode");
     expect(command.argv).toContain(CLAUDE_ALLOWED_TOOLS);
@@ -137,17 +145,22 @@ test("a real turn through the local worktree sees the token only in env and the 
       home,
       repo: ctx.repo,
       baseSha: ctx.base,
-      harness: new ClaudeAdapter({
+      clock: systemClock,
+      harness: buildAdapter({
         binary: wrapper(ctx.dir, "claude"),
         tokenFile: token,
         persona: await persona(),
       }),
-      clock: systemClock,
       process: new RealProcessPort(),
       rootDir: join(ctx.dir, "worktrees"),
       stopBudgetMs: 500,
     });
-    await real.create({ name: "s1", repo: ctx.repo, baseSha: ctx.base });
+    await real.create({
+      name: "s1",
+      repo: ctx.repo,
+      baseSha: ctx.base,
+      env: { CLAUDE_CODE_OAUTH_TOKEN: "spec-token", GIT_CONFIG_NOSYSTEM: "0" },
+    });
     await real.putFile(
       "s1",
       ".patrol/task.json",
@@ -201,19 +214,20 @@ test("a token file that is missing, 0644 or under a dangling ancestor refuses be
   try {
     const binary = wrapper(ctx.dir, "claude");
     const bundle = await persona();
-    const missing = new ClaudeAdapter({
+    const missing = buildAdapter({
       binary,
       tokenFile: join(ctx.dir, "missing"),
       persona: bundle,
     });
     await expect(missing.command(task(ctx.base))).rejects.toBeInstanceOf(HarnessRefusal);
-    const loose = new ClaudeAdapter({
+    const loose = buildAdapter({
       binary,
       tokenFile: tokenFile(ctx.dir, 0o644),
       persona: bundle,
     });
-    await expect(loose.command(task(ctx.base))).rejects.toMatchObject({ code: "token" });
-    rmSync(join(ctx.dir, "claude.json"), { force: true });
+    const looseError = await loose.command(task(ctx.base)).catch((error: unknown) => error);
+    expect(looseError).toMatchObject({ code: "token" });
+    expect((looseError as Error).message).not.toContain(TOKEN);
   } finally {
     rmSync(ctx.dir, { recursive: true, force: true });
   }
@@ -222,23 +236,21 @@ test("a token file that is missing, 0644 or under a dangling ancestor refuses be
 test("a relative or non-executable binary is refused before the spawn", async () => {
   const ctx = repo();
   try {
-    expect(
-      () =>
-        new ClaudeAdapter({
-          binary: "claude",
-          tokenFile: tokenFile(ctx.dir),
-          persona: { name: "d", text: "", digest: `sha256:${"a".repeat(64)}` },
-        }),
+    expect(() =>
+      buildAdapter({
+        binary: "claude",
+        tokenFile: tokenFile(ctx.dir),
+        persona: { name: "d", text: "", digest: `sha256:${"a".repeat(64)}` },
+      }),
     ).toThrow(HarnessRefusal);
     const plain = join(ctx.dir, "plain");
     writeFileSync(plain, "not executable\n");
-    expect(
-      () =>
-        new ClaudeAdapter({
-          binary: plain,
-          tokenFile: tokenFile(ctx.dir),
-          persona: { name: "d", text: "", digest: `sha256:${"a".repeat(64)}` },
-        }),
+    expect(() =>
+      buildAdapter({
+        binary: plain,
+        tokenFile: tokenFile(ctx.dir),
+        persona: { name: "d", text: "", digest: `sha256:${"a".repeat(64)}` },
+      }),
     ).toThrow(HarnessRefusal);
   } finally {
     rmSync(ctx.dir, { recursive: true, force: true });
@@ -249,19 +261,33 @@ test("exit 0 without a result is not success, and a failing version probe is typ
   const ctx = repo();
   try {
     const binary = wrapper(ctx.dir, "claude");
-    const adapter = new ClaudeAdapter({
+    const adapter = buildAdapter({
       binary,
       tokenFile: tokenFile(ctx.dir),
       persona: await persona(),
     });
-    const failing = new ClaudeAdapter({
+    const failing = buildAdapter({
       binary: wrapper(ctx.dir, "claude-fail", true),
       tokenFile: tokenFile(ctx.dir),
       persona: await persona(),
     });
     await expect(failing.version()).rejects.toMatchObject({ code: "version" });
+    const hang = join(ctx.dir, "claude-hang");
+    writeFileSync(hang, "#!/bin/sh\nexec sleep 60\n");
+    chmodSync(hang, 0o700);
+    const clock = new FakeClock();
+    const pending = new ClaudeAdapter({
+      binary: hang,
+      tokenFile: tokenFile(ctx.dir),
+      persona: await persona(),
+      clock,
+      versionTimeoutMs: 300,
+    });
+    const probe = pending.version();
+    clock.advance(400);
+    await expect(probe).rejects.toMatchObject({ code: "version" });
     expect(adapter.name).toBe("claude");
   } finally {
     rmSync(ctx.dir, { recursive: true, force: true });
   }
-});
+}, 5_000);
