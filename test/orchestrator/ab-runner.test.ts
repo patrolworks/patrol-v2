@@ -23,9 +23,22 @@ const RULES: ReviewRules = {
   rubric_sha256: "c".repeat(64),
 };
 
+// The real persona texts: the preflight refuses an arm that does not carry the output contract (frente 3), so a
+// placeholder text would be an arm the run could never make.
+const ROOT = join(import.meta.dir, "..", "..");
 const ARMS: readonly Arm[] = [
-  { label: "A", name: "reviewer", digest: "a".repeat(64), text: "the baseline reviewer" },
-  { label: "B", name: "reviewer", digest: "b".repeat(64), text: "the candidate reviewer" },
+  {
+    label: "A",
+    name: "reviewer",
+    digest: "a".repeat(64),
+    text: readFileSync(join(ROOT, "test/support/ab/arms/a.md"), "utf8"),
+  },
+  {
+    label: "B",
+    name: "reviewer",
+    digest: "b".repeat(64),
+    text: readFileSync(join(ROOT, "content/personas/reviewer/agents/reviewer.md"), "utf8"),
+  },
 ];
 
 const taskFor = (item: AbCase): TaskEnvelope => ({
