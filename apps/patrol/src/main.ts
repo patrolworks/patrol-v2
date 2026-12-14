@@ -10,6 +10,7 @@ import {
 import {
   ConsoleSink,
   checkoutOf,
+  FileSecretSource,
   resolveStorePath,
   systemClock,
   writeInvalidArguments,
@@ -109,6 +110,7 @@ if (argv[0] === "serve") {
     {
       doctor: () => doctorChecks(deps),
       board,
+      reasonSecrets: new FileSecretSource(home),
     },
   );
   if (started.kind === "refused-environment") {

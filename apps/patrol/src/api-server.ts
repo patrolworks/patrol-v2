@@ -1,5 +1,5 @@
-import type { BoardReader } from "@patrolworks/orchestrator";
-import type { Check } from "@patrolworks/platform";
+import type { BoardReader, CardSummary } from "@patrolworks/orchestrator";
+import { type Check, redactAndTrim, type SecretSource } from "@patrolworks/platform";
 import { ensureApiToken, tokenMatches } from "./api-token.ts";
 
 /**
@@ -53,6 +53,7 @@ export interface ApiServerOptions {
   /** The board read port; until the real reader lands (F1b) the daemon leaves this unwired and the board routes answer 503 explicitly. */
   board?: BoardReader | undefined;
   doctor?: ApiDoctorProvider | undefined;
+  reasonSecrets?: SecretSource | undefined;
 }
 
 export interface ApiServerHandle {
@@ -119,12 +120,28 @@ function eventStream(board: BoardReader, cursorText: string): Response {
   });
 }
 
-async function routeRequest(
-  req: Request,
-  url: URL,
-  board: BoardReader | undefined,
-  doctor: ApiDoctorProvider | undefined,
-): Promise<Response> {
+const MAX_BLOCKED_REASON_CHARS = 512;
+
+async function protectReasons(
+  cards: readonly CardSummary[],
+  { token, reasonSecrets }: ApiServerOptions,
+): Promise<readonly CardSummary[]> {
+  if (!cards.some((card) => card.blockedReason !== undefined)) return cards;
+  const read = await reasonSecrets?.read();
+  if (read?.kind === "failure") throw new Error("reason redaction unavailable");
+  const secrets = read?.kind === "values" ? [token, ...read.values] : [token];
+  return cards.map((card) =>
+    card.blockedReason === undefined
+      ? card
+      : {
+          ...card,
+          blockedReason: redactAndTrim(card.blockedReason, secrets, MAX_BLOCKED_REASON_CHARS),
+        },
+  );
+}
+
+async function routeRequest(req: Request, url: URL, options: ApiServerOptions): Promise<Response> {
+  const { board, doctor } = options;
   const pathname = url.pathname;
   const cardMatch = /^\/cards\/([^/]+)$/.exec(pathname);
   const known =
@@ -134,7 +151,7 @@ async function routeRequest(
   try {
     if (pathname === "/board") {
       if (board === undefined) return jsonResponse(503, { error: "board unavailable" });
-      return jsonResponse(200, { cards: await board.board() });
+      return jsonResponse(200, { cards: await protectReasons(await board.board(), options) });
     }
     if (cardMatch !== null) {
       if (board === undefined) return jsonResponse(503, { error: "board unavailable" });
@@ -145,7 +162,9 @@ async function routeRequest(
         return jsonResponse(404, { error: "not found" });
       }
       const card = await board.show(id);
-      return card === null ? jsonResponse(404, { error: "not found" }) : jsonResponse(200, card);
+      if (card === null) return jsonResponse(404, { error: "not found" });
+      const [protectedCard] = await protectReasons([card], options);
+      return jsonResponse(200, protectedCard);
     }
     if (pathname === "/doctor") {
       if (doctor === undefined) return jsonResponse(503, { error: "doctor unavailable" });
@@ -201,7 +220,7 @@ export async function createApiServer(options: ApiServerOptions): Promise<ApiSer
       if (presented === null || !tokenMatches(presented, options.token)) {
         return jsonResponse(401, { error: "unauthorized" });
       }
-      return routeRequest(req, url, options.board, options.doctor);
+      return routeRequest(req, url, options);
     },
   });
   if (server.port === undefined) throw new ApiServerRefused("bind-refused");
@@ -229,7 +248,7 @@ export type ApiStart =
 export async function startApiServer(
   tokenFile: string | undefined,
   portText: string | undefined,
-  deps?: { doctor?: ApiDoctorProvider | undefined; board?: BoardReader | undefined },
+  deps?: Pick<ApiServerOptions, "doctor" | "board" | "reasonSecrets">,
 ): Promise<ApiStart> {
   const portValue = portText ?? "0";
   if (
@@ -247,6 +266,7 @@ export async function startApiServer(
     port: Number(portValue),
     doctor: deps?.doctor,
     board: deps?.board,
+    reasonSecrets: deps?.reasonSecrets,
   });
   return { kind: "listening", handle };
 }
