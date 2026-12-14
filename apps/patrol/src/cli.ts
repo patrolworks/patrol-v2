@@ -315,6 +315,11 @@ async function runCommand(args: readonly string[], deps: CliDeps): Promise<numbe
           rules: {
             handoff: "automatic" as const,
             max_review_attempts: deps.run.rules.max_review_attempts,
+            // The repair budget the composition root configured reaches the loop: dropping it read as the default 1
+            // (issue #74), so `maxRepairs: 0` still spent a repair turn.
+            ...(deps.run.rules.maxRepairs === undefined
+              ? {}
+              : { maxRepairs: deps.run.rules.maxRepairs }),
           },
         }),
   });

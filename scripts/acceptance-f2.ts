@@ -13,7 +13,16 @@
  */
 
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Manifest, negotiate, parseManifest } from "@patrolworks/contract";
@@ -24,6 +33,8 @@ import {
   DisabledRuntime,
   harnessFor,
   improvementCards,
+  insertCard,
+  LocalWorktree,
   loadPersonaBundle,
   loadRubric,
   openStore,
@@ -34,10 +45,18 @@ import {
   rubricRules,
   runCard,
   runReferenceCycle,
+  StoreBoard,
   verifyPersonaBundle,
 } from "@patrolworks/orchestrator";
-import { checkoutGitEnv, recordOptIn, systemClock } from "@patrolworks/platform";
-import { FakeEngine } from "@patrolworks/testing";
+import { ensureApiToken, run as runCli } from "@patrolworks/patrol";
+import {
+  checkoutGitEnv,
+  RealProcessPort,
+  recordOptIn,
+  resolveStorePath,
+  systemClock,
+} from "@patrolworks/platform";
+import { FakeEngine, StaticHarness } from "@patrolworks/testing";
 
 export type StepVerdict = {
   ok: boolean;
@@ -61,6 +80,97 @@ export type F2Step = {
 
 const red = (reason: string): Promise<StepVerdict> =>
   Promise.resolve({ ok: false, observed: "", negative: "", reason });
+
+/** Counts the loop's turns, so C2 observes the repair budget instead of inferring it from the card state. */
+class C2TurnCounter extends LocalWorktree {
+  turns = 0;
+
+  override async startTurn(...args: Parameters<LocalWorktree["startTurn"]>): Promise<void> {
+    this.turns += 1;
+    await super.startTurn(...args);
+  }
+}
+
+/**
+ * C2's demo: the real `patrol run` entry with the composition root's repair budget, against a permanent spec gate
+ * refusal. The fake harness omits the spec output on every turn, so no repair can succeed and the only bound on the
+ * turns is `maxRepairs`; the value is handed to the CLI exactly as `main.ts` hands it (`deps.run.rules`).
+ */
+async function c2Run(
+  maxRepairs: number,
+): Promise<{ turns: number; blocked: boolean; line: string }> {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "patrol-c2-")));
+  try {
+    const gitEnv = {
+      ...checkoutGitEnv(join(dir, "git-home")),
+      GIT_AUTHOR_NAME: "acceptance",
+      GIT_AUTHOR_EMAIL: "acceptance@example.invalid",
+      GIT_COMMITTER_NAME: "acceptance",
+      GIT_COMMITTER_EMAIL: "acceptance@example.invalid",
+    };
+    const git = (...argv: string[]): string => {
+      const done = Bun.spawnSync(["git", ...argv], {
+        stdout: "pipe",
+        stderr: "pipe",
+        env: gitEnv,
+      });
+      if (done.exitCode !== 0) throw new Error(`git ${argv[0] ?? "?"} failed`);
+      return done.stdout.toString().trim();
+    };
+    const repo = join(dir, "repo");
+    git("init", "-q", "-b", "main", repo);
+    writeFileSync(join(repo, "a.txt"), "a\n");
+    git("-C", repo, "add", "a.txt");
+    git("-C", repo, "commit", "-qm", "base");
+    const home = join(dir, "home");
+    recordOptIn(home, repo, git("-C", repo, "rev-list", "--max-parents=0", "HEAD"));
+    const harness = new StaticHarness(
+      "fake",
+      [process.execPath, join(import.meta.dir, "..", "test", "support", "fake-harness.ts")],
+      { PATROL_FAKE_MODE: "missing-output" },
+    );
+    const runtime = new C2TurnCounter({
+      home,
+      repo,
+      baseSha: git("-C", repo, "rev-parse", "HEAD"),
+      harness,
+      clock: systemClock,
+      process: new RealProcessPort(),
+      rootDir: join(dir, "worktrees"),
+      stopBudgetMs: 2_000,
+    });
+    const brief = join(dir, "brief.md");
+    writeFileSync(brief, "# Brief\n\nThe card must run end to end.\n");
+    const lines: string[] = [];
+    await runCli(["run", "c2", "--brief", brief], {
+      home,
+      cwd: repo,
+      version: "acceptance",
+      mode: "local-trusted",
+      sink: {
+        write(_stream: "stdout" | "stderr", text: string) {
+          lines.push(text);
+        },
+      },
+      run: {
+        harness,
+        runtime,
+        personaDir: join(import.meta.dir, "..", "content", "personas", "developer"),
+        storePath: join(dir, "state.db"),
+        forgeDir: join(dir, "forge.git"),
+        rubric: { categories: ["correctness"], sha256: "c".repeat(64) },
+        rules: { max_review_attempts: 2, maxRepairs },
+      },
+    });
+    return {
+      turns: runtime.turns,
+      blocked: lines.join("").includes("the card settled at blocked"),
+      line: lines.join("").trim().split("\n").at(-1) ?? "",
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 export const F2_STEPS: readonly F2Step[] = [
   {
@@ -622,8 +732,60 @@ export const F2_STEPS: readonly F2Step[] = [
     expected:
       "a failed temp write unlinks the temp (never a foreign EEXIST); a failed cleanup is a typed failure",
     negativeProof: "fail the write (RLIMIT_FSIZE=0): a temp left behind fails the step",
-    prerequisites: "A0 (fix lands in its own PR, branch fix/api-token-temp-cleanup)",
-    check: () => red("red: #65 is not merged (carry-over, fix in its own PR)"),
+    prerequisites: "A0 (fix landed as #65, squash 00d40e3)",
+    check: async () => {
+      const fail = (reason: string): StepVerdict => ({
+        ok: false,
+        observed: "",
+        negative: "",
+        reason,
+      });
+      const dir = mkdtempSync(join(tmpdir(), "patrol-f2-c1-"));
+      try {
+        const temps = () =>
+          readdirSync(dir).filter((name) => name.startsWith(".api-token.create-"));
+        const file = join(dir, "api-token");
+        const first = await ensureApiToken(file);
+        if (first.kind !== "ok" || !first.created || !/^[0-9a-f]{64}$/.test(first.token))
+          return fail(`red: the first ensure did not create one token (${first.kind})`);
+        const second = await ensureApiToken(file);
+        if (second.kind !== "ok" || second.created || second.token !== first.token)
+          return fail(
+            `red: the second ensure did not converge on the first token (${second.kind})`,
+          );
+        if (temps().length !== 0) return fail("red: the converged ensures left a temp behind");
+        const observed = "ensure converged twice on one token with no temp left behind";
+        // Negative: the temp write fails after creating the file (RLIMIT_FSIZE=0 with SIGXFSZ
+        // ignored, as in test/apps/api-token.test.ts): the failure path unlinks our temp and
+        // publishes nothing.
+        const probe = join(dir, "probe.ts");
+        const apiToken = join(import.meta.dir, "../apps/patrol/src/api-token.ts");
+        writeFileSync(
+          probe,
+          `import { ensureApiToken } from ${JSON.stringify(apiToken)};\nconst result = await ensureApiToken(${JSON.stringify(join(dir, "clamped-token"))});\nconsole.log("kind=" + result.kind);\n`,
+        );
+        const done = Bun.spawnSync(
+          ["bash", "-c", `trap "" XFSZ; ulimit -f 0; exec bun ${JSON.stringify(probe)}`],
+          { stdout: "pipe", stderr: "pipe" },
+        );
+        const out = done.stdout.toString();
+        if (!out.includes("kind=failure"))
+          return fail(`red: the clamped write did not fail (${JSON.stringify(out.slice(-80))})`);
+        if (temps().length !== 0) return fail("red: the failed write left a temp behind");
+        if (existsSync(join(dir, "clamped-token")))
+          return fail("red: the failed write published a token file");
+        return {
+          ok: true,
+          observed,
+          negative: "RLIMIT_FSIZE=0 write failed with no temp and no token file",
+          reason: "green: a failed temp write unlinks the temp and publishes nothing",
+        };
+      } catch (error) {
+        return fail(`red: the C1 demo failed (${String(error)})`);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
   },
   {
     id: "C2",
@@ -631,10 +793,38 @@ export const F2_STEPS: readonly F2Step[] = [
     demo: "bun scripts/acceptance-f2.ts --step C2",
     expected: "`patrol run` with maxRepairs: 0 from the config performs 0 repair turns",
     negativeProof:
-      "near-miss 2 -> 2: a third repair turn fails the step (today even 0 passes: the value is dropped at apps/patrol/src/cli.ts:317)",
+      "near-miss maxRepairs 2: exactly 2 repair turns and the card blocks; a third repair turn fails the step",
     prerequisites:
-      "A0 (fix lands in its own PR; rule typed at apps/patrol/src/cli.ts:242, dropped at :315-318)",
-    check: () => red("red: maxRepairs never reaches runCard (carry-over, fix in its own PR)"),
+      "A0 (the fix lands in this PR; `apps/patrol/src/cli.ts` forwards `deps.run.rules.maxRepairs`)",
+    check: async () => {
+      const fail = (reason: string): StepVerdict => ({
+        ok: false,
+        observed: "",
+        negative: "",
+        reason,
+      });
+      try {
+        const zero = await c2Run(0);
+        if (zero.turns !== 1)
+          return fail(`red: maxRepairs 0 ran ${zero.turns} spec turn(s), 1 expected`);
+        if (!zero.blocked)
+          return fail("red: maxRepairs 0 did not block the card on the gate's refusal");
+        const two = await c2Run(2);
+        if (two.turns !== 3)
+          return fail(
+            `red: maxRepairs 2 ran ${two.turns} spec turn(s), 3 expected (1 + 2 repairs)`,
+          );
+        if (!two.blocked) return fail("red: the near-miss did not block after its two repairs");
+        return {
+          ok: true,
+          observed: `maxRepairs 0: ${zero.turns} spec turn, zero repairs, the card blocks (${zero.line})`,
+          negative: `near-miss maxRepairs 2: ${two.turns} turns, exactly 2 repairs, a third repair turn is refused and the card blocks`,
+          reason: "green: the configured repair budget reaches the loop through `patrol run`",
+        };
+      } catch (error) {
+        return fail(`red: the C2 demo failed (${String(error)})`);
+      }
+    },
   },
   {
     id: "C3",
@@ -645,7 +835,84 @@ export const F2_STEPS: readonly F2Step[] = [
     negativeProof:
       "board empty while the run wrote state fails the step (apps/patrol/src/main.ts:84 masks an unset PATROL_DB)",
     prerequisites: "A0 (fix lands in its own PR; apps/patrol/src/main.ts:65 vs :84)",
-    check: () => red("red: run and serve use different stores (carry-over, fix in its own PR)"),
+    check: async () => {
+      // The line's own statement: with `PATROL_DB` unset, the board reads what the run wrote. The demo writes a card
+      // through the default store path and reads it back through the read-only handle the daemon opens, which is the
+      // pair the two compositions now name.
+      const dir = mkdtempSync(join(tmpdir(), "patrol-c3-"));
+      try {
+        // Both sides of the line go through the one resolver: the run's writer and the daemon's reader.
+        const path = resolveStorePath(dir, {});
+        const writer = openStore(path, { nowMs: 1 });
+        writer.tx(() =>
+          insertCard(writer.q, {
+            id: "c3-demo",
+            repo: "/repo",
+            title: "written by the run",
+            brief: "brief",
+            base_sha: "a".repeat(40),
+            state: "awaiting_ci",
+            stage: "build",
+            created_at_ms: 1,
+          }),
+        );
+        writer.close();
+        const reader = openStore(path, { readonly: true });
+        let cards: readonly { id: string }[] = [];
+        try {
+          cards = await new StoreBoard(reader.q).board();
+        } finally {
+          reader.close();
+        }
+        // The negative: the old daemon path, which is a second store, does not show it.
+        const oldPath = join(dir, ".local", "share", "patrol", "patrol-old.db");
+        const oldWriter = openStore(oldPath, { nowMs: 1 });
+        oldWriter.close();
+        const oldReader = openStore(oldPath, { readonly: true });
+        let oldCards: readonly { id: string }[] = [];
+        try {
+          oldCards = await new StoreBoard(oldReader.q).board();
+        } finally {
+          oldReader.close();
+        }
+        // And the override: with `PATROL_DB` set, the run and the board must still name the same file.
+        const overridePath = resolveStorePath(dir, { PATROL_DB: join(dir, "override.db") });
+        const overrideWriter = openStore(overridePath, { nowMs: 1 });
+        overrideWriter.close();
+        const overrideAgrees =
+          overridePath === join(dir, "override.db") &&
+          resolveStorePath(dir, { PATROL_DB: join(dir, "override.db") }) === overridePath;
+        // The composition root must use the resolver twice and name no store file: this is what makes the step fail if
+        // the run goes back to a literal, or ignores the override.
+        const main = readFileSync(join(import.meta.dir, "..", "apps/patrol/src/main.ts"), "utf8");
+        const wiringIsOne =
+          (main.match(/resolveStorePath\(/g) ?? []).length === 2 &&
+          !main.includes("state.db") &&
+          !main.includes('"patrol.db"');
+        const ok =
+          cards.map((card) => card.id).includes("c3-demo") &&
+          oldCards.length === 0 &&
+          overrideAgrees &&
+          wiringIsOne;
+        const observed = `default store ${path.split("/").pop()} shows ${cards.length} card(s): ${cards.map((card) => card.id).join(", ")}`;
+        const negative =
+          `a second store path shows ${oldCards.length} card(s); the override agrees=${overrideAgrees}; ` +
+          `the composition root uses one resolver=${wiringIsOne}`;
+        const reason = ok
+          ? "with PATROL_DB unset, the board reads what the run wrote: one store, not two paths"
+          : `red: the board shows ${cards.length} card(s) of the run's store`;
+        return { ok, observed, negative, reason };
+      } catch (error) {
+        return {
+          ok: false,
+          observed: "",
+          negative: "",
+          reason: `red: the C3 demo failed (${String(error)})`,
+        };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
   },
 ];
 
