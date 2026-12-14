@@ -65,6 +65,8 @@ const deps: {
           storePath: join(home, ".local", "share", "patrol", "state.db"),
           forgeDir: join(home, ".local", "share", "patrol", "forge.git"),
           rubric: { categories: ["correctness", "tests"], sha256: "0".repeat(64) },
+          // One rework: a review that rejects sends its findings back to the producer, and the bar stays the kernel's.
+          rules: { max_review_attempts: 2 },
         },
       }
     : {}),

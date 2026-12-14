@@ -99,8 +99,22 @@ if (task.stage.endsWith("-review")) {
     categories: string[];
     sha256: string;
   };
+  // `reject-once`: the first review of a stage scores one category below the bar, the rework passes. Used to prove the
+  // composition root's second review attempt (rules.max_review_attempts), not a rubric change.
+  // The marker lives outside the sandbox: each turn gets a fresh one, so a sandbox file could never remember the
+  // rejection. `PATROL_FAKE_STATE` names a directory the test owns.
+  const stateDir = process.env.PATROL_FAKE_STATE ?? "";
+  const marker = stateDir === "" ? "" : `${stateDir}/rejected-${task.stage}`;
+  const rejected = mode === "reject-once" && marker !== "" && !existsSync(marker);
+  if (rejected) writeFileSync(marker, "1");
   const categories = Object.fromEntries(
-    rubric.categories.map((name) => [name, { score: 4, evidence: "the fake review read it" }]),
+    rubric.categories.map((name, index) => [
+      name,
+      {
+        score: rejected && index === rubric.categories.length - 1 ? 3 : 4,
+        evidence: "the fake review read it",
+      },
+    ]),
   );
   writeFileSync(
     ".patrol/result.json",

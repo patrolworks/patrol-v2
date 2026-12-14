@@ -238,6 +238,8 @@ export type RunDeps = {
   storePath: string;
   forgeDir: string;
   rubric: { categories: readonly string[]; sha256: string };
+  /** The stage rules the run obeys; the root names the review attempts, the loop owns the rest. */
+  rules?: { max_review_attempts: number } | undefined;
 };
 
 /**
@@ -307,6 +309,14 @@ async function runCommand(args: readonly string[], deps: CliDeps): Promise<numbe
     runtime: deps.run.runtime,
     clock: systemClock,
     rubric: deps.run.rubric,
+    ...(deps.run.rules === undefined
+      ? {}
+      : {
+          rules: {
+            handoff: "automatic" as const,
+            max_review_attempts: deps.run.rules.max_review_attempts,
+          },
+        }),
   });
   for (const gate of report.gates) logger.write("stdout", `gate ${gate.name} ${gate.verdict}\n`);
   if (report.refusal !== null) {
