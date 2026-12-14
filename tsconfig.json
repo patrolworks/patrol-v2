@@ -18,6 +18,7 @@
     "noEmit": true,
     "baseUrl": ".",
     "paths": {
+      "@patrolworks/contract": ["packages/contract/src/index.ts"],
       "@patrolworks/kernel": ["packages/kernel/src/index.ts"],
       "@patrolworks/orchestrator": ["packages/orchestrator/src/index.ts"],
       "@patrolworks/platform": ["packages/platform/src/index.ts"],
