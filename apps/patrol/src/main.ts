@@ -66,7 +66,8 @@ const deps: {
           forgeDir: join(home, ".local", "share", "patrol", "forge.git"),
           rubric: { categories: ["correctness", "tests"], sha256: "0".repeat(64) },
           // One rework: a review that rejects sends its findings back to the producer, and the bar stays the kernel's.
-          rules: { max_review_attempts: 2 },
+          // One rework after a rejection and one repair after a refusal: both are composition, not contract.
+          rules: { max_review_attempts: 2, maxRepairs: 2 },
         },
       }
     : {}),

@@ -239,7 +239,7 @@ export type RunDeps = {
   forgeDir: string;
   rubric: { categories: readonly string[]; sha256: string };
   /** The stage rules the run obeys; the root names the review attempts, the loop owns the rest. */
-  rules?: { max_review_attempts: number } | undefined;
+  rules?: { max_review_attempts: number; maxRepairs?: number } | undefined;
 };
 
 /**
