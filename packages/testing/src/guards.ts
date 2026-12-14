@@ -208,6 +208,54 @@ export function assertNoChildProcessNamespace(root: string): string[] {
   ];
 }
 
+const GIT_SPAWN =
+  /(?:Bun\.spawnSync|Bun\.spawn|execFileSync|execFile|execSync|exec|spawnSync|spawn)\s*\(\s*\[?["']git["']/;
+const HAS_CHECKOUT_ENV = /checkoutGitEnv\s*\(/;
+
+/**
+ * A7: every git spawn in the product runs under `checkoutGitEnv` (#38's lesson, made mechanical). A git child that
+ * builds its own environment, or that spreads one, can be steered by the machine's global or system configuration and
+ * by whatever the operator exported.
+ */
+export function assertGitEnv(root: string): string[] {
+  const { files, errors } = productFiles(root);
+  return [
+    ...errors,
+    ...files.flatMap(({ path, text }) => {
+      if (!GIT_SPAWN.test(text)) return [];
+      // The hermetic environment is either built here, or handed in whole from a caller that built it (the loop's git
+      // helper takes `env` and spreads it). An env the file assembles itself is the failure this guard names.
+      const builtHere = HAS_CHECKOUT_ENV.test(text);
+      const handedIn = /env\s*:\s*\{\s*\.\.\.\s*[A-Za-z_$][\w$]*\s*\}/.test(text);
+      return builtHere || handedIn ? [] : [`${path}: git spawn without checkoutGitEnv`];
+    }),
+  ];
+}
+
+const PRIVATE_READ = /readFileSync\s*\(|readFile\s*\(|open\s*\(/;
+const SECRET_PATH = /secret|token|credentials|private/i;
+
+/**
+ * A7: a private file is read through `readPrivateFile` (one `O_NOFOLLOW` open, fstat on the descriptor), never with a
+ * plain read that follows a link. The guard looks at the product files and names the path that reads a secret-looking
+ * file without that helper.
+ */
+export function assertPrivateRead(root: string): string[] {
+  const { files, errors } = productFiles(root);
+  const exempt = new Set(["packages/platform/src/private.ts", "packages/platform/src/secrets.ts"]);
+  return [
+    ...errors,
+    ...files.flatMap(({ path, text }) => {
+      if (exempt.has(path)) return [];
+      if (!PRIVATE_READ.test(text)) return [];
+      const reads = text
+        .split("\n")
+        .filter((line) => PRIVATE_READ.test(line) && SECRET_PATH.test(line));
+      return reads.length === 0 ? [] : [`${path}: private file read without readPrivateFile`];
+    }),
+  ];
+}
+
 /** A4: no product code spreads the operator environment into a child, and no spawn omits its env. */
 export function assertNoSpread(root: string): string[] {
   const { files, errors } = productFiles(root);

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  assertGitEnv,
   assertImportDirection,
   assertKernelEntropy,
   assertNoChildProcessNamespace,
@@ -11,6 +12,7 @@ import {
   assertNoSpread,
   assertNoSwallowedCatch,
   assertOutputBoundary,
+  assertPrivateRead,
   assertProcessReads,
   assertSecretBoundary,
 } from "@patrolworks/testing";
@@ -57,6 +59,8 @@ test("the live tree passes every code guard", () => {
   expect(assertNoSwallowedCatch(root)).toEqual([]);
   expect(assertOutputBoundary(root)).toEqual([]);
   expect(assertNoChildProcessNamespace(root)).toEqual([]);
+  expect(assertGitEnv(root)).toEqual([]);
+  expect(assertPrivateRead(root)).toEqual([]);
   expect(assertKernelEntropy(root)).toEqual([]);
 });
 
@@ -76,6 +80,31 @@ test("a namespace import of node:child_process fails the guard", () => {
   } finally {
     rmSync(named, { recursive: true, force: true });
   }
+});
+
+test("a git spawn without checkoutGitEnv fails the guard", () => {
+  red(
+    assertGitEnv,
+    'export const run = () => Bun.spawnSync(["git", "status"], { env: { HOME: "/tmp" } });\n',
+    "git spawn without checkoutGitEnv",
+  );
+  // The control: a spawn whose env comes from the shared helper is what the product must do.
+  const ok = tree(
+    'import { checkoutGitEnv } from "@patrolworks/platform";\nexport const run = (home: string) => Bun.spawnSync(["git", "status"], { env: checkoutGitEnv(home) });\n',
+  );
+  try {
+    expect(assertGitEnv(ok)).toEqual([]);
+  } finally {
+    rmSync(ok, { recursive: true, force: true });
+  }
+});
+
+test("a private file read without the helper fails the guard", () => {
+  red(
+    assertPrivateRead,
+    'import { readFileSync } from "node:fs";\nexport const read = (p: string) => readFileSync(p + "/secret.env", "utf8");\n',
+    "private file read without readPrivateFile",
+  );
 });
 
 test("a process read and a machine path in product code fail the guard", () => {
