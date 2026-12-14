@@ -5,6 +5,7 @@ import {
   type StageResult,
   type TaskEnvelope,
 } from "@patrolworks/kernel";
+import { resultShape } from "../harness/claude.ts";
 import { type RecoveredSandbox, RuntimeRefusal } from "../runtime/port.ts";
 import {
   type CardRow,
@@ -241,36 +242,66 @@ export async function runTurn(
         ".patrol/rubric.json",
         encode({ categories: ctx.rubric.categories, sha256: ctx.rubric.sha256 }),
       );
-    const command = await ctx.harness.command(plan.task);
-    await ctx.runtime.startTurn(sandbox, key, command, ctx.deadlineMs);
-    // The identity row is written after the spawn, never in the dispatch transaction (C1).
-    const identity = ctx.runtime.turnIdentity(sandbox, key);
-    if (identity !== null)
-      ctx.store.tx(() => setTurnIdentity(ctx.store.q, key, identity.pid, identity.identity ?? ""));
-    const started = ctx.clock.now();
-    let renewAt = started + Math.floor(ctx.leaseTtlMs / 3);
-    for (;;) {
-      const state = await ctx.runtime.turnState(sandbox, key);
-      if (state.state === "exited" || state.timed_out) break;
-      const nowMs = ctx.clock.now();
-      if (nowMs >= renewAt) {
-        const renewed = ctx.store.tx(() =>
-          ctx.store.renewLease(round.id, ctx.owner, ctx.leaseTtlMs, nowMs),
+    let leaseLost = false;
+    const runAndRead = async (
+      turnId: string,
+      task: TaskEnvelope,
+    ): Promise<{ result: StageResult | null; error: string | null }> => {
+      const command = await ctx.harness.command(task);
+      await ctx.runtime.startTurn(sandbox, turnId, command, ctx.deadlineMs);
+      // The identity row is written after each spawn, never in the dispatch transaction (C1).
+      const identity = ctx.runtime.turnIdentity(sandbox, turnId);
+      if (identity !== null)
+        ctx.store.tx(() =>
+          setTurnIdentity(ctx.store.q, key, identity.pid, identity.identity ?? ""),
         );
-        if (!renewed) {
-          done = { result: null, error: "the round lease was lost during the turn", head: null };
-          await ctx.runtime.stopTurn(sandbox, key);
+      const started = ctx.clock.now();
+      let renewAt = started + Math.floor(ctx.leaseTtlMs / 3);
+      for (;;) {
+        const state = await ctx.runtime.turnState(sandbox, turnId);
+        if (state.state === "exited" || state.timed_out) break;
+        const nowMs = ctx.clock.now();
+        if (nowMs >= renewAt) {
+          const renewed = ctx.store.tx(() =>
+            ctx.store.renewLease(round.id, ctx.owner, ctx.leaseTtlMs, nowMs),
+          );
+          if (!renewed) {
+            leaseLost = true;
+            await ctx.runtime.stopTurn(sandbox, turnId);
+            break;
+          }
+          renewAt = nowMs + Math.floor(ctx.leaseTtlMs / 3);
+        }
+        if (nowMs > started + ctx.deadlineMs + 5_000) {
+          await ctx.runtime.stopTurn(sandbox, turnId);
           break;
         }
-        renewAt = nowMs + Math.floor(ctx.leaseTtlMs / 3);
+        await ctx.clock.sleep(ctx.pollMs);
       }
-      if (nowMs > started + ctx.deadlineMs + 5_000) {
-        await ctx.runtime.stopTurn(sandbox, key);
-        break;
-      }
-      await ctx.clock.sleep(ctx.pollMs);
+      if (leaseLost) return { result: null, error: "the round lease was lost during the turn" };
+      return readResult(ctx, sandbox, stage, task);
+    };
+
+    let read = await runAndRead(key, plan.task);
+    // A kernel refusal gets a bounded repair in the same sandbox: the validator's message and the expected
+    // shape go into the next task and `.patrol/repair.json`; the kernel parser stays the only admission (C4).
+    const maxRepairs = ctx.rules.maxRepairs ?? 1;
+    let repairs = 0;
+    while (read.error !== null && repairs < maxRepairs) {
+      repairs += 1;
+      const feedback = `the kernel refused the previous result: ${read.error}. Expected shape: ${resultShape(stage)}`;
+      const repairTask: TaskEnvelope = {
+        ...plan.task,
+        feedback: [...plan.task.feedback, feedback],
+      };
+      await ctx.runtime.putFile(sandbox, ".patrol/task.json", encode(repairTask));
+      await ctx.runtime.putFile(
+        sandbox,
+        ".patrol/repair.json",
+        encode({ attempt: repairs, error: read.error, expected: resultShape(stage) }),
+      );
+      read = await runAndRead(`${key}#repair-${repairs}`, repairTask);
     }
-    const read = await readResult(ctx, sandbox, stage, plan.task);
     done = { result: read.result, error: read.error, head: null };
     if (read.result !== null && !isReview(stage)) {
       if (stage === "spec" || stage === "plan") {

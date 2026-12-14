@@ -3,7 +3,12 @@
 import { isReview, type Phase, phaseOf, producerOf, reviewerOf, type Stage } from "./contracts.ts";
 
 export type Cursor = { stage: Stage; attempt: number };
-export type Rules = { handoff: "automatic" | "manual"; max_review_attempts: number };
+export type Rules = {
+  handoff: "automatic" | "manual";
+  max_review_attempts: number;
+  /** The kernel-refused result gets this many repair turns before the card blocks; 0 disables the repair. */
+  maxRepairs?: number;
+};
 export type CiState = "success" | "failure" | "pending" | "infra";
 
 export type Outcome =
