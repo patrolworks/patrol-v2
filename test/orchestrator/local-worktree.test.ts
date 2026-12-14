@@ -376,6 +376,9 @@ class PendingExitPort implements ProcessPort {
   groupAlive(): boolean {
     return this.group;
   }
+  probeGroup(): "alive" | "gone" {
+    return this.group ? "alive" : "gone";
+  }
 }
 
 class UnprovablePort implements ProcessPort {
@@ -391,6 +394,9 @@ class UnprovablePort implements ProcessPort {
     throw new Error("ps could not prove the group");
   }
   groupAlive(): boolean {
+    throw new Error("ps could not prove the group");
+  }
+  probeGroup(): never {
     throw new Error("ps could not prove the group");
   }
 }
