@@ -191,6 +191,23 @@ function spawnWithoutEnv(text: string): boolean {
   return false;
 }
 
+const NAMESPACE_CHILD =
+  /import\s+\*\s+as\s+[A-Za-z_$][\w$]*\s+from\s+["'](?:node:)?child_process["']/;
+
+/**
+ * A4 (#60): `import * as cp from "node:child_process"` puts every spawn behind an alias (`cp.execFileSync(…)`), which
+ * the env check cannot see. Product code imports the entry point it uses, by name.
+ */
+export function assertNoChildProcessNamespace(root: string): string[] {
+  const { files, errors } = productFiles(root);
+  return [
+    ...errors,
+    ...files
+      .filter(({ text }) => NAMESPACE_CHILD.test(text))
+      .map(({ path }) => `${path}: node:child_process namespace import`),
+  ];
+}
+
 /** A4: no product code spreads the operator environment into a child, and no spawn omits its env. */
 export function assertNoSpread(root: string): string[] {
   const { files, errors } = productFiles(root);

@@ -63,6 +63,16 @@ const FUNCTIONS: Guard[] = [
     ],
   },
   {
+    guard: "assertNoChildProcessNamespace",
+    what: "A4: product code imports the child-process entry point by name, never through a namespace alias",
+    reds: [
+      {
+        file: "test/testing/guards.test.ts",
+        case: "a namespace import of node:child_process fails the guard",
+      },
+    ],
+  },
+  {
     guard: "assertNoSpread",
     what: "A4: no product code spreads the operator environment into a child",
     reds: [
