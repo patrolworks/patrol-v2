@@ -246,6 +246,17 @@ function bindingOf(text: string, name: string, before: number): string | null {
   return text.slice(at, at + 400);
 }
 
+/**
+ * True when a call to `name` may stand as an env: `checkoutGitEnv` itself, an imported helper (the doc names that
+ * limit), or a helper this file defines whose body carries the shared env or a spread of it (#80 R1, #81).
+ */
+function callIsHeld(text: string, name: string): boolean {
+  if (name === "checkoutGitEnv") return true;
+  const body = helperBodyOf(text, name);
+  if (body === null) return true;
+  return /checkoutGitEnv\s*\(|\{\s*\.\.\.\s*[A-Za-z_$]/.test(body);
+}
+
 /** A helper defined in this file, by name: its body, or null when the name is imported (the doc names that limit). */
 function helperBodyOf(text: string, name: string): string | null {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -286,17 +297,20 @@ export function assertGitEnv(root: string): string[] {
       // A call to a helper this file defines is held to the shared env; an imported helper is accepted, and the doc
       // says so — that is the limit of what a text guard can see (#80 R1).
       const called = /^(?<fn>[A-Za-z_$][\w$.]*)\s*\(/.exec(value)?.groups?.fn ?? "";
-      if (called !== "" && called !== "checkoutGitEnv") {
-        const body = helperBodyOf(text, called);
-        if (body !== null && !/checkoutGitEnv\s*\(|\{\s*\.\.\.\s*[A-Za-z_$]/.test(body))
-          out.push(`${path}: git spawn without checkoutGitEnv`);
+      if (called !== "") {
+        if (!callIsHeld(text, called)) out.push(`${path}: git spawn without checkoutGitEnv`);
         continue;
       }
       if (name !== "") {
         const bound = bindingOf(text, name, match.index ?? 0);
         if (bound === null) continue;
-        // The binding is the shared helper, a call to one, a spread of either, or another identifier it names.
-        if (/^\s*(?:checkoutGitEnv\s*\(|[A-Za-z_$][\w$.]*\s*\()/.test(bound)) continue;
+        // The binding is the shared helper, a call to one, a spread of either, or another identifier it names — and a
+        // call is held to the same rule as a call at the spawn, which is the form #81 named.
+        const boundCall = /^\s*(?<fn>[A-Za-z_$][\w$.]*)\s*\(/.exec(bound)?.groups?.fn ?? "";
+        if (boundCall !== "") {
+          if (!callIsHeld(text, boundCall)) out.push(`${path}: git spawn without checkoutGitEnv`);
+          continue;
+        }
         if (/^\s*\{?\s*\.\.\.\s*(?:checkoutGitEnv\s*\(|[A-Za-z_$][\w$.]*)/.test(bound)) continue;
         if (/^\s*[A-Za-z_$][\w$.]*\s*(?:;|\n|$)/.test(bound)) continue;
         out.push(`${path}: git spawn without checkoutGitEnv`);

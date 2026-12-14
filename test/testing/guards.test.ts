@@ -283,3 +283,24 @@ test("a local helper returning a literal env, and the last binding before the ca
     }
   }
 });
+
+test("an env bound to a local helper's literal return is refused too (#81)", () => {
+  // The form #81 named: the identifier is not the call at the spawn, it is bound to a call on the line above.
+  red(
+    assertGitEnv,
+    'const mk = (r: string) => ({ HOME: r, PATH: "/usr/bin" });\nexport const f = (r: string) => { const env = mk(r); return Bun.spawnSync(["git", "status"], { env }); };\n',
+    "git spawn without checkoutGitEnv",
+  );
+  // The controls: the same shape with a helper that spreads the shared env, and an imported helper (the documented limit).
+  for (const source of [
+    'const mk = (r: string) => ({ ...checkoutGitEnv(r), GIT_AUTHOR_NAME: "x" });\nexport const f = (r: string) => { const env = mk(r); return Bun.spawnSync(["git", "status"], { env }); };\n',
+    'import { envFor } from "@patrolworks/platform";\nexport const f = (r: string) => { const env = envFor(r); return Bun.spawnSync(["git", "status"], { env }); };\n',
+  ]) {
+    const ok = tree(source);
+    try {
+      expect(assertGitEnv(ok)).toEqual([]);
+    } finally {
+      rmSync(ok, { recursive: true, force: true });
+    }
+  }
+});
