@@ -235,3 +235,24 @@ test("a direct secret read outside the boundary fails the guard", () => {
 test("an entropy source in the kernel fails the guard", () => {
   red(assertKernelEntropy, "export const key = Math.random();\n", "entropy in the kernel");
 });
+
+test("an identifier bound to a literal env, and a readPrivateFile in a comment, are residues (#79)", () => {
+  // An `env` identifier accepted by the per-call rule is accepted only when what it is bound to is the shared env.
+  red(
+    assertGitEnv,
+    'const env = { HOME: "/tmp", GIT_TERMINAL_PROMPT: "0" };\nexport const run = () => Bun.spawnSync(["git", "status"], { env });\n',
+    "git spawn without checkoutGitEnv",
+  );
+  // A file that only mentions `readPrivateFile` in prose does not read privately.
+  red(
+    assertPrivateRead,
+    '// the helper readPrivateFile would follow an O_NOFOLLOW open, but this line does not use it\nexport const read = (p: string) => readFileSync(p + "/secret.env", "utf8");\n',
+    "private file read without readPrivateFile",
+  );
+  // The cross-line shape: the secret-looking path is built on the line above the read.
+  red(
+    assertPrivateRead,
+    'export const read = (dir: string) => {\n  const at = `${dir}/secrets/token`;\n  return readFileSync(at, "utf8");\n};\n',
+    "private file read without readPrivateFile",
+  );
+});

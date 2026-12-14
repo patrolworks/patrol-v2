@@ -208,6 +208,11 @@ export function assertNoChildProcessNamespace(root: string): string[] {
   ];
 }
 
+/** The file without its comments: a name mentioned in prose is neither a use nor a definition (#79). */
+function withoutComments(text: string): string {
+  return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+}
+
 const GIT_ARGS = /\[\s*["']git["']/;
 const SPAWN_ANY =
   /(?<![\w.])(?:execFile|execFileSync|exec|execSync|spawn|spawnSync|fork)\s*\(|Bun\.(?:spawn|spawnSync)\s*\(/g;
@@ -222,6 +227,23 @@ const ENV_DEFINERS = new Set([
   "packages/orchestrator/src/harness/claude.ts",
 ]);
 const ENV_FLAG = /GIT_CONFIG_(?:GLOBAL|NOSYSTEM)\s*:/;
+
+/**
+ * The value an identifier is bound to in this file (`const env = …` or `const env = (…) => …`), or null. Used to
+ * resolve an `env: env` that is really a literal the file assembles (#79's residue).
+ */
+function bindingOf(text: string, name: string): string | null {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const bound = new RegExp(`(?:const|let|var)\\s+${escaped}\\s*(?::[^=]+)?=\\s*`).exec(text);
+  if (bound === null) {
+    const fn = new RegExp(`(?:const|let|var)\\s+${escaped}\\s*=\\s*\\(`).exec(text);
+    return fn === null ? null : "";
+  }
+  return text.slice(
+    (bound.index ?? 0) + bound[0].length,
+    (bound.index ?? 0) + bound[0].length + 400,
+  );
+}
 
 /**
  * A7: every git spawn in the product runs under `checkoutGitEnv`, decided **per call**: its `env:` is the helper, an
@@ -240,8 +262,23 @@ export function assertGitEnv(root: string): string[] {
       const region = callRegion(text, openAt);
       if (!GIT_ARGS.test(region)) continue;
       const value = ENV_VALUE.exec(region)?.groups?.value?.trim() ?? "";
-      // A shorthand `env,` in the options object is the caller's own identifier: accepted, as is a spread of one.
-      if (ENV_SHORTHAND.test(region)) continue;
+      // A shorthand `env,` in the options object is the caller's own identifier: accepted, as is a spread of one —
+      // unless the identifier is bound to a literal this file assembles, which is the residue #79 names.
+      const name = /^[A-Za-z_$][\w$.]*$/.test(value)
+        ? value
+        : ENV_SHORTHAND.test(region)
+          ? "env"
+          : "";
+      if (name !== "") {
+        const bound = bindingOf(text, name);
+        if (bound === null) continue;
+        // The binding is the shared helper, a call to one, a spread of either, or another identifier it names.
+        if (/^\s*(?:checkoutGitEnv\s*\(|[A-Za-z_$][\w$.]*\s*\()/.test(bound)) continue;
+        if (/^\s*\{?\s*\.\.\.\s*(?:checkoutGitEnv\s*\(|[A-Za-z_$][\w$.]*)/.test(bound)) continue;
+        if (/^\s*[A-Za-z_$][\w$.]*\s*(?:;|\n|$)/.test(bound)) continue;
+        out.push(`${path}: git spawn without checkoutGitEnv`);
+        continue;
+      }
       if (value === "" || !ENV_OK.test(value))
         out.push(`${path}: git spawn without checkoutGitEnv`);
     }
@@ -251,6 +288,9 @@ export function assertGitEnv(root: string): string[] {
 
 const READ_ANY = /(?<![\w.])(?:readFileSync|readFile|open|openSync)\s*\(|Bun\.file\s*\(/g;
 const SECRET_LITERAL = /["'][^"']*(?:secret|token|credential)[^"']*["']/i;
+/** The cross-line shape: a name bound to a secret-looking literal above the read. */
+const SECRET_ASSIGN =
+  /(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*(?::[^=]+)?=\s*[^\n]*["'`][^"'`]*(?:secret|token|credential)[^"'`]*["'`]/i;
 const PRIVATE_READERS = new Set([
   "packages/platform/src/private.ts",
   "packages/platform/src/secrets.ts",
@@ -266,11 +306,16 @@ export function assertPrivateRead(root: string): string[] {
   const out = [...errors];
   for (const { path, text } of files) {
     if (PRIVATE_READERS.has(path)) continue;
-    if (text.includes("readPrivateFile")) continue;
+    // An import or a call, never a mention in a comment (#79).
+    if (/readPrivateFile/.test(withoutComments(text))) continue;
+    const lines = text.split("\n");
     for (const match of text.matchAll(READ_ANY)) {
       const openAt = (match.index ?? 0) + match[0].length - 1;
       const region = callRegion(text, openAt);
-      if (SECRET_LITERAL.test(region)) {
+      // The literal may sit on the line that builds the path, up to two lines above the read (#79's cross-line shape).
+      const lineAt = text.slice(0, match.index ?? 0).split("\n").length - 1;
+      const near = lines.slice(Math.max(0, lineAt - 2), lineAt + 1).join("\n");
+      if (SECRET_LITERAL.test(region) || SECRET_ASSIGN.test(near)) {
         out.push(`${path}: private file read without readPrivateFile`);
         break;
       }
