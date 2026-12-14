@@ -291,3 +291,21 @@ test("exit 0 without a result is not success, and a failing version probe is typ
     rmSync(ctx.dir, { recursive: true, force: true });
   }
 }, 5_000);
+
+test("the stage prompt names the output item shape the kernel parses (#I2 demo finding)", async () => {
+  // The live run wrote `outputs: [{path: …}]` and `scope` as an object: the prompt listed field names, not shapes, and
+  // the result failed the kernel's strict object. The prompt now shows the item, not only its keys.
+  const ctx = repo();
+  try {
+    const prompt = stagePrompt(task(ctx.base));
+    expect(prompt).toContain('"outputs":[{"kind"');
+    expect(prompt).toContain('"filename"');
+    expect(prompt).toContain('"scope":[');
+    // The review stage gets the score shape, including its two nested objects.
+    expect(stagePrompt({ ...task(ctx.base), stage: "spec-review" })).toContain(
+      '"categories":[{"category"',
+    );
+  } finally {
+    rmSync(ctx.dir, { recursive: true, force: true });
+  }
+});

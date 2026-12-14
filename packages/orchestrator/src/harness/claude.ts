@@ -31,14 +31,17 @@ export type ClaudeAdapterOptions = {
 export function stagePrompt(task: TaskEnvelope): string {
   const outputs = isReview(task.stage)
     ? "Write no repository output: the review result is the turn's output."
-    : `Write exactly these outputs at the repository root: ${Object.entries(
+    : `Write exactly these outputs at the repository root, and list each one in the result as {"kind","filename"}: ${Object.entries(
         EXPECTED_OUTPUTS[task.stage],
       )
-        .map(([kind, filename]) => `${kind} -> ${filename}`)
+        .map(
+          ([kind, filename]) =>
+            `{"kind":${JSON.stringify(kind)},"filename":${JSON.stringify(filename)}}`,
+        )
         .join(", ")}.`;
   const schema = isReview(task.stage)
-    ? "scoreResult: schema_version 1, execution_id, stage, summary, observed_head_sha, inputs, status (scored|blocked), candidate, rubric_sha256, categories, findings"
-    : "producerResult: schema_version 1, execution_id, stage, summary, observed_head_sha, inputs, status (succeeded|blocked), outputs, scope";
+    ? 'scoreResult: {"schema_version":1,"execution_id","stage","summary","observed_head_sha","inputs","status":"scored|blocked","candidate","rubric_sha256","categories":[{"category":"…","score":0-4,"evidence":"…"}],"findings":[{"severity":"blocking|major|minor","category":"…","summary":"…","location":null}]}'
+    : 'producerResult: {"schema_version":1,"execution_id","stage","summary","observed_head_sha","inputs","status":"succeeded|blocked","outputs":[{"kind":"…","filename":"…"}],"scope":["src/…"]}';
   return [
     `You execute one stage of a card: stage ${task.stage}, attempt ${task.attempt}, candidate ${task.candidate}.`,
     "Read .patrol/task.json and the files under .patrol/inputs/ before you act.",
