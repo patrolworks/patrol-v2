@@ -337,12 +337,15 @@ export const F2_STEPS: readonly F2Step[] = [
     title: "personas (reviewer, implementer, spec, plan) with digests + A/B",
     demo: "bun scripts/acceptance-f2.ts --step A5",
     expected:
-      "4 personas digest-pinned; B beats A on the pre-registered held-out with FP/refusals not above A (3 runs per cell)",
+      "4 personas digest-pinned; the 60-call report (10 cases x 2 arms x 3 runs) shows B pre-empting at least 2 more held-out cases than A, each in 2 of 3 runs, with false positives not above A and inside the token cap",
     negativeProof:
-      "B ahead on recall but above A on FP/refusals fails; clean-control findings fail",
+      "one more held-out case is not the margin; a false positive on the control, an invalid arm or a token overrun is not-promote; the control's clean runs stay clean",
     prerequisites:
-      "A1a, A1b (loader+content; spec/plan drafted in proposals/personas-spec-plan.md), R (the review rubric), A2 for the classes; the A1a agents map",
-    check: () => red("red: no personas and no A/B harness exist (A5 not implemented)"),
+      "A1a, A1b, R and the persona bundle (all green); the operator's claude binary and token file for the real report (`bun scripts/ab-report.ts --out report.json`)",
+    check: () =>
+      red(
+        "red: the real A/B report is missing (run scripts/ab-report.ts with the operator's harness)",
+      ),
   },
   {
     id: "A2",
