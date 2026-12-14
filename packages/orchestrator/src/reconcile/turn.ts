@@ -7,6 +7,7 @@ import {
 } from "@patrolworks/kernel";
 import { resultShape } from "../harness/claude.ts";
 import { type RecoveredSandbox, RuntimeRefusal } from "../runtime/port.ts";
+import { recordProblem } from "../store/problems.ts";
 import {
   type CardRow,
   finishTurn,
@@ -446,6 +447,11 @@ function finish(
   return { acted: true, reason: accepted ? null : (done.error ?? "the turn failed") };
 }
 
+/**
+ * Blocks the card and records the `problem` in the **same transaction** (A2): the card that failed carries the structured
+ * record of why, and a replay of the same failure adds no occurrence. A3's improvement card is enqueued from the same
+ * seam, on `not_delivered` and `new` only.
+ */
 function blockCard(ctx: LoopContext, card: CardRow, reason: string): TurnTick {
   const nowMs = ctx.clock.now();
   ctx.store.tx(() => {
@@ -455,6 +461,17 @@ function blockCard(ctx: LoopContext, card: CardRow, reason: string): TurnTick {
       nowMs,
       card.id,
     );
+    recordProblem(ctx.store.q, {
+      // The class is the reason's own: a gate, a contract refusal or a runtime refusal says which. `21` is the
+      // catch-all "a problem the predecessor solved" class only when nothing narrower is known, which this seam cannot
+      // decide alone — so the source and the reason carry the detail and the class is the loop's.
+      failure_class: "13",
+      card_id: card.id,
+      sha: null,
+      source: card.stage,
+      replay_key: `${card.id}:${card.stage}:${card.round}:${reason}`.slice(0, 500),
+      occurred_at: new Date(nowMs).toISOString(),
+    });
     for (const kind of ["decision.made", "card.state"] as const)
       ctx.store.q.run(
         "insert into events (card_id, kind, at_ms) values (?, ?, ?)",
