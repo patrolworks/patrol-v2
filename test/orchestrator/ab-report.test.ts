@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   abReport,
+  captureAnswer,
   reviewTask,
   STAGED_INPUTS,
   spawnTurn,
@@ -108,4 +109,13 @@ test("both arms get the one measured model in their command, and the report reco
   expect(haiku.argv).toEqual(["/bin/claude", "-p", "the prompt", "--model", "haiku"]);
   expect(haiku.env).toEqual({ A: "1" });
   expect(withModel(base, " ")).toEqual(base);
+});
+
+test("an unreadable result file is captured as missing, never thrown (#A5 diag)", async () => {
+  const missing = await captureAnswer(async () => {
+    throw new Error("ENOENT");
+  });
+  expect(missing).toEqual({ answer: "", missing: true });
+  const present = await captureAnswer(async () => new TextEncoder().encode("{}\n"));
+  expect(present).toEqual({ answer: "{}\n", missing: false });
 });

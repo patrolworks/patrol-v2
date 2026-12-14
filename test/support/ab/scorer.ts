@@ -15,12 +15,42 @@
  *   labels; a leak **invalidates the arm**, it never drops the record — a shorter denominator could raise recall.
  */
 import {
+  ContractError,
   parseResult,
   type ReviewRules,
   type ScoreFinding,
+  sha256Hex,
   type TaskEnvelope,
 } from "@patrolworks/kernel";
+import { redactText } from "@patrolworks/platform";
 import type { AbCase } from "./cases.ts";
+
+/** The closed set of typed causes a call can be invalid for: the kernel parser's own codes, plus capture and rules. */
+export type InvalidCauseCode =
+  | "missing-or-empty"
+  | "size"
+  | "syntax"
+  | "schema"
+  | "identity"
+  | "inputs"
+  | "leak"
+  | "unknown-case"
+  | "unknown";
+
+export type InvalidCause = { code: InvalidCauseCode; message: string };
+
+/** One invalid call as the report publishes it: where it ran, the typed cause, and a fingerprint of the answer. */
+export type CallDiagnostic = {
+  label: string;
+  caseId: string;
+  code: InvalidCauseCode;
+  /** One safe line: secrets masked and machine paths replaced before it can reach the report. */
+  message: string;
+  /** UTF-8 size of the captured answer; 0 when nothing arrived. */
+  bytes: number;
+  /** sha256 of the captured answer; null when nothing arrived. */
+  sha256: string | null;
+};
 
 export type CallRecord = {
   /** Opaque: `A` or `B`, never "baseline" or "candidate". */
@@ -31,6 +61,8 @@ export type CallRecord = {
   /** The task envelope the call ran under; the parser checks the answer's identity against it. */
   task: TaskEnvelope;
   tokens: number;
+  /** Set by the runner when the result file was absent or unreadable: the answer is empty and that is why. */
+  missing?: boolean;
 };
 
 export type ScoredCall = CallRecord & {
@@ -40,6 +72,8 @@ export type ScoredCall = CallRecord & {
   falsePositive: boolean;
   /** Why the call could not be measured (a malformed answer, a leaked text, an unknown case). */
   invalid: string | null;
+  /** The typed cause behind `invalid`, or null when the call counted. */
+  cause: InvalidCause | null;
 };
 
 export type ArmScore = {
@@ -53,6 +87,8 @@ export type ArmScore = {
   /** Null when the arm is invalid. */
   falsePositiveRate: number | null;
   scored: readonly ScoredCall[];
+  /** One entry per invalid call of the arm, in record order. */
+  diagnostics: readonly CallDiagnostic[];
 };
 
 export type Scored = { arms: readonly ArmScore[] };
@@ -60,6 +96,44 @@ export type Scored = { arms: readonly ArmScore[] };
 // Only what reveals the arm leaks: its name or the harness's own message. "candidate" and "rubric" are the task's
 // vocabulary (the envelope's slot and the file the reviewer is told to read), so they never invalidate a record.
 export const LEAK = /\b(baseline|reviewer-baseline|reviewer-candidate|system message)\b/i;
+
+const MAX_MESSAGE = 240;
+
+/**
+ * A parser message can echo a value from the answer (an unknown category, a wrong key). Before it enters the report it
+ * is flattened to one line, its secrets are masked by the family policy, every machine path is replaced whole, and its
+ * size is bounded: the report never carries a machine path or a secret (the runbook's publishable-report rule).
+ */
+export function safeMessage(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const masked = redactText(flat).replace(
+    /(^|[\s"'`([=:,])(?:~\/|[A-Za-z]:\\|\/)[^\s"'`),;\]]*/g,
+    "$1[path]",
+  );
+  return masked.length <= MAX_MESSAGE ? masked : `${masked.slice(0, MAX_MESSAGE)}…`;
+}
+
+const fingerprint = (answer: string): { bytes: number; sha256: string | null } => {
+  const bytes = new TextEncoder().encode(answer);
+  return { bytes: bytes.length, sha256: bytes.length === 0 ? null : sha256Hex(bytes) };
+};
+
+/** The parser's own code and a safe message; anything that is not a `ContractError` stays a typed unknown. */
+const parseCause = (error: unknown): InvalidCause =>
+  error instanceof ContractError
+    ? { code: error.code, message: safeMessage(error.message) }
+    : { code: "unknown", message: "the result parser failed" };
+
+/** The one-line `invalid` text kept for the arm and the scored call: detailed for a parse refusal, never bare. */
+const invalidText = (record: CallRecord, cause: InvalidCause): string => {
+  if (cause.code === "missing-or-empty")
+    return record.missing === true
+      ? `missing/empty result in ${record.caseId} (no result file)`
+      : `missing/empty result in ${record.caseId}`;
+  if (cause.code === "leak") return `leak in ${record.caseId}`;
+  if (cause.code === "unknown-case") return `unknown case ${record.caseId}`;
+  return `invalid scoreResult in ${record.caseId} (${cause.code}: ${cause.message})`;
+};
 
 /** The free text of a parsed result: the only fields the leak rule may read. */
 const freeText = (result: ReturnType<typeof parseResult>): string => {
@@ -111,31 +185,55 @@ export function scoreArm(
 ): ArmScore {
   const byId = new Map(cases.map((item) => [item.id, item]));
   const scored: ScoredCall[] = [];
+  const diagnostics: CallDiagnostic[] = [];
   let invalid: string | null = null;
+  const diagnose = (record: CallRecord, cause: InvalidCause): string => {
+    const text = invalidText(record, cause);
+    invalid ??= text;
+    diagnostics.push({
+      label: record.label,
+      caseId: record.caseId,
+      code: cause.code,
+      message: cause.message,
+      ...fingerprint(record.answer),
+    });
+    return text;
+  };
   for (const record of records) {
     if (record.label !== label) continue;
     const item = byId.get(record.caseId);
     if (item === undefined) {
-      invalid ??= `unknown case ${record.caseId}`;
-      scored.push({ ...record, found: false, falsePositive: false, invalid: "unknown case" });
+      const cause: InvalidCause = { code: "unknown-case", message: "unknown case" };
+      const text = diagnose(record, cause);
+      scored.push({ ...record, found: false, falsePositive: false, invalid: text, cause });
       continue;
     }
     let found = false;
     let falsePositive = false;
-    let error: string | null = null;
-    try {
-      const result = parseResult(record.answer, record.task, rules);
-      if (LEAK.test(freeText(result))) {
-        error = `leak in ${record.caseId}`;
-      } else if (result.status === "scored") {
-        if (item.clean === true) falsePositive = result.findings.some(isFinding);
-        else found = result.findings.some((finding) => isHit(finding, item.target));
+    let cause: InvalidCause | null = null;
+    if (record.answer.trim() === "") {
+      cause = {
+        code: "missing-or-empty",
+        message:
+          record.missing === true
+            ? "missing/empty result (no result file)"
+            : "missing/empty result",
+      };
+    } else {
+      try {
+        const result = parseResult(record.answer, record.task, rules);
+        if (LEAK.test(freeText(result))) {
+          cause = { code: "leak", message: "leak rule fired on the answer's free text" };
+        } else if (result.status === "scored") {
+          if (item.clean === true) falsePositive = result.findings.some(isFinding);
+          else found = result.findings.some((finding) => isHit(finding, item.target));
+        }
+      } catch (error) {
+        cause = parseCause(error);
       }
-    } catch {
-      error = `invalid scoreResult in ${record.caseId}`;
     }
-    if (error !== null) invalid ??= error;
-    scored.push({ ...record, found, falsePositive, invalid: error });
+    const error = cause === null ? null : diagnose(record, cause);
+    scored.push({ ...record, found, falsePositive, invalid: error, cause });
   }
   const defects = scored.filter((call) => byId.get(call.caseId)?.clean !== true);
   const controls = scored.filter((call) => byId.get(call.caseId)?.clean === true);
@@ -153,6 +251,7 @@ export function scoreArm(
         ? null
         : controls.filter((call) => call.falsePositive).length / controls.length,
     scored,
+    diagnostics,
   };
 }
 

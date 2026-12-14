@@ -127,6 +127,20 @@ const withUsage = (adapter: HarnessAdapter, model: string): HarnessAdapter => ({
   },
 });
 
+/**
+ * Reads the call's result file. An absent or unreadable result is carried as a missing answer, never thrown, so the
+ * scorer can type it as `missing/empty` instead of a parse error.
+ */
+export async function captureAnswer(
+  read: () => Promise<Uint8Array>,
+): Promise<{ answer: string; missing: boolean }> {
+  try {
+    return { answer: new TextDecoder().decode(await read()), missing: false };
+  } catch {
+    return { answer: "", missing: true };
+  }
+}
+
 export type StagedInput = readonly [kind: string, filename: string, text: string];
 
 /** The producer outputs as the loop stages them: `.patrol/inputs/<kind>/<file>`. */
@@ -350,15 +364,15 @@ export async function abReport(options: AbOptions): Promise<AbRun> {
           home: join(home, `turn-${sandbox}`),
           deadlineMs: DEADLINE_MS,
         });
-        let answer = "";
-        try {
-          answer = new TextDecoder().decode(
-            await runtime.getFile(sandbox, ".patrol/result.json", 4_000_000),
-          );
-        } catch {
-          // No result file: the call is recorded with an empty answer, and the scorer invalidates the arm.
-        }
-        return { answer, task, tokens: usageOf(turn.stdout) };
+        const captured = await captureAnswer(() =>
+          runtime.getFile(sandbox, ".patrol/result.json", 4_000_000),
+        );
+        return {
+          answer: captured.answer,
+          missing: captured.missing,
+          task,
+          tokens: usageOf(turn.stdout),
+        };
       } finally {
         await runtime.destroy(sandbox);
       }

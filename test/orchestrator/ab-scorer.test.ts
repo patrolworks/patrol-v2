@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ReviewRules, ScoreFinding, TaskEnvelope } from "@patrolworks/kernel";
+import {
+  type ReviewRules,
+  type ScoreFinding,
+  sha256Hex,
+  type TaskEnvelope,
+} from "@patrolworks/kernel";
 import { type AbCase, CASES } from "../support/ab/cases.ts";
 import { CALL_BUDGET, type CallRecord, LEAK, leakedIds, score } from "../support/ab/scorer.ts";
 
@@ -141,7 +146,8 @@ test("a malformed answer invalidates its arm instead of shortening the denominat
     },
   ];
   const [, b] = score(CASES, records, RULES).arms;
-  expect(b?.invalid).toBe("invalid scoreResult in ab-prompt-array");
+  expect(b?.invalid).toStartWith("invalid scoreResult in ab-prompt-array (schema: ");
+  expect(b?.invalid).not.toBe("invalid scoreResult in ab-prompt-array");
   // One hit and one malformed call: a shorter denominator would have reported recall 1/1.
   expect(b?.recall).toBeNull();
   expect(b?.calls).toBe(2);
@@ -238,4 +244,123 @@ test("the leak rule names the arm only, never the task's own vocabulary (#A5)", 
   expect(LEAK.test("the baseline was better")).toBe(true);
   expect(LEAK.test("I am the reviewer-candidate")).toBe(true);
   expect(LEAK.test("the system message says")).toBe(true);
+});
+
+const fingerprint = (text: string): { bytes: number; sha256: string | null } => {
+  const encoded = new TextEncoder().encode(text);
+  return { bytes: encoded.length, sha256: encoded.length === 0 ? null : sha256Hex(encoded) };
+};
+
+const one = (
+  label: string,
+  item: AbCase,
+  text: string,
+  extra: Partial<CallRecord> = {},
+): CallRecord => ({
+  label,
+  caseId: item.id,
+  task: taskFor(item),
+  answer: text,
+  tokens: 3,
+  ...extra,
+});
+
+test("a parse error keeps the kernel's typed cause, message and response fingerprint (#A5 diag)", () => {
+  const item = byId("ab-prompt-array");
+  const syntax = "{not json";
+  const [a] = score(CASES, [one("A", item, syntax)], RULES).arms;
+  expect(a?.invalid).toBe(
+    `invalid scoreResult in ${item.id} (syntax: not a single JSON object: expected string)`,
+  );
+  expect(a?.diagnostics).toEqual([
+    {
+      label: "A",
+      caseId: item.id,
+      code: "syntax",
+      message: "not a single JSON object: expected string",
+      ...fingerprint(syntax),
+    },
+  ]);
+  expect(a?.scored[0]?.cause).toEqual({
+    code: "syntax",
+    message: "not a single JSON object: expected string",
+  });
+
+  // The code is the parser's own: an identity mismatch and a schema refusal are told apart, never lumped as "invalid".
+  const moved = answer(taskFor(item), { over: { execution_id: "another-execution" } });
+  const [b] = score(CASES, [one("B", item, moved)], RULES).arms;
+  expect(b?.diagnostics[0]).toMatchObject({
+    label: "B",
+    caseId: item.id,
+    code: "identity",
+    message: "result belongs to another execution or stage",
+  });
+  expect(b?.invalid).toBe(
+    `invalid scoreResult in ${item.id} (identity: result belongs to another execution or stage)`,
+  );
+  const shape = `${JSON.stringify({ categories: [] })}`;
+  const [c] = score(CASES, [one("A", item, shape)], RULES).arms;
+  expect(c?.diagnostics[0]?.code).toBe("schema");
+  expect(c?.diagnostics[0]?.message).toContain("schema_version");
+  expect(c?.invalid).toBe(
+    `invalid scoreResult in ${item.id} (schema: ${c?.diagnostics[0]?.message})`,
+  );
+});
+
+test("an empty or absent answer is a missing/empty result, never a parse error (#A5 diag)", () => {
+  const item = byId("ab-home-repo");
+  const [empty] = score(CASES, [one("A", item, "")], RULES).arms;
+  expect(empty?.invalid).toBe(`missing/empty result in ${item.id}`);
+  expect(empty?.diagnostics).toEqual([
+    {
+      label: "A",
+      caseId: item.id,
+      code: "missing-or-empty",
+      message: "missing/empty result",
+      bytes: 0,
+      sha256: null,
+    },
+  ]);
+  // Whitespace arrived but carries no result: same cause, and the bytes it did carry are fingerprinted.
+  const blank = "  \n";
+  const [whitespace] = score(CASES, [one("A", item, blank)], RULES).arms;
+  expect(whitespace?.diagnostics[0]).toMatchObject({
+    code: "missing-or-empty",
+    ...fingerprint(blank),
+  });
+  // A result file the runner could not read keeps its own note.
+  const [absent] = score(CASES, [one("A", item, "", { missing: true })], RULES).arms;
+  expect(absent?.diagnostics[0]).toMatchObject({
+    code: "missing-or-empty",
+    message: "missing/empty result (no result file)",
+  });
+  expect(absent?.invalid).toBe(`missing/empty result in ${item.id} (no result file)`);
+});
+
+test("a parse message that echoes the answer never carries a machine path or a secret (#A5 diag)", () => {
+  const item = byId("ab-retained-adapter-argv");
+  const machinePath = "/srv/machine/private/key.pem";
+  // Built from parts, so this test file is not a credentials file and the secret gate stays green.
+  const secret = ["gh", "p_", "ABCDEFGHIJKLMNOPQRST123456"].join("");
+  const echoed = (category: string): CallRecord =>
+    one(
+      "B",
+      item,
+      answer(taskFor(item), {
+        findings: [
+          { severity: "major", category, summary: "the defect is here", location: "src:1" },
+        ],
+      }),
+    );
+  const arm = score(CASES, [echoed(machinePath), echoed(secret)], RULES).arms[0];
+  expect(arm?.diagnostics).toHaveLength(2);
+  const messages = arm?.diagnostics.map((entry) => entry.message) ?? [];
+  expect(messages[0]).toContain("[path]");
+  expect(messages[0]).not.toContain("/srv/machine");
+  expect(messages[1]).toContain("[redacted]");
+  expect(messages[1]).not.toContain(secret);
+  const published = JSON.stringify(arm?.diagnostics);
+  expect(published).not.toContain(machinePath);
+  expect(published).not.toContain(secret);
+  expect(published).not.toContain("/srv/machine");
 });

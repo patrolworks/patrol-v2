@@ -9,14 +9,20 @@
  */
 import type { ReviewRules, TaskEnvelope } from "@patrolworks/kernel";
 import type { AbCase } from "./cases.ts";
-import { type CallRecord, LEAK, type Scored, score } from "./scorer.ts";
+import { type CallDiagnostic, type CallRecord, LEAK, type Scored, score } from "./scorer.ts";
 
 /** One arm: the opaque label and the reviewer persona the harness runs. */
 export type Arm = { label: string; name: string; digest: string; text: string };
 
 export type PlannedCall = { label: string; caseId: string; case: AbCase; run: number };
 
-export type CallResult = { answer: string; task: TaskEnvelope; tokens: number };
+export type CallResult = {
+  answer: string;
+  task: TaskEnvelope;
+  tokens: number;
+  /** The runner sets it when the result file was absent or unreadable: the failure reason says so. */
+  missing?: boolean;
+};
 
 /** The one port: the operator's harness in the report run, a fake in the tests. */
 export type CallPort = (call: PlannedCall, arm: Arm) => Promise<CallResult>;
@@ -60,6 +66,7 @@ export async function run(
       answer: result.answer,
       task: result.task,
       tokens: result.tokens,
+      ...(result.missing === true ? { missing: true } : {}),
     });
   }
   return records;
@@ -158,6 +165,8 @@ export type AbReport = {
   runs: number;
   calls: number;
   arms: readonly ArmReport[];
+  /** One entry per invalid call, in both arms: the typed cause and the answer's size and sha256, never the raw text. */
+  diagnostics: readonly CallDiagnostic[];
   outcomes: readonly CaseOutcome[];
   threshold: Threshold;
   verdict: "promote" | "not-promote" | "invalid";
@@ -186,6 +195,7 @@ export function report(
   model = "",
 ): AbReport {
   const scored: Scored = score(cases, records, rules);
+  const diagnostics: readonly CallDiagnostic[] = scored.arms.flatMap((arm) => arm.diagnostics);
   const outcomes: CaseOutcome[] = [];
   for (const item of cases) {
     const perArm: CaseOutcome["arms"] = {};
@@ -237,6 +247,7 @@ export function report(
       runs,
       calls: records.length,
       arms: armReports,
+      diagnostics,
       outcomes,
       threshold,
       verdict: "invalid",
@@ -252,6 +263,7 @@ export function report(
       runs,
       calls: records.length,
       arms: armReports,
+      diagnostics,
       outcomes,
       threshold,
       verdict: "invalid",
@@ -269,6 +281,7 @@ export function report(
     runs,
     calls: records.length,
     arms: armReports,
+    diagnostics,
     outcomes,
     threshold,
     verdict: "not-promote",
@@ -296,6 +309,7 @@ export function report(
     runs,
     calls: records.length,
     arms: armReports,
+    diagnostics,
     outcomes,
     threshold,
     verdict: "promote",
