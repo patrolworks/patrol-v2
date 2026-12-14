@@ -13,6 +13,7 @@ import {
   type ProcessPort,
   RealProcessPort,
   recordOptIn,
+  revokeOptIn,
   systemClock,
   type TerminationSignal,
   type Unit,
@@ -166,6 +167,30 @@ test("a malformed trust file is an invalid-trust refusal before any worktree (#3
     await trusted.create(spec(ctx));
     expect(existsSync(join(ctx.dir, "worktrees", "s1"))).toBe(true);
     await trusted.destroy("s1");
+  } finally {
+    rmSync(ctx.dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 120_000);
+
+test("the opt-in is the only switch: revoking it refuses the runtime again (#59)", async () => {
+  const ctx = repo();
+  const home = mkdtempSync(join(tmpdir(), "patrol-lw-revoke-"));
+  try {
+    recordOptIn(home, ctx.repo, ctx.root);
+    const trusted = runtime(ctx, home);
+    await trusted.create(spec(ctx));
+    expect(existsSync(join(ctx.dir, "worktrees", "s1"))).toBe(true);
+    await trusted.destroy("s1");
+
+    expect(await revokeOptIn(home, ctx.repo)).toEqual({ kind: "revoked", remaining: 0 });
+    await expect(runtime(ctx, home).create(spec(ctx))).rejects.toMatchObject({
+      code: "no-opt-in",
+    });
+    expect(existsSync(join(ctx.dir, "worktrees", "s1"))).toBe(false);
+
+    // A second revoke of the same checkout is a refusal with zero effect, never a silent success.
+    expect((await revokeOptIn(home, ctx.repo)).kind).toBe("not-recorded");
   } finally {
     rmSync(ctx.dir, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });

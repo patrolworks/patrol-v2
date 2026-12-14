@@ -308,6 +308,14 @@ lessons are added below them.
   lookup it relies on then ran git with `HOME` set to the inspected checkout, so a `.gitconfig` committed there was
   the global configuration: a probe runs under its own declared environment (no global or system config, the
   operator's home), never under the subject's.
+- **Seen again (PR #63):** one state, one refusal. `patrol trust` threw a raw exception on a trust file that
+  `patrol trust --revoke` refused with a typed line — the same file, two entry points, two answers — and a new git
+  call in the run's pre-checks rebuilt the environment instead of using the one the PR #38 round established. A
+  caller reads the state first and refuses the way its sibling does, and every git call takes the shared
+  `checkoutGitEnv`. The wiring round repeated the same shape three times: a loop asked a CI port that this phase does
+  not have and threw instead of settling the card, a revision reached the evidence validator as the literal `HEAD`,
+  and the composition root's refusal surfaced as "invalid arguments". A port, a revision and a message each have one
+  meaning, and a value is resolved where it is produced, not where it is written.
 - **Seen again (failure class 13):** v0 PR #4 (a negative login probe counted any error as a rejection) and v0 PR #8
   (a tree-only secret scan passed a leak still in the range). This is the same class in this repository's own CI.
 - **Seen again (F1a1, PR #16):** the kernel's crypto exception allowed the whole module and `contract_valid` was
