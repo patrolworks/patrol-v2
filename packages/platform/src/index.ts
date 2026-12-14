@@ -1,6 +1,7 @@
 export * from "./clock.ts";
 export * from "./config.ts";
 export * from "./doctor.ts";
+export * from "./engine/index.ts";
 export * from "./evidence.ts";
 export * from "./log.ts";
 export * from "./port.ts";

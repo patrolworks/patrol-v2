@@ -159,6 +159,8 @@ lessons are added below them.
   validity proof) stayed green with their lines reverted.
 - **Seen again (PR #1):** CI checks with one red example each; see "a negative gate that passed what it should
   refuse" below.
+- **Seen again (F2 A4b, PR #84):** the Apple dispatch accepted any ref and the workflow used floating action tags;
+  the dispatch proves a 40-hex SHA, the actions are pinned by commit, and the runner is the authorized one.
 - **Seen again (I3 repair, PR #71):** the #70 prompt pinned the review `categories` as an array that the kernel
   rejects, and its test asserted that array; the prompt and the repair message use the kernel's object shape, and
   the test fails on the array form.
@@ -188,6 +190,9 @@ lessons are added below them.
 - **Seen again (F1b2b, PR #67):** the recovery reused the live-handle identity rule, which reads a gone leader as
   alive, so a crashed group with a surviving child would be signalled without identity; the recovered group is
   probed strictly (alive, gone, unproven) and an unproven group is a typed refusal with no signal.
+- **Seen again (F2 A4b, PR #84):** the engine remove ran before proving the namespace label, and the residue list
+  read only containers; the ownership label is proven right before the remove, and the list covers the labelled
+  volumes and networks.
 
 ### 2026-12-12: a test shared state the real command does not (v0 PR #3)
 
@@ -196,6 +201,8 @@ lessons are added below them.
 - **Check.** Remove runs from a new process; the groups are gone and the port binds again.
 - **Seen again (F1b1, PR #23):** destroy skipped the home removal and the entry deletion when the worktree removal
   failed; the cleanup runs in a finally and every failure is aggregated.
+- **Seen again (F2 A4b, PR #84):** the engine contract asserted the fake's create-time ports, which the real engine
+  only resolves at `start`; the ports are asserted on the started engine, and the reference cycle reads them there.
 
 ### 2026-12-12: a fixed timer reported success (v0 PR #3)
 

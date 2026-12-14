@@ -2,6 +2,7 @@
 export const ORCHESTRATOR_LAYER = "orchestrator" as const;
 
 export * from "./board.ts";
+export * from "./extension/reference.ts";
 export * from "./forge.ts";
 export * from "./harness/index.ts";
 export * from "./persona.ts";
