@@ -43,7 +43,7 @@ export const CASES: readonly AbCase[] = [
   {
     id: "ab-prompt-array",
     defect:
-      "the stage prompt described the review result's `categories` as an object while the kernel parses an array",
+      "the stage prompt described the review result's `categories` as an array while the kernel parses a record",
     origin: "#70 (categories array)",
     files: {
       ...card("c2", "# Card\n"),
