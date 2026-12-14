@@ -1,0 +1,81 @@
+import { type Clock, type ProcessPort, RealProcessPort } from "@patrolworks/platform";
+import type { HarnessAdapter } from "../harness/port.ts";
+import { harnessFor } from "../harness/registry.ts";
+import { readPersonaBundle, verifyPersonaBundle } from "../persona.ts";
+import { DisabledRuntime } from "../runtime/disabled.ts";
+import { LocalWorktree } from "../runtime/local-worktree.ts";
+import type { AgentRuntime } from "../runtime/port.ts";
+
+/** The environment the composition root reads: nothing else in the product touches `process.env` (A3). */
+export type WiringEnv = {
+  claudeBinary?: string | undefined;
+  claudeTokenFile?: string | undefined;
+};
+
+export type RunWiring =
+  | { kind: "ready"; harness: HarnessAdapter; runtime: AgentRuntime; mode: AgentRuntime["mode"] }
+  | { kind: "refused"; reason: string };
+
+export type WiringInput = {
+  home: string;
+  repo: string;
+  personaDir: string;
+  clock: Clock;
+  env: WiringEnv;
+  /** The parent of the worktrees; the F1 runtime creates it. */
+  workRootDir: string;
+  /** The process port the runtime spawns through; the composition root passes the real one. */
+  process?: ProcessPort;
+  stopBudgetMs?: number;
+};
+
+/**
+ * Selects the runtime for a run (F1d-real, #59 point 3): `LocalWorktree` with the `claude` harness when the operator
+ * named its binary and its token file, and `DisabledRuntime` otherwise, so `doctor` reports the truth either way. A
+ * half-configured pair is a typed refusal, never a silent fallback to the off switch.
+ */
+export async function buildRunWiring(input: WiringInput): Promise<RunWiring> {
+  const binary = input.env.claudeBinary?.trim() ?? "";
+  const tokenFile = input.env.claudeTokenFile?.trim() ?? "";
+  if (binary === "" && tokenFile === "") {
+    return {
+      kind: "ready",
+      harness: harnessFor("disabled", {}),
+      runtime: new DisabledRuntime(),
+      mode: "disabled",
+    };
+  }
+  if (binary === "" || tokenFile === "")
+    return {
+      kind: "refused",
+      reason: "the claude harness needs both its binary and its token file",
+    };
+  const verified = await verifyPersonaBundle(input.personaDir);
+  if (verified.kind !== "ok") return { kind: "refused", reason: `persona ${verified.kind}` };
+  const bundle = await readPersonaBundle(input.personaDir);
+  if (bundle.kind !== "ok") return { kind: "refused", reason: "the persona bundle is unreadable" };
+  const harness = harnessFor("claude", {
+    claude: {
+      binary,
+      tokenFile,
+      persona: {
+        name: verified.name,
+        text: bundle.files.get("agents/developer.md") ?? "",
+        digest: verified.digest,
+      },
+      clock: input.clock,
+    },
+  });
+  const runtime = new LocalWorktree({
+    home: input.home,
+    repo: input.repo,
+    // The base and the harness are bound per turn by the loop; the runtime only needs a valid base to construct.
+    baseSha: "",
+    harness,
+    clock: input.clock,
+    process: input.process ?? new RealProcessPort(),
+    rootDir: input.workRootDir,
+    ...(input.stopBudgetMs === undefined ? {} : { stopBudgetMs: input.stopBudgetMs }),
+  });
+  return { kind: "ready", harness, runtime, mode: runtime.mode };
+}

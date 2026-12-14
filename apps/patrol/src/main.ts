@@ -2,12 +2,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   type AgentRuntime,
-  DisabledRuntime,
+  buildRunWiring,
   openStore,
   type Store,
   StoreBoard,
 } from "@patrolworks/orchestrator";
-import { ConsoleSink, writeInvalidArguments } from "@patrolworks/platform";
+import { ConsoleSink, systemClock, writeInvalidArguments } from "@patrolworks/platform";
 import { startApiServer } from "./api-server.ts";
 import { doctorChecks, run } from "./cli.ts";
 
@@ -24,12 +24,47 @@ const argv = process.argv.slice(2);
  * composes the off switch; `doctor` reports its mode, and it says `no` until the real runtime lands here. The check
  * takes this value, never a literal, so it can fail (issue #38, R1).
  */
-const runtime = new DisabledRuntime();
-const deps: { home: string; cwd: string; version: string; mode: AgentRuntime["mode"] } = {
-  home: process.env.HOME ?? "",
-  cwd: process.cwd(),
+const home = process.env.HOME ?? "";
+const cwd = process.cwd();
+/**
+ * The runtime the composition root would run a card with: the `claude` harness and `local-worktree` when the operator
+ * named its binary and token file, the off switch otherwise. `doctor` reports this mode, and `patrol run` uses the
+ * pair (F1d-real, #59 point 3).
+ */
+const wiring = await buildRunWiring({
+  home,
+  repo: cwd,
+  personaDir: join(import.meta.dir, "..", "..", "..", "content/personas/developer"),
+  clock: systemClock,
+  workRootDir: join(home, ".local", "share", "patrol", "worktrees"),
+  env: {
+    claudeBinary: process.env.PATROL_CLAUDE_BIN,
+    claudeTokenFile: process.env.PATROL_CLAUDE_TOKEN_FILE,
+  },
+});
+const deps: {
+  home: string;
+  cwd: string;
+  version: string;
+  mode: AgentRuntime["mode"];
+  run?: Parameters<typeof run>[1]["run"];
+} = {
+  home,
+  cwd,
   version,
-  mode: runtime.mode,
+  mode: wiring.kind === "ready" ? wiring.mode : "disabled",
+  ...(wiring.kind === "ready"
+    ? {
+        run: {
+          harness: wiring.harness,
+          runtime: wiring.runtime,
+          personaDir: join(import.meta.dir, "..", "..", "..", "content/personas/developer"),
+          storePath: join(home, ".local", "share", "patrol", "state.db"),
+          forgeDir: join(home, ".local", "share", "patrol", "forge.git"),
+          rubric: { categories: ["correctness", "tests"], sha256: "0".repeat(64) },
+        },
+      }
+    : {}),
 };
 
 if (argv[0] === "serve") {

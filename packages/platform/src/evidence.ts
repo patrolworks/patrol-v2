@@ -1,3 +1,6 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+
 export type EvidenceKind = "ci" | "run";
 
 export type EvidenceConclusion = "success" | "failure" | "cancelled";
@@ -271,4 +274,71 @@ export function evidenceFromEnv(env: Record<string, string | undefined>): CiEvid
   const errors = validateEvidence(evidence);
   if (errors.length > 0) throw new Error(errors.join("; "));
   return evidence;
+}
+
+/** What one real run's evidence needs; the caller knows the card, the SHAs, the gates and the persona. */
+export type RunEvidenceInput = {
+  cardId: string;
+  baseSha: string;
+  headSha: string;
+  gates: readonly EvidenceGate[];
+  harnessName: string;
+  harnessVersion: string;
+  personaName: string;
+  personaDigest: string;
+  startedAtMs: number;
+  finishedAtMs: number;
+};
+
+export type BuildRunEvidence =
+  | { kind: "ok"; evidence: RunEvidence }
+  | { kind: "invalid"; errors: string[] };
+
+export type WriteRunEvidence =
+  | { kind: "ok" }
+  | { kind: "invalid"; errors: string[] }
+  | { kind: "failure"; reason: string };
+
+/**
+ * Builds one run-kind evidence object and proves it against the closed v1 schema before anything is written. It lives
+ * here, in the product, because `patrol run` and the acceptance instrument must write the same artifact (#59, #42).
+ */
+export function buildRunEvidence(input: RunEvidenceInput): BuildRunEvidence {
+  const iso = (ms: number): string => new Date(ms).toISOString();
+  const evidence: RunEvidence = {
+    schema: 1,
+    kind: "run",
+    mode: "local-trusted",
+    runtime: "local-worktree",
+    card_id: input.cardId,
+    base_sha: input.baseSha,
+    head_sha: input.headSha,
+    gates: input.gates.map((gate) => ({ name: gate.name, verdict: gate.verdict })),
+    harness: { name: input.harnessName, version: input.harnessVersion },
+    persona: { name: input.personaName, digest: input.personaDigest },
+    started_at: iso(input.startedAtMs),
+    finished_at: iso(input.finishedAtMs),
+    duration_ms: Math.max(0, input.finishedAtMs - input.startedAtMs),
+  };
+  const errors = validateEvidence(evidence);
+  return errors.length === 0 ? { kind: "ok", evidence } : { kind: "invalid", errors };
+}
+
+/** Writes the evidence as curated JSON (0600): validated first, so an invalid object never reaches disk. */
+export function writeRunEvidence(
+  path: string,
+  evidence: RunEvidence,
+  nowMs?: number,
+): WriteRunEvidence {
+  void nowMs;
+  const errors = validateEvidence(evidence);
+  if (errors.length > 0) return { kind: "invalid", errors };
+  try {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    writeFileSync(path, `${JSON.stringify(evidence, null, 2)}\n`, { mode: 0o600 });
+    return { kind: "ok" };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return { kind: "failure", reason: message };
+  }
 }
