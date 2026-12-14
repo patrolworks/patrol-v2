@@ -12,7 +12,7 @@ import {
   submit,
 } from "@patrolworks/orchestrator";
 import { RealProcessPort, recordOptIn, systemClock } from "@patrolworks/platform";
-import { FakeCi, FakeForge, StaticHarness } from "@patrolworks/testing";
+import { FakeCi, FakeClock, FakeForge, FakeTurnRuntime, StaticHarness } from "@patrolworks/testing";
 
 const harness = join(import.meta.dir, "..", "support", "fake-harness.ts");
 
@@ -104,3 +104,65 @@ test("maxRepairs 0 blocks the card with the validator's message, never a second 
     r.cleanup();
   }
 }, 120_000);
+
+class HangingRuntime extends FakeTurnRuntime {
+  starts = 0;
+
+  override async startTurn(...args: Parameters<FakeTurnRuntime["startTurn"]>): Promise<void> {
+    this.starts += 1;
+    await super.startTurn(...args);
+  }
+}
+
+test("a lost lease starts zero repair turns (A19/A12)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "patrol-repair-lease-"));
+  try {
+    const store = openStore(join(dir, "patrol.db"), { nowMs: 1 });
+    const clock = new FakeClock();
+    const runtime = new HangingRuntime();
+    const ctx = loopContext({
+      store,
+      runtime,
+      forge: new FakeForge(),
+      ci: new FakeCi(),
+      clock,
+      rules: { handoff: "automatic", max_review_attempts: 1, maxRepairs: 1 },
+      repo: "/repo",
+      profile: { name: "f1", sha256: "b".repeat(64) },
+      rubric: { categories: ["correctness", "tests"], sha256: "c".repeat(64) },
+      harness: new StaticHarness("fake", ["true"]),
+      home: dir,
+      owner: "lease-owner",
+      leaseTtlMs: 300_000,
+      deadlineMs: 60_000,
+      pollMs: 5,
+      gatePolicy: F1_GATES,
+    });
+    submit(ctx, "add", {
+      kind: "add",
+      cardId: "c1",
+      repo: "/repo",
+      title: "Lease",
+      brief: "# Brief\n\nLease loss.\n",
+      baseSha: "a".repeat(40),
+    });
+    submit(ctx, "start", { kind: "start", cardId: "c1" });
+    const running = new ReconcileLoop(ctx).tick();
+    const until = performance.now() + 2_000;
+    for (;;) {
+      const row = store.q.get<{ lease_owner: string | null }>(
+        "select lease_owner from rounds where id = 'c1:spec:1'",
+      );
+      if (row?.lease_owner === "lease-owner") break;
+      if (performance.now() > until) throw new Error("the loop did not claim the round");
+      await Bun.sleep(5);
+    }
+    store.q.run("update rounds set lease_owner = 'other' where id = 'c1:spec:1'");
+    clock.advance(120_000);
+    await expect(running).rejects.toMatchObject({ code: "lease" });
+    expect(runtime.starts).toBe(1);
+    store.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);

@@ -287,7 +287,10 @@ export async function runTurn(
     // shape go into the next task and `.patrol/repair.json`; the kernel parser stays the only admission (C4).
     const maxRepairs = ctx.rules.maxRepairs ?? 1;
     let repairs = 0;
-    while (read.error !== null && repairs < maxRepairs) {
+    let lastTurnId = key;
+    while (read.error !== null && !leaseLost && repairs < maxRepairs) {
+      // Settle the previous turn's teardown before the next turn overwrites the sandbox record (A12).
+      await ctx.runtime.stopTurn(sandbox, lastTurnId);
       repairs += 1;
       const feedback = `the kernel refused the previous result: ${read.error}. Expected shape: ${resultShape(stage)}`;
       const repairTask: TaskEnvelope = {
@@ -300,7 +303,8 @@ export async function runTurn(
         ".patrol/repair.json",
         encode({ attempt: repairs, error: read.error, expected: resultShape(stage) }),
       );
-      read = await runAndRead(`${key}#repair-${repairs}`, repairTask);
+      lastTurnId = `${key}#repair-${repairs}`;
+      read = await runAndRead(lastTurnId, repairTask);
     }
     done = { result: read.result, error: read.error, head: null };
     if (read.result !== null && !isReview(stage)) {
