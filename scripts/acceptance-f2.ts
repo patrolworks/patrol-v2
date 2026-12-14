@@ -33,6 +33,7 @@ import {
   DisabledRuntime,
   harnessFor,
   improvementCards,
+  insertCard,
   LocalWorktree,
   loadPersonaBundle,
   loadRubric,
@@ -44,10 +45,17 @@ import {
   rubricRules,
   runCard,
   runReferenceCycle,
+  StoreBoard,
   verifyPersonaBundle,
 } from "@patrolworks/orchestrator";
 import { ensureApiToken, run as runCli } from "@patrolworks/patrol";
-import { checkoutGitEnv, RealProcessPort, recordOptIn, systemClock } from "@patrolworks/platform";
+import {
+  checkoutGitEnv,
+  RealProcessPort,
+  recordOptIn,
+  resolveStorePath,
+  systemClock,
+} from "@patrolworks/platform";
 import { FakeEngine, StaticHarness } from "@patrolworks/testing";
 
 export type StepVerdict = {
@@ -827,7 +835,84 @@ export const F2_STEPS: readonly F2Step[] = [
     negativeProof:
       "board empty while the run wrote state fails the step (apps/patrol/src/main.ts:84 masks an unset PATROL_DB)",
     prerequisites: "A0 (fix lands in its own PR; apps/patrol/src/main.ts:65 vs :84)",
-    check: () => red("red: run and serve use different stores (carry-over, fix in its own PR)"),
+    check: async () => {
+      // The line's own statement: with `PATROL_DB` unset, the board reads what the run wrote. The demo writes a card
+      // through the default store path and reads it back through the read-only handle the daemon opens, which is the
+      // pair the two compositions now name.
+      const dir = mkdtempSync(join(tmpdir(), "patrol-c3-"));
+      try {
+        // Both sides of the line go through the one resolver: the run's writer and the daemon's reader.
+        const path = resolveStorePath(dir, {});
+        const writer = openStore(path, { nowMs: 1 });
+        writer.tx(() =>
+          insertCard(writer.q, {
+            id: "c3-demo",
+            repo: "/repo",
+            title: "written by the run",
+            brief: "brief",
+            base_sha: "a".repeat(40),
+            state: "awaiting_ci",
+            stage: "build",
+            created_at_ms: 1,
+          }),
+        );
+        writer.close();
+        const reader = openStore(path, { readonly: true });
+        let cards: readonly { id: string }[] = [];
+        try {
+          cards = await new StoreBoard(reader.q).board();
+        } finally {
+          reader.close();
+        }
+        // The negative: the old daemon path, which is a second store, does not show it.
+        const oldPath = join(dir, ".local", "share", "patrol", "patrol-old.db");
+        const oldWriter = openStore(oldPath, { nowMs: 1 });
+        oldWriter.close();
+        const oldReader = openStore(oldPath, { readonly: true });
+        let oldCards: readonly { id: string }[] = [];
+        try {
+          oldCards = await new StoreBoard(oldReader.q).board();
+        } finally {
+          oldReader.close();
+        }
+        // And the override: with `PATROL_DB` set, the run and the board must still name the same file.
+        const overridePath = resolveStorePath(dir, { PATROL_DB: join(dir, "override.db") });
+        const overrideWriter = openStore(overridePath, { nowMs: 1 });
+        overrideWriter.close();
+        const overrideAgrees =
+          overridePath === join(dir, "override.db") &&
+          resolveStorePath(dir, { PATROL_DB: join(dir, "override.db") }) === overridePath;
+        // The composition root must use the resolver twice and name no store file: this is what makes the step fail if
+        // the run goes back to a literal, or ignores the override.
+        const main = readFileSync(join(import.meta.dir, "..", "apps/patrol/src/main.ts"), "utf8");
+        const wiringIsOne =
+          (main.match(/resolveStorePath\(/g) ?? []).length === 2 &&
+          !main.includes("state.db") &&
+          !main.includes('"patrol.db"');
+        const ok =
+          cards.map((card) => card.id).includes("c3-demo") &&
+          oldCards.length === 0 &&
+          overrideAgrees &&
+          wiringIsOne;
+        const observed = `default store ${path.split("/").pop()} shows ${cards.length} card(s): ${cards.map((card) => card.id).join(", ")}`;
+        const negative =
+          `a second store path shows ${oldCards.length} card(s); the override agrees=${overrideAgrees}; ` +
+          `the composition root uses one resolver=${wiringIsOne}`;
+        const reason = ok
+          ? "with PATROL_DB unset, the board reads what the run wrote: one store, not two paths"
+          : `red: the board shows ${cards.length} card(s) of the run's store`;
+        return { ok, observed, negative, reason };
+      } catch (error) {
+        return {
+          ok: false,
+          observed: "",
+          negative: "",
+          reason: `red: the C3 demo failed (${String(error)})`,
+        };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
   },
 ];
 
