@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { F2_STEPS, runF2Acceptance } from "../../scripts/acceptance-f2.ts";
 
-test("the implemented F2 lines are green and the others are red (A1a/A1b/R + A4a/A4b + A2)", async () => {
+test("the implemented F2 lines are green and the others are red (A1a/A1b/R + A4a/A4b)", async () => {
   expect(F2_STEPS.map((step) => step.id)).toEqual([
     "A1a",
     "A1b",
