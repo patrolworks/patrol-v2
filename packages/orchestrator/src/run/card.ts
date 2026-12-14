@@ -97,7 +97,7 @@ export async function runCard(input: RunCardInput): Promise<RunCardReport> {
       forge: new LocalForgePort(input.forgeDir, precheck.repo),
       ci: new NotRunCi(),
       clock: input.clock,
-      rules: input.rules ?? { handoff: "automatic", max_review_attempts: 1 },
+      rules: input.rules ?? { handoff: "automatic", max_review_attempts: 2 },
       repo: precheck.repo,
       profile: { name: persona.name, sha256: persona.digest.slice("sha256:".length) },
       rubric: input.rubric,

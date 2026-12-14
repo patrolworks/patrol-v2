@@ -26,7 +26,7 @@ const git = (cwd: string, args: readonly string[]): string => {
   return done.stdout.toString().trim();
 };
 
-function rig(maxRepairs: number, mode = "repair") {
+function rig(maxRepairs: number, mode = "repair", reviewAttempts = 1) {
   const dir = mkdtempSync(join(tmpdir(), "patrol-repair-"));
   const repo = join(dir, "repo");
   mkdirSync(repo, { recursive: true });
@@ -38,10 +38,12 @@ function rig(maxRepairs: number, mode = "repair") {
   git(repo, ["commit", "-m", "base"]);
   const home = join(dir, "home");
   mkdirSync(home, { recursive: true });
+  mkdirSync(join(dir, "fake-state"), { recursive: true });
   recordOptIn(home, repo, git(repo, ["rev-list", "--max-parents=0", "HEAD"]));
   const store = openStore(join(dir, "patrol.db"), { nowMs: 1 });
   const fake = new StaticHarness("fake", [process.execPath, harness], {
     PATROL_FAKE_MODE: mode,
+    PATROL_FAKE_STATE: join(dir, "fake-state"),
   });
   const ctx = loopContext({
     store,
@@ -58,7 +60,7 @@ function rig(maxRepairs: number, mode = "repair") {
     forge: new FakeForge(),
     ci: new FakeCi(),
     clock: systemClock,
-    rules: { handoff: "automatic", max_review_attempts: 1, maxRepairs },
+    rules: { handoff: "automatic", max_review_attempts: reviewAttempts, maxRepairs },
     repo,
     profile: { name: "f1", sha256: "b".repeat(64) },
     rubric: { categories: ["correctness", "tests"], sha256: "c".repeat(64) },
@@ -192,3 +194,27 @@ test("a lost lease starts zero repair turns (A19/A12)", async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 }, 60_000);
+
+test("a rejected review gets its rework when the root allows two attempts (#I2 demo finding)", async () => {
+  const r = rig(1, "reject-once", 2);
+  try {
+    await new ReconcileLoop(r.ctx).runUntilIdle();
+    expect(cardRow(r.store.q, "c1")?.state).toBe("ready");
+  } finally {
+    r.store.close();
+    r.cleanup();
+  }
+}, 120_000);
+
+test("with one review attempt the same rejection blocks the card, as the kernel decides", async () => {
+  const r = rig(1, "reject-once", 1);
+  try {
+    const store = r.store;
+    await new ReconcileLoop(r.ctx).runUntilIdle();
+    expect(cardRow(store.q, "c1")?.state).toBe("blocked");
+    expect(cardRow(store.q, "c1")?.blocked_reason).toContain("review limit reached");
+  } finally {
+    r.store.close();
+    r.cleanup();
+  }
+}, 120_000);
