@@ -30,7 +30,7 @@ export type ClaudeAdapterOptions = {
 /** The result shape the kernel accepts for a stage; the prompt and the repair message use the same text. */
 export function resultShape(stage: TaskEnvelope["stage"]): string {
   return isReview(stage)
-    ? 'scoreResult: schema_version 1, execution_id, stage, summary, observed_head_sha, inputs, status (scored|blocked), candidate, rubric_sha256, categories {"<category>": {"score": 0-4, "evidence": "..."}}, findings [{"severity": "blocking|major|minor", "category": "<category>", "summary": "...", "location": null}]'
+    ? 'scoreResult: schema_version 1, execution_id, stage, summary, observed_head_sha, inputs, status (scored|blocked), candidate, rubric_sha256, categories {"<category>": {"score": 0-4, "evidence": "..."}} (exactly the rubric\'s category ids; a category scored 2 or less needs a finding in that same category), findings [{"severity": "blocking|major|minor", "category": "<category>", "summary": "...", "location": "path:line"}] (candidate and inputs copied from .patrol/task.json)'
     : 'producerResult: schema_version 1, execution_id, stage, summary, observed_head_sha, inputs, status (succeeded|blocked), outputs [{"kind": "<kind>", "filename": "<file>"}], scope ["..."]';
 }
 
@@ -44,6 +44,13 @@ export function stagePrompt(task: TaskEnvelope): string {
         .map(([kind, filename]) => `${kind} -> ${filename}`)
         .join(", ")}.`;
   const schema = resultShape(task.stage);
+  const reviewContract = isReview(task.stage)
+    ? [
+        "Copy execution_id, stage, candidate and inputs from .patrol/task.json unchanged.",
+        "categories must carry exactly the rubric's category ids: every one of them, and no other key.",
+        "A category scored 2 or less needs a finding in that same category, and every finding carries a location of the form path:line.",
+      ]
+    : [];
   return [
     `You execute one stage of a card: stage ${task.stage}, attempt ${task.attempt}, candidate ${task.candidate}.`,
     "Read .patrol/task.json and the files under .patrol/inputs/ before you act.",
@@ -51,6 +58,7 @@ export function stagePrompt(task: TaskEnvelope): string {
     "End by writing .patrol/result.json as a JSON object with the kernel schema:",
     schema,
     `It must carry execution_id ${JSON.stringify(task.execution_id)} and the same inputs as the task.`,
+    ...reviewContract,
     "For observed_head_sha run `git rev-parse HEAD` and write that 40-hex value.",
     "If .patrol/repair.json exists, the kernel refused the previous result: read its message and expected shape and write a corrected .patrol/result.json.",
     "One stage per turn. Do not open a pull request, do not push, do not use the network.",

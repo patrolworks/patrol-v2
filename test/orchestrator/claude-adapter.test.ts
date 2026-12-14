@@ -20,6 +20,8 @@ import {
   type ClaudeAdapterOptions,
   HarnessRefusal,
   LocalWorktree,
+  repairFeedback,
+  resultShape,
   stagePrompt,
   verifyPersonaBundle,
 } from "@patrolworks/orchestrator";
@@ -128,10 +130,34 @@ test("the adapter builds the exact permission set and keeps the token only in th
     expect(command.env.HOME).toBeUndefined();
     expect(stagePrompt(task(ctx.base))).toContain("One stage per turn");
     const reviewTask = { ...task(ctx.base), stage: "spec-review" as const };
-    expect(stagePrompt(reviewTask)).toContain(
-      'categories {"<category>": {"score": 0-4, "evidence": "..."}}',
+    const reviewPrompt = stagePrompt(reviewTask);
+    expect(reviewPrompt).toContain('categories {"<category>": {"score": 0-4, "evidence": "..."}}');
+    expect(reviewPrompt).not.toContain("categories [");
+    expect(reviewPrompt).toContain('"location": "path:line"');
+    expect(reviewPrompt).not.toContain('"location": null');
+    expect(reviewPrompt).toContain(
+      "Copy execution_id, stage, candidate and inputs from .patrol/task.json unchanged.",
     );
-    expect(stagePrompt(reviewTask)).not.toContain("categories [");
+    expect(reviewPrompt).toContain(
+      "categories must carry exactly the rubric's category ids: every one of them, and no other key.",
+    );
+    expect(reviewPrompt).toContain(
+      "A category scored 2 or less needs a finding in that same category, and every finding carries a location of the form path:line.",
+    );
+    const otherCandidate = { ...reviewTask, candidate: "B" as const };
+    expect(stagePrompt(otherCandidate)).toContain("candidate B");
+    // The repair message uses the same result shape; no repair is run in the A/B.
+    const repair = repairFeedback(
+      "score 2 for tests needs a finding in that category",
+      "build-review",
+    );
+    expect(repair).toContain("Expected shape:");
+    expect(repair).toContain(resultShape("build-review"));
+    expect(repair).toContain('"location": "path:line"');
+    expect(repair).not.toContain('"location": null');
+    expect(repair).toContain("exactly the rubric's category ids");
+    expect(repair).toContain("scored 2 or less needs a finding in that same category");
+    expect(repair).toContain("candidate and inputs copied from .patrol/task.json");
     expect(await adapter.version()).toBe("9.9.9 (fake)");
   } finally {
     rmSync(ctx.dir, { recursive: true, force: true });
